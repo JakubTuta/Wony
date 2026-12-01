@@ -53,6 +53,8 @@ const WIDGET_COVERED_JOBS = new Set([
   'weather', // Weather widget already shows current + 5-day forecast
   'list_home_devices', // Home widget already lists every device and its state
   'find_emails', // Inbox widget already lists unread mail
+  'find_outlook_emails', // ...Outlook's too
+  'find_outlook_events', // ...and Agenda lists Outlook events
 ]);
 
 export function isWidgetCovered(name: string): boolean {

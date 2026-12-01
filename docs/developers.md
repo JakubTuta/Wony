@@ -145,6 +145,10 @@ prompt or a message.
 | Change my Drive files               | `modules.drive.allow_write`          |
 | Change my contacts                  | `modules.contacts.allow_write`       |
 | Change my tasks                     | `modules.tasks.allow_write`          |
+| Change my Outlook mailbox           | `modules.outlook.allow_write`        |
+| Change my Outlook calendar / invite | `modules.outlook_calendar.allow_write` |
+| Change my OneDrive files            | `modules.onedrive.allow_write`       |
+| Change my To Do tasks               | `modules.todo.allow_write`           |
 | Add to my notes                     | `modules.vault.allow_write`          |
 | Unlock doors and open the garage    | `modules.home_assistant.allow_locks` |
 | Type and click for me               | `modules.desktop.allow_actions`      |
@@ -152,6 +156,67 @@ prompt or a message.
 | Speak up on its own                 | `assistant.proactive.enabled`        |
 | Learn about me on its own           | `assistant.memory.learn_from_my_data`|
 | Tell it what I'm looking at         | `modules.desktop.share_window_title` |
+
+## Providers: Google and Microsoft
+
+Gmail/Outlook, Google Calendar/Outlook Calendar, Google Tasks/To Do and Drive/OneDrive
+are each **one body of logic with two backends**, not two copies. A module's
+jobs are thin wrappers (their own names and wording, which the model sees) that
+call a provider-neutral core:
+
+| Kind     | Core (all the logic)        | Google backend               | Microsoft backend                 | Modules            |
+| -------- | --------------------------- | ---------------------------- | --------------------------------- | ------------------ |
+| Mail     | `helpers/mail_core.py`      | `helpers/mail_google.py`     | `helpers/mail_microsoft.py`       | `gmail`, `outlook` |
+| Calendar | `helpers/calendar_core.py`  | `helpers/calendar_google.py` | `helpers/calendar_microsoft.py`   | `calendar`, `outlook_calendar` |
+| Tasks    | `helpers/tasks_core.py`     | `helpers/tasks_google.py`    | `helpers/tasks_microsoft.py`      | `tasks`, `todo`    |
+| Files    | `helpers/files_core.py`     | `helpers/files_google.py`    | `helpers/files_microsoft.py`      | `drive`, `onedrive` |
+
+A core owns searching, rendering and fencing what other people wrote, picking
+exactly one item to change, the write gate and its preview, and undo. A backend
+takes a neutral query (`MailQuery`, a time window) or a neutral change
+(`Outgoing`, `NewEvent`, `EventChange`) and returns neutral objects (`Msg`,
+`Event`, `Task`, `FileInfo`); it never decides policy. Each core module lists its
+`MODULES`, and `services()` returns the cores of the enabled ones — anything that
+means "the user's mail" (the `new_email` trigger, the inbox panel, people
+lookups, writing-style learning) loops over `services()` instead of naming Gmail.
+
+**Adding a provider** means a backend with those methods, a module with wrappers,
+a `MODULES` entry, and a `modules.<name>.allow_write` switch
+(`tests/test_write_gates.py` fails until every provider module has one).
+`helpers/toolset.py` sends the modules of one kind together on its own. **Never
+copy logic into the second module.** The Gmail query strings are pinned by `tests/test_gmail_query.py`;
+change that file's expectations only on purpose.
+
+**Accounts** (`helpers/accounts.py`) holds both providers in one list: each record
+has a `provider`, each provider has its own default, and a name is unique across
+both. `Accounts.resolve(name, provider)` refuses a name from the other provider
+rather than quietly using the default (a reply would leave from the wrong
+mailbox). `helpers/google_auth.py` and `helpers/microsoft_auth.py` are the two
+sign-in modules (`sign_in`, `sign_out`, `status`, `unavailable`, `forget`);
+`accounts.auth_for(name)` picks the right one, which is how the single
+`manage_accounts` job, the Settings page and the tray treat both alike.
+
+**Microsoft Graph** (`helpers/graph.py`) pitfalls, each of which fails silently:
+
+- Every call sends `Prefer: IdType="ImmutableId"`, or message ids change when mail
+  moves and watermarks and draft ids break.
+- `$search` cannot be combined with `$filter` or `$orderby`, and a sorted `$filter`
+  must start with `receivedDateTime`; a category (lambda) filter cannot be sorted
+  at all. `GraphMail` picks one shape per request and checks the rest in Python.
+- Times come back in UTC with no offset. Read as local they are wrong by the UTC
+  offset with no error; `calendar_microsoft` marks them UTC and converts.
+- `getSchedule` does not work for personal accounts, so free time is computed from
+  events for both providers (`calendar_core.free_time`).
+- `$batch` takes 20 requests; a throttled call (429/503) is retried once after
+  `Retry-After`; an expired token (401) is refreshed once.
+- Microsoft has no revoke call for a desktop app: once a write scope is granted,
+  the `allow_write` code gate is the only control. Never describe an account as
+  read-only from its scopes. `MICROSOFT_CLIENT_ID` in `.env` overrides the shipped
+  app registration (for an organisation that blocks unverified apps).
+
+The app registration (Microsoft Entra, "any organization + personal accounts",
+public client, redirect `http://localhost`) is made once by whoever ships Wony; its
+ID goes in `helpers/microsoft_auth._WONY_CLIENT_ID`.
 
 ## Safety model
 
@@ -327,7 +392,7 @@ start taking the real bot's messages.
   the README). Five wrong codes retire it; strangers get no reply.
 - **`at_machine` vs `user_present`:** a chat user is present (can confirm) but not
   at the PC. `turn_context.at_machine()` gates anything that opens a window on the
-  desktop — Google consent in `google_auth.credentials`, typing and clicking in
+  desktop — Google and Microsoft consent in `google_auth.credentials` / `microsoft_auth.token` (both through `accounts.need_user`), typing and clicking in
   `desktop._require_actions`. A new job that opens or clicks something on screen
   needs the same check.
 - **Forwarded text** is someone else's words: pass it as `run_turn(quoted=...)`,

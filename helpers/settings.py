@@ -49,9 +49,12 @@ MODULES: typing.List[typing.Tuple[str, str, str, str]] = [
     ("drive", "Google Drive", "Find and read your Drive files; create and edit Docs and Sheets.", "What changed in my Drive lately?"),
     ("contacts", "Google Contacts", "Look people up, save their phone numbers, and email or invite them by name.", "What's Anna's email?"),
     ("tasks", "Google Tasks", "Your to-do list with due dates, in your Google account.", "Add renew passport to my tasks for Friday"),
+    ("outlook", "Outlook mail", "Read, search and watch your Outlook or Hotmail inbox.", "Any new Outlook email?"),
+    ("outlook_calendar", "Outlook Calendar", "Events, availability and free slots from your Microsoft calendar.", "What's on my Outlook calendar today?"),
+    ("todo", "Microsoft To Do", "Your to-do list with due dates, in your Microsoft account.", "What's on my To Do list?"),
+    ("onedrive", "OneDrive", "Find and read your OneDrive files; create documents and edit Excel sheets.", "Find my budget file on OneDrive"),
     ("vault", "Notes folder", "Read, search and add to a folder of Markdown notes, such as an Obsidian vault.", "Add call the dentist to my daily note"),
     ("phone", "Phone calls", "Say who to call: Phone Link opens with their number and you press Call. Needs Google Contacts and Phone Link with your phone connected.", "Call Tom"),
-    ("google_accounts", "Google accounts", "Use more than one Google account.", "Add a Google account"),
     ("home_assistant", "Home Assistant", "Lights, blinds, thermostats, vacuums, scenes.", "Turn off the lights"),
     ("desktop", "Desktop control", "Open apps, games and windows, clipboard, read and write files.", "Open Notepad"),
     ("screen", "Screen reading", "Answer questions about the front window. Its screenshot goes to your AI provider (nowhere with Ollama).", "What does this error say?"),
@@ -66,6 +69,7 @@ _ALWAYS_ON_MODULES: typing.List[typing.Tuple[str, str, str]] = [
     ("ai", "AI memory", "Remembers facts about you and searches past conversations."),
     ("status", "System status", "Reports what Wony can do and what is broken."),
     ("employer", "Conversation", "Runs your requests through the AI and the other jobs."),
+    ("accounts", "Accounts", "Sign in to Google and Microsoft accounts, add more, pick the default."),
 ]
 
 class Capability(typing.NamedTuple):
@@ -119,7 +123,9 @@ class Field(typing.NamedTuple):
     maximum: typing.Optional[float] = None
     step: typing.Optional[float] = None
     restart: bool = False
-    module: str = ""  # only shown when this module is switched on
+    # Only shown when this module is switched on; a tuple when any of several
+    # modules (Google's and Outlook's calendar share one working day) will do.
+    module: typing.Union[str, typing.Tuple[str, ...]] = ""
     # Something the user typed about themselves: the assistant is told whether
     # it is set, never what it says (see explain). The page still shows it.
     private: bool = False
@@ -237,6 +243,23 @@ _FIELDS: typing.List[typing.Tuple[str, typing.List[Field]]] = [
               "Off: it can look people up and call them, but not change anyone. "
               "Turning it on asks Google once more.",
               module="contacts"),
+        Field("modules.outlook.allow_write", "Change my Outlook mailbox", "toggle",
+              "Send, reply, delete, and mark Outlook mail as read. Off: emails are saved as "
+              "drafts for you to send yourself. Microsoft cannot take a permission back once "
+              "given, so this switch is what keeps Wony from changing your mail.",
+              module="outlook"),
+        Field("modules.outlook_calendar.allow_write", "Change my Outlook calendar and send invitations", "toggle",
+              "Create, change and delete Outlook events, and invite people to them. Off: it tells "
+              "you what to add instead of adding it. Turning it on asks Microsoft once more.",
+              module="outlook_calendar"),
+        Field("modules.onedrive.allow_write", "Change my OneDrive files", "toggle",
+              "Create documents, add to Excel sheets, and upload files. Off: it can find and read "
+              "your files only. Turning it on asks Microsoft once more.",
+              module="onedrive"),
+        Field("modules.todo.allow_write", "Change my To Do tasks", "toggle",
+              "Add, tick off, change and delete tasks in Microsoft To Do. Off: it can read your "
+              "tasks and tells you what to add. Turning it on asks Microsoft once more.",
+              module="todo"),
         Field("modules.tasks.allow_write", "Change my tasks", "toggle",
               "Add, tick off, change and delete tasks in Google Tasks. "
               "Off: it can read your tasks and tells you what to add. Turning it on asks Google once more.",
@@ -293,9 +316,10 @@ _FIELDS: typing.List[typing.Tuple[str, typing.List[Field]]] = [
               "Used when you ask how long it takes to get somewhere.",
               choices=("car", "public transport", "walking", "cycling"), module="maps"),
         Field("modules.calendar.work_start_hour", "Working day starts", "number",
-              "Used when finding free time.", minimum=0, maximum=23, step=1, module="calendar"),
+              "Used when finding free time.", minimum=0, maximum=23, step=1,
+              module=("calendar", "outlook_calendar")),
         Field("modules.calendar.work_end_hour", "Working day ends", "number",
-              minimum=1, maximum=24, step=1, module="calendar"),
+              minimum=1, maximum=24, step=1, module=("calendar", "outlook_calendar")),
         Field("tray.notify_on_ready", "Say hello at startup", "toggle",
               "Show a notification when Wony finishes starting."),
         Field("tray.open_browser_on_start", "Open the web page at startup", "toggle"),
@@ -415,8 +439,14 @@ _SHOWN_WHEN: typing.Dict[str, typing.Callable[[], bool]] = {
 }
 
 
+def _modules_of(field: Field) -> typing.Tuple[str, ...]:
+    if not field.module:
+        return ()
+    return (field.module,) if isinstance(field.module, str) else tuple(field.module)
+
+
 def _shown(field: Field, enabled: typing.Collection[str]) -> bool:
-    if field.module and field.module not in enabled:
+    if field.module and not any(m in enabled for m in _modules_of(field)):
         return False
     condition = _SHOWN_WHEN.get(field.key)
     return condition() if condition else True
@@ -456,8 +486,11 @@ def _live_note(field: Field) -> str:
         return ""
     from helpers.registry import ServiceRegistry
 
-    note = getattr(ServiceRegistry.get_service_instance(field.module), "setting_note", None)
-    return note(field.key) if note else ""
+    for module in _modules_of(field):
+        note = getattr(ServiceRegistry.get_service_instance(module), "setting_note", None)
+        if note:
+            return note(field.key)
+    return ""
 
 
 def _describe_field(field: Field) -> typing.Dict[str, typing.Any]:
@@ -473,7 +506,7 @@ def _describe_field(field: Field) -> typing.Dict[str, typing.Any]:
         "max": field.maximum,
         "step": field.step,
         "restart": field.restart,
-        "module": field.module,
+        "modules": list(_modules_of(field)),
         "value": value,
     }
 
@@ -552,9 +585,9 @@ def _setting_line(title: str, field: Field, enabled: typing.Set[str]) -> str:
         parts.append(field.help if field.help.endswith((".", "!", "?")) else field.help + ".")
     parts.append(f"Under Settings → {title}.")
     parts.append("Needs a restart of Wony to apply." if field.restart else "Applies right away.")
-    if field.module and field.module not in enabled:
-        label = next((label for key, label, _, _ in MODULES if key == field.module), field.module)
-        parts.append(f"Only shown once {label} is switched on.")
+    if field.module and not any(m in enabled for m in _modules_of(field)):
+        names = [next((label for key, label, _, _ in MODULES if key == m), m) for m in _modules_of(field)]
+        parts.append(f"Only shown once {' or '.join(names)} is switched on.")
     return " ".join(parts)
 
 

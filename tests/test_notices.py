@@ -164,14 +164,11 @@ class TestWatcherWithoutTheModel(_NoticeTest):
 
     def test_a_new_event_says_when_it_is(self) -> None:
         from helpers import triggers
-        from helpers.registry import ServiceRegistry
-        from modules.calendar import Calendar
+        from helpers.calendar_core import Event
 
-        cal = Calendar.__new__(Calendar)
-        event = {"id": "e1", "summary": "Train to Warszawa", "start": {"dateTime": "2026-10-17T12:16:00+02:00"}}
-        with mock.patch.object(triggers, "_module_on", return_value=True), \
-                mock.patch.object(ServiceRegistry, "get_service_instance", return_value=cal), \
-                mock.patch.object(Calendar, "new_events", return_value=[event]):
+        cal = mock.Mock()
+        cal.new_events.return_value = [Event(id="e1", title="Train to Warszawa", start="2026-10-17T12:16:00+02:00")]
+        with mock.patch("helpers.calendar_core.services", return_value=[cal]):
             triggers._events_seen.record([])  # past the first poll, which only records
             self.assertEqual(triggers._new_event(), "New on the calendar: 'Train to Warszawa' (2026-10-17 12:16).")
 

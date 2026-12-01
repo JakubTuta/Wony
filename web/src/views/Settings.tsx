@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Check, Loader2, Plus, RotateCw, Star } from 'lucide-react';
 import { fetchPanel, fetchSettings, invokeJob, saveSettings } from '../api';
-import type { AccountsPanel, GoogleAccount, SettingField, SettingsResponse } from '../api';
+import type { Account, AccountsPanel, Provider, SettingField, SettingsResponse } from '../api';
 import { useWony } from '../lib/wonyContext';
 import { CARD, SectionLabel } from '../components/ui';
 import { inputClass, SettingRow, type Draft } from '../components/SettingField';
@@ -51,7 +51,7 @@ export function Settings() {
         // A field scoped to one module lives on that module's own page in
         // Features instead — configuring it and turning the module on
         // or off happen in the same place there.
-        const fields = section.fields.filter((f) => !f.module);
+        const fields = section.fields.filter((f) => f.modules.length === 0);
         if (fields.length === 0) return null;
         return (
           <div key={section.title} className="flex flex-col gap-2">
@@ -103,7 +103,7 @@ export function Settings() {
             <span className="text-sm font-semibold">Wipe all data</span>
             <span className="text-xs text-muted">
               Messages, saved facts, reminders, routines, notes and logs — gone for good.
-              API keys and Google sign-ins stay; remove those from Features or the account list above.
+              API keys and account sign-ins stay; remove those from Features or the account list above.
             </span>
           </div>
           <button
@@ -123,6 +123,12 @@ export function Settings() {
     </div>
   );
 }
+
+/** The name the server stores for a label (helpers/accounts._safe): names are
+ * unique across Google and Microsoft, so the form checks this before asking. */
+const accountKey = (label: string) => label.trim().replace(/ /g, '_').toLowerCase();
+
+const PROVIDER_LABEL: Record<Provider, string> = { google: 'Google', microsoft: 'Microsoft' };
 
 function Accounts() {
   const [panel, setPanel] = useState<AccountsPanel | null>(null);
@@ -156,13 +162,8 @@ function Accounts() {
 
   return (
     <div className="flex flex-col gap-2">
-      <SectionLabel>Google accounts</SectionLabel>
+      <SectionLabel>Accounts</SectionLabel>
       <div className="flex flex-col gap-2.5">
-        {!panel.credentials_ready && (
-          <p className="text-xs text-red bg-pink-faint rounded-lg px-3 py-2">
-            credentials/google_credentials.json is missing — download the OAuth client from Google Cloud Console first.
-          </p>
-        )}
         {working && <p className="text-xs text-muted bg-page rounded-lg px-3 py-2">{working}</p>}
         {note && (
           <button onClick={() => setNote(null)} className={`${CARD} text-left px-3 py-2`}>
@@ -176,6 +177,7 @@ function Accounts() {
             account={account}
             expanded={open === account.name}
             busy={!!working}
+            accounts={panel.accounts}
             onToggle={() => setOpen(open === account.name ? null : account.name)}
             onRun={run}
           />
@@ -184,10 +186,12 @@ function Accounts() {
         {adding ? (
           <AddForm
             busy={!!working}
+            providers={panel.providers}
+            accounts={panel.accounts}
             onCancel={() => setAdding(false)}
-            onAdd={async (name) => {
+            onAdd={async (name, provider) => {
               setAdding(false);
-              await run('manage_google_accounts', { action: 'add', name }, `Adding ${name} — finish signing in with Google in the browser window.`);
+              await run('manage_accounts', { action: 'add', name, provider }, `Adding ${name} — finish signing in with ${panel.providers[provider].label} in the browser window.`);
             }}
           />
         ) : (
@@ -205,19 +209,22 @@ function AccountRow({
   account,
   expanded,
   busy,
+  accounts,
   onToggle,
   onRun,
 }: {
-  account: GoogleAccount;
+  account: Account;
   expanded: boolean;
   busy: boolean;
+  accounts: Account[];
   onToggle: () => void;
   onRun: (name: string, args: Record<string, string>, waiting: string) => void;
 }) {
   const [confirming, setConfirming] = useState(false);
   const [rename, setRename] = useState('');
+  const renameTaken = takenBy(accounts, rename);
   const signIn = () =>
-    onRun('manage_google_accounts', { action: 'authorize', name: account.name }, `Signing in ${account.name} — finish in the browser window.`);
+    onRun('manage_accounts', { action: 'authorize', name: account.name }, `Signing in ${account.name} — finish in the browser window.`);
 
   return (
     <div className={CARD}>
@@ -226,6 +233,9 @@ function AccountRow({
           <div className="text-sm flex items-center gap-1.5">
             {account.primary && <Star size={12} className="text-accent fill-accent shrink-0" />}
             {account.name}
+            <span className="text-[10px] uppercase tracking-wide text-muted border rounded px-1" style={{ borderColor: 'var(--color-border)' }}>
+              {account.provider === 'google' ? 'Google' : 'Microsoft'}
+            </span>
           </div>
           <div className={`text-xs truncate ${account.needs_sign_in ? 'text-red' : 'text-muted'}`}>
             {account.needs_sign_in
@@ -245,22 +255,23 @@ function AccountRow({
             Sign in again
           </SmallAction>
           {!account.primary && (
-            <SmallAction busy={busy} onClick={() => onRun('manage_google_accounts', { action: 'set_primary', name: account.name }, 'Setting default…')}>
+            <SmallAction busy={busy} onClick={() => onRun('manage_accounts', { action: 'set_primary', name: account.name }, 'Setting default…')}>
               Make this the default account
             </SmallAction>
           )}
           <div className="flex gap-1.5">
             <input value={rename} onChange={(e) => setRename(e.target.value)} placeholder="New name" className={`${inputClass} flex-1`} />
             <SmallAction
-              busy={busy || !rename.trim()}
+              busy={busy || !rename.trim() || !!renameTaken}
               onClick={() => {
-                onRun('manage_google_accounts', { action: 'rename', name: account.name, new_name: rename.trim() }, 'Renaming…');
+                onRun('manage_accounts', { action: 'rename', name: account.name, new_name: rename.trim() }, 'Renaming…');
                 setRename('');
               }}
             >
               Rename
             </SmallAction>
           </div>
+          {renameTaken && <TakenNote account={renameTaken} />}
           {confirming ? (
             <div className="flex gap-1.5">
               <SmallAction
@@ -268,7 +279,7 @@ function AccountRow({
                 danger
                 onClick={() => {
                   setConfirming(false);
-                  onRun('manage_google_accounts', { action: 'remove', name: account.name }, 'Removing…');
+                  onRun('manage_accounts', { action: 'remove', name: account.name }, 'Removing…');
                 }}
               >
                 Yes, remove it
@@ -284,14 +295,61 @@ function AccountRow({
   );
 }
 
-function AddForm({ busy, onAdd, onCancel }: { busy: boolean; onAdd: (name: string) => void; onCancel: () => void }) {
+/** The existing account a label would collide with, if any. */
+function takenBy(accounts: Account[], label: string): Account | undefined {
+  const key = accountKey(label);
+  return key ? accounts.find((a) => a.name === key) : undefined;
+}
+
+function TakenNote({ account }: { account: Account }) {
+  return (
+    <p className="text-xs text-red">
+      You already have a {PROVIDER_LABEL[account.provider]} account called "{account.name}". Account names can't repeat, even
+      across Google and Microsoft — pick a different one.
+    </p>
+  );
+}
+
+function AddForm({
+  busy,
+  providers,
+  accounts,
+  onAdd,
+  onCancel,
+}: {
+  busy: boolean;
+  providers: AccountsPanel['providers'];
+  accounts: Account[];
+  onAdd: (name: string, provider: Provider) => void;
+  onCancel: () => void;
+}) {
   const [name, setName] = useState('');
+  const [provider, setProvider] = useState<Provider>('google');
+  const info = providers[provider];
+  const taken = takenBy(accounts, name);
   return (
     <div className={`${CARD} p-3 flex flex-col gap-2`}>
-      <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Short label — work, personal" className={inputClass} />
-      <p className="text-xs text-muted">A browser window opens for you to sign in with Google.</p>
       <div className="flex gap-1.5">
-        <SmallAction busy={busy || !name.trim()} onClick={() => onAdd(name.trim())}>Add and sign in</SmallAction>
+        {(Object.keys(providers) as Provider[]).map((key) => (
+          <button
+            key={key}
+            onClick={() => setProvider(key)}
+            className={`px-3 py-1.5 rounded-lg border text-xs ${provider === key ? 'text-accent' : 'text-muted'}`}
+            style={{ borderColor: provider === key ? 'var(--color-accent)' : 'var(--color-border)' }}
+          >
+            {providers[key].label}
+          </button>
+        ))}
+      </div>
+      <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Short label — work, personal" className={inputClass} />
+      {taken && <TakenNote account={taken} />}
+      {info.problem ? (
+        <p className="text-xs text-red bg-pink-faint rounded-lg px-3 py-2">{info.problem}</p>
+      ) : (
+        <p className="text-xs text-muted">A browser window opens for you to sign in with {info.label}.</p>
+      )}
+      <div className="flex gap-1.5">
+        <SmallAction busy={busy || !name.trim() || !!taken || !!info.problem} onClick={() => onAdd(name.trim(), provider)}>Add and sign in</SmallAction>
         <SmallAction busy={busy} onClick={onCancel}>Cancel</SmallAction>
       </div>
     </div>

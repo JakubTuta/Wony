@@ -81,19 +81,20 @@ class TestDrive(unittest.TestCase):
     def setUp(self) -> None:
         from modules.drive import Drive
 
-        self.drive = Drive.__new__(Drive)
+        self.drive = Drive()
 
     def _with(self, api, allow_write=False):
         return (
             mock.patch("helpers.google_auth.service", return_value=api),
+            mock.patch("helpers.accounts.Accounts.resolve", return_value="main"),
             mock.patch("helpers.config.Config.get",
                        side_effect=lambda k, d=None: allow_write if k == "modules.drive.allow_write" else d),
         )
 
     def test_search_covers_names_and_contents(self) -> None:
         api = _drive_with([_NOTES])
-        service, config = self._with(api)
-        with service, config:
+        service, account, config = self._with(api)
+        with service, account, config:
             out = self.drive.find_files(query="lease's end", kind="doc")
         q = api.files.return_value.list.call_args.kwargs["q"]
         self.assertIn("fullText contains 'lease\\'s end'", q)
@@ -102,8 +103,8 @@ class TestDrive(unittest.TestCase):
 
     def test_a_doc_is_read_through_markdown_export_and_fenced(self) -> None:
         api = _drive_with([_NOTES], export=b"# Notes\nBuy milk")
-        service, config = self._with(api)
-        with service, config:
+        service, account, config = self._with(api)
+        with service, account, config:
             out = self.drive.find_files(view="read", file="Notes")
         self.assertEqual(api.files.return_value.export.call_args.kwargs["mimeType"], "text/markdown")
         self.assertIn("Buy milk", out)
@@ -111,8 +112,8 @@ class TestDrive(unittest.TestCase):
 
     def test_writing_is_off_until_the_switch_and_says_what_it_would_write(self) -> None:
         api = _drive_with([_BUDGET])
-        service, config = self._with(api, allow_write=False)
-        with service, config:
+        service, account, config = self._with(api, allow_write=False)
+        with service, account, config:
             out = self.drive.edit_file(action="add_rows", file="Budget", rows='[["Rent", "1200"]]')
         self.assertIn("Change my Drive files", out)
         self.assertIn("Rent", out)
@@ -120,15 +121,15 @@ class TestDrive(unittest.TestCase):
 
     def test_rows_and_append_reach_the_apis(self) -> None:
         api = _drive_with([_BUDGET])
-        service, config = self._with(api, allow_write=True)
-        with service, config:
+        service, account, config = self._with(api, allow_write=True)
+        with service, account, config:
             self.drive.edit_file(action="add_rows", file="Budget", rows='[["Rent", "1200"]]')
         body = api.spreadsheets.return_value.values.return_value.append.call_args.kwargs["body"]
         self.assertEqual(body, {"values": [["Rent", "1200"]]})
 
         api = _drive_with([_NOTES])
-        service, config = self._with(api, allow_write=True)
-        with service, config:
+        service, account, config = self._with(api, allow_write=True)
+        with service, account, config:
             self.drive.edit_file(action="append", file="Notes", text="Call Anna")
         request = api.documents.return_value.batchUpdate.call_args.kwargs["body"]["requests"][0]
         self.assertEqual(request["insertText"]["location"]["index"], 41)
@@ -137,11 +138,35 @@ class TestDrive(unittest.TestCase):
     def test_ambiguous_names_are_not_guessed(self) -> None:
         twins = [dict(_NOTES, id="a", name="Notes 1"), dict(_NOTES, id="b", name="Notes 2")]
         api = _drive_with(twins)
-        service, config = self._with(api, allow_write=True)
-        with service, config:
+        service, account, config = self._with(api, allow_write=True)
+        with service, account, config:
             out = self.drive.edit_file(action="append", file="Notes", text="x")
         self.assertIn("Several files", out)
         api.documents.assert_not_called()
+
+    def test_wonys_own_files_are_never_uploaded(self) -> None:
+        """Upload resolved any path the model named, with none of the checks an
+        email attachment gets, so credentials/ could be copied to Drive."""
+        api = _drive_with([])
+        service, account, config = self._with(api, allow_write=True)
+        with service, account, config, \
+                mock.patch("modules.desktop._resolve_file", return_value=("D:/Wony/credentials/google_token_work.json", [])), \
+                mock.patch("modules.desktop._is_wony_secret", return_value=True), \
+                mock.patch("modules.desktop._within_known_dirs", return_value=True):
+            out = self.drive.edit_file(action="upload", path="google_token_work.json")
+        self.assertIn("only upload files from your", out)
+        api.files.return_value.create.assert_not_called()
+
+    def test_a_file_outside_the_users_folders_is_not_uploaded(self) -> None:
+        api = _drive_with([])
+        service, account, config = self._with(api, allow_write=True)
+        with service, account, config, \
+                mock.patch("modules.desktop._resolve_file", return_value=("C:/Windows/system.ini", [])), \
+                mock.patch("modules.desktop._is_wony_secret", return_value=False), \
+                mock.patch("modules.desktop._within_known_dirs", return_value=False):
+            out = self.drive.edit_file(action="upload", path="system.ini")
+        self.assertIn("only upload files from your", out)
+        api.files.return_value.create.assert_not_called()
 
 
 if __name__ == "__main__":

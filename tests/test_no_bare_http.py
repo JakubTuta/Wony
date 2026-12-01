@@ -1,4 +1,4 @@
-"""Guards against reintroducing unbounded HTTP calls in modules/.
+"""Guards against reintroducing unbounded HTTP calls in modules/ and helpers/.
 
 httpx is covered too: it is a second HTTP client that bypasses helpers.net
 entirely, so the original requests-only guard did not see modules/web.py.
@@ -12,7 +12,13 @@ import sys
 import unittest
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-_MODULES_DIR = os.path.join(_REPO_ROOT, "modules")
+# helpers/net.py is the one place allowed to call requests directly.
+_SCANNED = [
+    path
+    for folder in ("modules", "helpers")
+    for path in sorted(glob.glob(os.path.join(_REPO_ROOT, folder, "*.py")))
+    if os.path.basename(path) != "net.py"
+]
 
 _VERBS = "get|post|put|delete|patch|request|head|options"
 _BARE_REQUESTS = re.compile(rf"\brequests\.({_VERBS})\s*\(")
@@ -24,7 +30,7 @@ _HAS_TIMEOUT = re.compile(r"\btimeout\s*=")
 
 def _offenders(pattern: re.Pattern) -> list:
     found = []
-    for path in sorted(glob.glob(os.path.join(_MODULES_DIR, "*.py"))):
+    for path in _SCANNED:
         with open(path, "r", encoding="utf-8") as fh:
             source = fh.read()
         for match in pattern.finditer(source):

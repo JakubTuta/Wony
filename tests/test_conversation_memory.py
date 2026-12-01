@@ -171,7 +171,7 @@ class TestPeople(unittest.TestCase):
         calendar = mock.Mock()
         calendar.events_with.side_effect = RuntimeError("calendar down")
         gmail = mock.Mock()
-        gmail.search_messages.return_value = [mock.Mock(subject="Budget review")]
+        gmail.core.search_messages.return_value = [mock.Mock(subject="Budget review", date="")]
         services = {"contacts": contacts, "calendar": calendar, "gmail": gmail}
 
         with mock.patch.object(ServiceRegistry, "get_service_instance", side_effect=services.get), \
@@ -187,7 +187,7 @@ class TestPeople(unittest.TestCase):
         self.assertIn("Anna is my boss", text)
         self.assertIn("Budget review", text)
         # Mail was looked up by the contact's address, not just the name.
-        self.assertIn("anna@x.com", gmail.search_messages.call_args.args[0])
+        self.assertIn("anna@x.com", gmail.core.search_messages.call_args.args[0].participants)
         # Subjects and contact details are someone else's words.
         self.assertIn("<<<untrusted", text)
 

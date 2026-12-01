@@ -41,7 +41,7 @@ def phone_labels(phones: typing.List[Phone]) -> str:
     requires=Requirement(
         files=[CREDENTIALS_FILE],
         pip_modules=["googleapiclient", "google_auth_oauthlib"],
-        setup_hint="Open Settings → Google accounts and sign in.",
+        setup_hint="Open Settings → Accounts and sign in with Google.",
     ),
 )
 class Contacts:

@@ -12,7 +12,7 @@ _MISSING = object()
 # enabled_modules and never appear on the settings page — before this they only
 # stayed on because their jobs passed module_name=None, which left them with a
 # blank badge in the UI and in `what can you do`.
-ALWAYS_ON = ("ai", "status", "employer")
+ALWAYS_ON = ("ai", "status", "employer", "accounts")
 
 
 class ProactiveSettings(BaseModel):
@@ -136,6 +136,22 @@ class DriveSettings(BaseModel):
     allow_write: bool = False
 
 
+class OutlookSettings(BaseModel):
+    allow_write: bool = False
+
+
+class OutlookCalendarSettings(BaseModel):
+    allow_write: bool = False
+
+
+class OnedriveSettings(BaseModel):
+    allow_write: bool = False
+
+
+class TodoSettings(BaseModel):
+    allow_write: bool = False
+
+
 class ContactsSettings(BaseModel):
     allow_write: bool = False
 
@@ -184,6 +200,10 @@ class ModulesSettings(BaseModel):
     drive: DriveSettings = Field(default_factory=DriveSettings)
     contacts: ContactsSettings = Field(default_factory=ContactsSettings)
     tasks: TasksSettings = Field(default_factory=TasksSettings)
+    outlook: OutlookSettings = Field(default_factory=OutlookSettings)
+    outlook_calendar: OutlookCalendarSettings = Field(default_factory=OutlookCalendarSettings)
+    onedrive: OnedriveSettings = Field(default_factory=OnedriveSettings)
+    todo: TodoSettings = Field(default_factory=TodoSettings)
     vault: VaultSettings = Field(default_factory=VaultSettings)
     desktop: DesktopSettings = Field(default_factory=DesktopSettings)
     maps: MapsSettings = Field(default_factory=MapsSettings)

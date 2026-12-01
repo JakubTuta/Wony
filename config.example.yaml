@@ -102,9 +102,12 @@ enabled_modules:
   # - drive          # find and read your Google Drive files, edit Docs and Sheets
   # - contacts       # look people up; email and invite them by name
   # - tasks          # your Google Tasks to-do list
+  # - outlook        # read, search and write Outlook / Hotmail email
+  # - outlook_calendar # your Microsoft calendar
+  # - todo           # your Microsoft To Do list
+  # - onedrive       # find and read your OneDrive files, edit Excel sheets
   # - vault          # a folder of Markdown notes (an Obsidian vault)
   # - phone          # call people on your own phone, through Phone Link
-  # - google_accounts  # use more than one Google account
   # - shazam         # name the song that is playing
   # - home_assistant # lights, blinds, heating and more through Home Assistant
   # - maps           # places near you and travel times
@@ -141,6 +144,22 @@ modules:
   tasks:
     # Let Wony add, tick off, change and delete tasks. While off it can read
     # them, and tells you what to add instead.
+    allow_write: false
+  outlook:
+    # Let Wony send, reply, delete and mark Outlook mail as read. While off it
+    # saves emails as drafts for you to send yourself.
+    allow_write: false
+  outlook_calendar:
+    # Let Wony create, change and delete Outlook events, and invite people.
+    # While off it tells you what to add instead.
+    allow_write: false
+  todo:
+    # Let Wony add, tick off, change and delete tasks in Microsoft To Do. While
+    # off it can read them, and tells you what to add instead.
+    allow_write: false
+  onedrive:
+    # Let Wony create documents, add to Excel sheets and upload files. While off
+    # it can find and read your files, and tells you what it would write.
     allow_write: false
   vault:
     # The folder your Markdown notes are in, e.g. your Obsidian vault.

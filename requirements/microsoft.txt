@@ -1,0 +1,2 @@
+# Microsoft: Outlook, Calendar, To Do and OneDrive share one sign-in (helpers/microsoft_auth.py).
+msal

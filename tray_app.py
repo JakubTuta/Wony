@@ -270,30 +270,29 @@ def run_tray() -> None:
 
     def _accounts_needing_sign_in() -> typing.List[str]:
         try:
-            from helpers import google_auth
-            from helpers.accounts import GoogleAccounts
+            from helpers.accounts import Accounts, auth_for
 
-            return [n for n in GoogleAccounts.list_accounts() if google_auth.status(n)["needs_sign_in"]]
+            return [n for n in Accounts.names() if auth_for(n).status(n)["needs_sign_in"]]
         except Exception:
-            return []  # no Google set up
+            return []  # no accounts set up
 
-    def _google_sign_in_visible(item) -> bool:
+    def _sign_in_visible(item) -> bool:
         return bool(_accounts_needing_sign_in())
 
-    def _on_google_sign_in(icon, item) -> None:
+    def _on_sign_in(icon, item) -> None:
         def _sign_in() -> None:
-            from helpers import google_auth
+            from helpers.accounts import auth_for
             from helpers.turn_context import user_request
 
             for name in _accounts_needing_sign_in():
                 try:
                     with user_request():
-                        google_auth.sign_in(name)
+                        auth_for(name).sign_in(name)
                 except Exception as e:
-                    _toast(f"Google sign-in for '{name}' did not finish: {e}", "google")
+                    _toast(f"Sign-in for '{name}' did not finish: {e}", "accounts")
             icon.update_menu()
 
-        threading.Thread(target=_sign_in, daemon=True, name="google-sign-in").start()
+        threading.Thread(target=_sign_in, daemon=True, name="account-sign-in").start()
 
     def _on_toggle(icon, item) -> None:
         if controller.is_running():
@@ -370,7 +369,7 @@ def run_tray() -> None:
             _wakeword_label, _on_wakeword_toggle, visible=_wakeword_visible
         ),
         pystray.Menu.SEPARATOR,
-        pystray.MenuItem("Sign in to Google again", _on_google_sign_in, visible=_google_sign_in_visible),
+        pystray.MenuItem("Sign in again", _on_sign_in, visible=_sign_in_visible),
         pystray.MenuItem("Settings", _on_settings),
         pystray.MenuItem("Check for updates", _on_check_updates),
         pystray.MenuItem("Update now", _on_update, visible=_update_visible),

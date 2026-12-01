@@ -120,7 +120,7 @@ Nothing is kept: the files are used for that one question. Up to 4 files of
 | Smart home | Appears when Home Assistant is on. Your devices as a **List** by room, or on a **Map** of your home. |
 | Features   | Every feature, an on/off switch for each, what it needs, and every command it has. |
 | Routines   | Your routines in plain words — run one, edit it, schedule it.              |
-| Settings   | Name, voice, microphone, AI provider, Google accounts, and the safety switches. |
+| Settings   | Name, voice, microphone, AI provider, your Google and Microsoft accounts, and the safety switches. |
 
 The chat is on the right. The **bell** holds anything Wony said while you were
 away — a timer that fired, new email it spotted.
@@ -128,7 +128,7 @@ away — a timer that fired, new email it spotted.
 ### The tray icon
 
 Right-click it for: **Open in web**, **Listen now**, **Stop speaking**, **Mute**,
-**Wake word on/off**, **Sign in to Google again** (only when Google has signed
+**Wake word on/off**, **Sign in again** (only when Google or Microsoft has signed
 Wony out), **Settings**, **Check for updates**, **Update now** (once a check
 found one), **Pause assistant**, **Restart**,
 **Exit**.
@@ -137,7 +137,7 @@ found one), **Pause assistant**, **Restart**,
 
 ## What Wony may do on its own
 
-These ten start **off**. Nothing else can turn them on. Change them in
+These start **off**. Nothing else can turn them on. Change them in
 **Settings → What Wony may do on its own**.
 
 | Switch                           | Off (the default)                       | On                                          |
@@ -147,6 +147,10 @@ These ten start **off**. Nothing else can turn them on. Change them in
 | Change my Drive files            | Finds and reads your files              | Creates Docs, adds to Docs and Sheets, uploads |
 | Change my contacts               | Looks people up and calls them          | Saves phone numbers to your Google Contacts |
 | Change my tasks                  | Reads your Google Tasks                 | Adds, ticks off, changes and deletes tasks  |
+| Change my Outlook mailbox        | Writes a draft in Outlook for you to send | Sends, deletes and marks mail read        |
+| Change my Outlook calendar and send invitations | Tells you what to add      | Creates, edits and deletes events, and invites people |
+| Change my OneDrive files         | Finds and reads your files              | Creates documents, adds to Excel sheets, uploads |
+| Change my To Do tasks            | Reads your Microsoft To Do              | Adds, ticks off, changes and deletes tasks  |
 | Add to my notes                  | Reads and searches your notes folder    | Adds to your daily note and other notes     |
 | Unlock doors and open the garage | Lights and blinds still work            | Locks, garage and alarms too                |
 | Type and click for me            | Can look at the screen                  | Can type, click, open and write files       |
@@ -216,9 +220,10 @@ incomplete simply stays off — nothing crashes, and Features says what is missi
 | Google Drive, Docs & Sheets                  | the same OAuth file                                                            |
 | Google Contacts                              | the same OAuth file                                                            |
 | Google Tasks                                 | the same OAuth file                                                            |
+| Outlook mail, Outlook Calendar, Microsoft To Do, OneDrive | a Microsoft account (Settings → Accounts)                          |
 | Notes folder — Obsidian or any Markdown notes | the folder's path (Settings); notes stay on this computer                    |
 | Phone calls — "call Tom"                     | a Google account with Contacts, and Phone Link with your phone connected (see below) |
-| Multiple Google accounts                     | needs a Google feature                                                         |
+| Accounts — as many Google and Microsoft accounts as you like | always on (Settings → Accounts)                        |
 | Home Assistant                               | a long-lived token from your Home Assistant profile                            |
 | Desktop control — apps, games, windows, files | none                                                                          |
 | Screen reading                               | none; downloads OCR models once                                                |
@@ -254,12 +259,40 @@ Google will say it **hasn't verified this app**. It is your own app: click
 
 Because the app is published, you sign in **once per account** and it lasts. If
 Google ever signs Wony out (you removed its access in your Google account, say),
-Wony tells you once and **Sign in again** (Settings → Google accounts, or the
+Wony tells you once and **Sign in again** (Settings → Accounts, or the
 tray menu) takes one click. If you set the app up in **Testing** earlier, publish
 it and sign in once more: a sign-in made in Testing still ends after 7 days.
 
-Want a second account? Say **"add google account work"** — the same consent —
-then ask for one by name ("what's in my work inbox") or let Wony search all.
+Want a second account? Say **"add a google account called work"** — the same
+consent — then ask for one by name ("what's in my work inbox") or let Wony search
+all. Google and Microsoft accounts live in the same list under Settings → Accounts,
+each with its own default.
+
+### Microsoft — Outlook, Calendar, To Do and OneDrive
+
+Four features, one sign-in per Microsoft account (a personal Outlook.com, Hotmail
+or Live account, or one from work or school): **Outlook mail**, **Outlook
+Calendar**, **Microsoft To Do** and **OneDrive**. They do what their Google twins
+do — find and read, and write only behind their own "Change my …" switch — and
+Wony asks Microsoft only for what your switches allow.
+
+1. Tick the features in setup, or switch them on under Settings → Features.
+2. Settings → Accounts → **Add account** → **Microsoft**. A browser window opens
+   for you to sign in. Nothing to create or download first.
+3. Switching on a "Change my …" switch afterwards asks Microsoft once more.
+
+Ask _"any new Outlook mail"_, _"what's on my Outlook calendar tomorrow"_, _"am I
+free at 3"_ (that looks at every calendar you connected, Google and Outlook),
+_"what's on my To Do list"_ or _"find my budget file on OneDrive"_. Wony can
+create a new Word document or add rows to an Excel workbook in OneDrive; it
+cannot change a Word file that already exists.
+
+Microsoft cannot take a permission back from an app once you gave it, so the
+**Change my …** switches are what stops Wony writing. To remove Wony's access
+completely, go to account.microsoft.com → Privacy → Apps and services.
+
+A work or school account whose organisation blocks unfamiliar apps needs its
+own app registration: put its ID in `.env` as `MICROSOFT_CLIENT_ID`.
 
 ### Phone calls
 
@@ -382,9 +415,17 @@ yes: switching Wi-Fi off from your phone would cut the phone off.
 ### Google Tasks
 
 _"What's on my to-do list"_, _"add renew passport to my tasks for Friday"_,
-_"tick off renew passport"_. Lists with due dates live in Google Tasks; quick
+_"tick off renew passport"_. (Microsoft To Do works the same way.) Lists with due dates live in Google Tasks; quick
 shopping lists stay with Lists. Changing tasks needs **Change my tasks** (Settings),
 which asks Google once more.
+
+### Documents you can search
+
+_"Add my Documents folder"_ (or one file) makes what is in it searchable by meaning:
+_"what does my lease say about the deposit"_. A folder is indexed in the background
+and kept up to date as files come and go (text, Markdown, PDF, Word, PowerPoint and
+Excel files; up to 300 per folder). Folders that OneDrive or Google Drive keep in
+step on this computer count. Wony's own keys and settings are never indexed.
 
 ### Notes folder — Obsidian
 
@@ -482,7 +523,7 @@ small model; see [docs/developers.md](docs/developers.md).
 | Wake word never fires                | Lower it; check the microphone in Settings                 |
 | A feature says "Run install.bat again" | Do that and tick the feature it names                    |
 | Music commands fail                  | Open Spotify on some device, then ask again                |
-| "Google signed me out"               | **Sign in again** (Settings → Google accounts, or the tray) |
+| "Google" or "Microsoft signed me out" | **Sign in again** (Settings → Accounts, or the tray)      |
 | "Near me" is in the wrong place      | Turn on Windows location, or set your home address in Settings |
 | A file search misses a file          | Add its folder to the Windows search index                 |
 | "Wony is already running"            | Only one runs at a time — exit the one in the tray, or close its window |
@@ -503,8 +544,8 @@ AI provider, and nowhere at all with Ollama; reading text to click it uses
 
 **Wipe data** (Settings page) deletes `wony.db`, the Spotify sign-in cache and
 every log file for good. It does **not** remove your API keys or sign you out
-of Google — those are separate, deliberate steps: remove an account from
-Settings → Google accounts, or delete a key by hand from `.env` (Settings →
+of Google or Microsoft — those are separate, deliberate steps: remove an account from
+Settings → Accounts, or delete a key by hand from `.env` (Settings →
 Features can replace a key with a new one, but not clear it).
 
 ### Keeping email and calendar from the AI
@@ -535,6 +576,7 @@ Only when a feature you switched on needs it:
 | DuckDuckGo, or Tavily with a key        | Your search terms                                  | A web search                                |
 | Whatever site you browse                | The URL, same as any browser                       | Reading or working through a page           |
 | Google (Gmail, Calendar, Drive, Contacts) | Whatever the feature you're using needs         | A Google feature, once signed in            |
+| Microsoft (Outlook, Calendar, To Do, OneDrive) | Whatever the feature you're using needs    | A Microsoft feature, once signed in         |
 | Spotify                                 | Playback commands                                  | A music request                             |
 | Home Assistant                          | Device commands, to the address you configured, not the internet | A smart-home request      |
 | Shazam                                  | An audio fingerprint, not the recording itself     | Song recognition                            |

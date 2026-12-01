@@ -76,7 +76,7 @@ class TestIndexedDocuments(unittest.TestCase):
 
         semantic.store_doc(self.path, "Rent is 1200 a month.", block=True)
         self._write("Rent is 1300 a month.")
-        with mock.patch.object(AI, "_indexed_files", return_value={self.path: 1}):
+        with mock.patch("helpers.doc_folders.indexed_files", return_value={self.path: 1}):
             AI._refresh_documents()
         self.assertEqual(list(self.store.rows.values()), ["Rent is 1300 a month."])
         self.assertEqual(semantic.changed_documents([self.path]), [])
@@ -92,6 +92,120 @@ class TestIndexedDocuments(unittest.TestCase):
         self.assertIn("model not downloaded", notify.call_args.args[0])
         # Not marked as indexed, so the next search tries again.
         self.assertEqual(semantic.changed_documents([self.path]), [self.path])
+
+
+class TestWatchedFolders(unittest.TestCase):
+    """A folder is indexed as a whole, kept in step, and never reaches Wony's own keys."""
+
+    def setUp(self) -> None:
+        from helpers import doc_folders, semantic
+
+        self.store = _Store()
+        for patcher in self.store.patches() + [
+            mock.patch.object(semantic, "embed", return_value=[0.1, 0.2]),
+            mock.patch("helpers.doc_folders._index_in_background",
+                       side_effect=lambda folder, paths: doc_folders._index(paths)),
+            mock.patch("modules.desktop._is_wony_secret", side_effect=lambda p: os.path.basename(p) == ".env"),
+        ]:
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        doc_folders._last_sync = 0.0
+        self._dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self._dir.cleanup)
+        self.folder = self._dir.name
+        for name, text in (("a.txt", "Rent is 1200."), ("b.md", "Water is included."), ("photo.jpg", "x"), (".env", "KEY=1")):
+            self._write(name, text)
+        os.makedirs(os.path.join(self.folder, ".git"))
+        self._write(os.path.join(".git", "config.txt"), "hidden")
+        os.makedirs(os.path.join(self.folder, "sub"))
+        self._write(os.path.join("sub", "c.txt"), "Deposit is 2400.")
+
+    def _write(self, name: str, text: str) -> None:
+        with open(os.path.join(self.folder, name), "w", encoding="utf-8") as handle:
+            handle.write(text)
+
+    def _indexed_names(self) -> list:
+        return sorted(os.path.basename(key.rsplit("#", 1)[0]) for key in self.store.rows)
+
+    def test_a_folder_indexes_its_documents_and_nothing_else(self) -> None:
+        from helpers import doc_folders
+
+        out = doc_folders.add(self.folder)
+        self.assertIn("Indexing 3 document(s)", out)
+        self.assertEqual(self._indexed_names(), ["a.txt", "b.md", "c.txt"])  # no photo, no .env, no .git
+        self.assertEqual(doc_folders.watched(), [os.path.abspath(self.folder)])
+
+    def test_a_folder_with_nothing_readable_says_so(self) -> None:
+        from helpers import doc_folders
+
+        empty = tempfile.mkdtemp()
+        self.assertIn("no documents I can read", doc_folders.add(empty))
+        self.assertEqual(doc_folders.watched(), [])
+
+    def test_a_folder_is_capped_and_says_so(self) -> None:
+        from helpers import doc_folders
+
+        with mock.patch.object(doc_folders, "_MAX_FILES", 2):
+            self.assertIn("as many as I take from one folder (2)", doc_folders.add(self.folder))
+        self.assertEqual(len(self._indexed_names()), 2)
+
+    def test_a_folder_that_holds_the_keys_is_refused(self) -> None:
+        from helpers import doc_folders
+
+        with mock.patch("modules.desktop._is_wony_secret", return_value=True):
+            self.assertIn("won't index it", doc_folders.add(self.folder))
+        self.assertEqual(doc_folders.watched(), [])
+
+    def test_a_new_file_is_found_and_a_deleted_one_is_dropped_on_the_next_look(self) -> None:
+        from helpers import doc_folders
+
+        doc_folders.add(self.folder)
+        os.unlink(os.path.join(self.folder, "a.txt"))
+        self._write("d.txt", "Parking is extra.")
+        with mock.patch("helpers.doc_folders.indexed_files", side_effect=lambda: {
+                key.rsplit("#", 1)[0]: 1 for key in self.store.rows}):
+            doc_folders.sync()
+        self.assertEqual(self._indexed_names(), ["b.md", "c.txt", "d.txt"])
+
+    def test_looking_is_not_repeated_on_every_search(self) -> None:
+        from helpers import doc_folders
+
+        doc_folders.add(self.folder)
+        doc_folders.sync()
+        self._write("late.txt", "Later.")
+        doc_folders.sync()
+        self.assertNotIn("late.txt", self._indexed_names())
+        doc_folders.sync(force=True)
+        self.assertIn("late.txt", self._indexed_names())
+
+    def test_forgetting_a_folder_forgets_its_files_and_stops_watching(self) -> None:
+        from helpers import doc_folders
+
+        doc_folders.add(self.folder)
+        with mock.patch("helpers.doc_folders.indexed_files", side_effect=lambda: {
+                key.rsplit("#", 1)[0]: 1 for key in self.store.rows}):
+            out = doc_folders.forget(self.folder)
+        self.assertIn("forgot 3 document(s)", out)
+        self.assertEqual(self.store.rows, {})
+        self.assertEqual(doc_folders.watched(), [])
+        self.assertIsNone(doc_folders.forget(self.folder))
+
+    def test_the_job_takes_a_folder_and_one_file_alike(self) -> None:
+        from modules.ai import AI
+
+        with mock.patch("helpers.semantic.is_available", return_value=True), \
+                mock.patch("helpers.doc_folders.indexed_files", side_effect=lambda: {
+                    key.rsplit("#", 1)[0]: 1 for key in self.store.rows}):
+            self.assertIn("Indexing 3 document(s)", AI.manage_documents("add", self.folder))
+            self.assertIn("Watched folder(s)", AI.manage_documents("list"))
+
+    def test_a_secret_file_is_not_indexed_on_its_own_either(self) -> None:
+        from modules.ai import AI
+
+        with mock.patch("helpers.semantic.is_available", return_value=True):
+            out = AI.manage_documents("add", os.path.join(self.folder, ".env"))
+        self.assertIn("won't index it", out)
+        self.assertEqual(self.store.rows, {})
 
 
 if __name__ == "__main__":

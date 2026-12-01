@@ -50,16 +50,20 @@ class TestNameResolution(unittest.TestCase):
 
 class TestInvitations(unittest.TestCase):
     def test_guests_get_emailed_and_a_meet_link_is_requested(self) -> None:
+        from helpers.calendar_core import CalendarCore
+        from helpers.calendar_google import GoogleCalendar
         from modules.calendar import Calendar
 
         cal = Calendar.__new__(Calendar)
+        cal.core = CalendarCore(GoogleCalendar(), "calendar")
         service = mock.MagicMock()
         service.events.return_value.insert.return_value.execute.return_value = {
             "start": {"dateTime": "2026-10-09T10:00:00+02:00"}, "hangoutLink": "https://meet.google.com/abc",
         }
         with _contacts([("Tom", ["tom@x.com"])]), \
-                mock.patch.object(Calendar, "_service_for", return_value=service), \
-                mock.patch.object(Calendar, "_write_allowed", return_value=True):
+                mock.patch.object(GoogleCalendar, "_svc", return_value=service), \
+                mock.patch("helpers.accounts.Accounts.resolve", return_value="main"), \
+                mock.patch.object(CalendarCore, "_write_allowed", return_value=True):
             out = cal.manage_event(title="Sync", date="2026-10-09", start_time="10am",
                                    attendees="Tom", add_meet_link=True)
         kwargs = service.events.return_value.insert.call_args.kwargs
@@ -72,26 +76,24 @@ class TestInvitations(unittest.TestCase):
 
 class TestAttachments(unittest.TestCase):
     def test_attachment_text_is_read_fenced_and_saved_without_overwriting(self) -> None:
-        from modules.gmail import Attachment, Gmail, Msg
+        from helpers.mail_core import Attachment, MailCore, Msg
 
-        gmail = Gmail.__new__(Gmail)
+        backend = mock.Mock(provider="google")
+        backend.attachment.return_value = b"Rent is due on the 5th"
+        core = MailCore(backend, "gmail")
         msg = Msg(id="m1", subject="Lease", sender="Marta <m@x.pl>",
                   attachments=[Attachment("notes.txt", "text/plain", 20, "a1")])
-        svc = mock.MagicMock()
-        svc.users.return_value.messages.return_value.attachments.return_value.get.return_value.execute.return_value = {
-            "data": base64.urlsafe_b64encode(b"Rent is due on the 5th").decode()}
         folder = tempfile.mkdtemp()
         open(os.path.join(folder, "notes.txt"), "w").close()
-        with mock.patch.object(Gmail, "_find_latest", return_value=("work", msg)), \
-                mock.patch.object(Gmail, "_svc", return_value=svc), \
+        with mock.patch.object(MailCore, "_find_latest", return_value=("work", msg)), \
                 mock.patch("helpers.paths.downloads_dir", return_value=folder):
-            out = gmail.find_emails(view="attachments", subject="lease", save_attachments=True)
+            out = core.find(view="attachments", subject="lease", save_attachments=True)
         self.assertIn("Rent is due on the 5th", out)
         self.assertIn('<<<untrusted source="email attachment">>>', out)
         self.assertTrue(os.path.exists(os.path.join(folder, "notes (1).txt")))
 
     def test_mime_walk_keeps_what_is_needed_to_download(self) -> None:
-        from modules.gmail import _walk_parts
+        from helpers.mail_google import _walk_parts
 
         payload = {"parts": [
             {"mimeType": "text/plain", "body": {"data": base64.urlsafe_b64encode(b"hi").decode()}},

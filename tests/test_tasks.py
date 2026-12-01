@@ -27,12 +27,13 @@ class _Tasks(unittest.TestCase):
         )
         for patcher in (
             mock.patch("helpers.google_auth.service", return_value=self.service),
-            mock.patch("modules.tasks.Config.get", side_effect=lambda key, default=None: self.write if key.endswith("allow_write") else default),
+            mock.patch("helpers.accounts.Accounts.resolve", return_value="main"),
+            mock.patch("helpers.tasks_core.Config.get", side_effect=lambda key, default=None: self.write if key.endswith("allow_write") else default),
             mock.patch("helpers.undo.push"),
         ):
             patcher.start()
             self.addCleanup(patcher.stop)
-        self.tasks = Tasks.__new__(Tasks)
+        self.tasks = Tasks()
 
     def _job(self, action: str = "list", **kwargs) -> str:
         return self.tasks.manage_tasks(action, **kwargs)

@@ -1,5 +1,6 @@
-"""Outgoing mail: replies land in their conversation, reach the right people, and
-carry what they should. No network: the Gmail service is a mock."""
+"""Gmail's side of outgoing mail: the MIME it builds and the API calls it makes.
+No network: the Gmail service is a mock. What the jobs do with a mail backend,
+whichever provider, is tests/test_mail_core.py."""
 import base64
 import email
 import os
@@ -16,7 +17,7 @@ def _parsed(built: dict):
 
 
 def _original(**fields):
-    from modules.gmail import Msg
+    from helpers.mail_core import Msg
 
     base = dict(
         id="m1", thread_id="t1", sender="Marta K. <marta@x.com>", recipient="Me <me@x.com>, Ola <ola@x.com>",
@@ -29,7 +30,7 @@ def _original(**fields):
 
 class TestMime(unittest.TestCase):
     def test_a_reply_carries_the_headers_that_keep_it_in_the_thread(self) -> None:
-        from modules.gmail import _build_mime_raw
+        from helpers.mail_google import _build_mime_raw
 
         built = _build_mime_raw(
             "me@x.com", "marta@x.com", "Re: Plan", "ok", thread_id="t1",
@@ -41,7 +42,7 @@ class TestMime(unittest.TestCase):
         self.assertEqual(message["References"], "<first@x.com> <abc@x.com>")
 
     def test_the_parent_is_not_listed_twice_when_editing_a_reply_draft(self) -> None:
-        from modules.gmail import _build_mime_raw
+        from helpers.mail_google import _build_mime_raw
 
         message = _parsed(_build_mime_raw(
             "me@x.com", "a@x.com", "Re: Plan", "ok",
@@ -50,7 +51,8 @@ class TestMime(unittest.TestCase):
         self.assertEqual(message["References"], "<first@x.com> <abc@x.com>")
 
     def test_cc_and_files_are_on_the_message(self) -> None:
-        from modules.gmail import OutFile, _build_mime_raw
+        from helpers.local_files import OutFile
+        from helpers.mail_google import _build_mime_raw
 
         message = _parsed(_build_mime_raw(
             "me@x.com", "a@x.com", "Files", "here", cc="b@x.com",
@@ -62,7 +64,7 @@ class TestMime(unittest.TestCase):
         self.assertEqual(files[0].get_content(), b"%PDF-1")
 
     def test_message_id_and_reply_to_are_read_from_the_headers(self) -> None:
-        from modules.gmail import _parse_raw
+        from helpers.mail_google import _parse_raw
 
         msg = _parse_raw({"id": "1", "payload": {"headers": [
             {"name": "Message-ID", "value": "<abc@x.com>"},
@@ -71,72 +73,60 @@ class TestMime(unittest.TestCase):
         ]}}, {})
         self.assertEqual((msg.message_id, msg.references, msg.reply_to), ("<abc@x.com>", "<first@x.com>", "list@x.com"))
 
+    def test_unread_and_starred_come_from_the_labels_and_system_labels_are_dropped(self) -> None:
+        from helpers.mail_google import _parse_raw
 
-class TestReplyRecipients(unittest.TestCase):
-    def test_a_reply_goes_to_the_sender_only(self) -> None:
-        from modules.gmail import _reply_recipients
-
-        self.assertEqual(_reply_recipients(_original(), "me@x.com", False), ("Marta K. <marta@x.com>", ""))
-
-    def test_reply_to_wins_over_the_sender(self) -> None:
-        from modules.gmail import _reply_recipients
-
-        to, _ = _reply_recipients(_original(reply_to="desk@x.com"), "me@x.com", False)
-        self.assertEqual(to, "desk@x.com")
-
-    def test_reply_all_adds_everyone_but_the_user(self) -> None:
-        """Replies went to the sender only, so the people copied were dropped."""
-        from modules.gmail import _reply_recipients
-
-        to, cc = _reply_recipients(_original(), "me@x.com", True)
-        self.assertEqual(to, "Marta K. <marta@x.com>, Ola <ola@x.com>")
-        self.assertEqual(cc, "Piotr <piotr@x.com>")
-
-    def test_answering_a_message_the_user_sent_goes_to_its_recipients(self) -> None:
-        from modules.gmail import _reply_recipients
-
-        sent = _original(sender="Me <me@x.com>", recipient="Ola <ola@x.com>", cc=[])
-        self.assertEqual(_reply_recipients(sent, "me@x.com", False), ("Ola <ola@x.com>", ""))
+        msg = _parse_raw(
+            {"id": "1", "labelIds": ["INBOX", "UNREAD", "STARRED", "CATEGORY_PROMOTIONS", "L1"]},
+            {"L1": "Work", "INBOX": "INBOX", "UNREAD": "UNREAD", "STARRED": "STARRED"},
+        )
+        self.assertTrue(msg.unread)
+        self.assertTrue(msg.starred)
+        self.assertEqual(msg.label_names, ["Work"])
 
 
 def _gmail_with(service):
-    from modules.gmail import Gmail
+    from helpers.mail_google import GoogleMail
 
-    gmail = Gmail.__new__(Gmail)
-    gmail._label_maps = {}
-    gmail._svc = lambda account: service
-    return gmail
+    backend = GoogleMail()
+    backend._svc = lambda account: service
+    return backend
 
 
-class TestDeliver(unittest.TestCase):
+class TestSend(unittest.TestCase):
     def setUp(self) -> None:
-        patcher = mock.patch("modules.gmail.GoogleAccounts")
-        self.accounts = patcher.start()
+        patcher = mock.patch("helpers.mail_google.Accounts")
+        accounts = patcher.start()
         self.addCleanup(patcher.stop)
-        self.accounts.resolve.return_value = "main"
-        self.accounts.record.return_value = {"email": "me@x.com"}
+        accounts.record.return_value = {"email": "me@x.com"}
 
-    def test_a_reply_that_cannot_be_sent_is_saved_with_its_thread_and_headers(self) -> None:
-        gmail = _gmail_with(mock.Mock())
-        gmail._write_allowed = lambda: False
-        with mock.patch.object(gmail, "_save_draft") as save:
-            out = gmail._deliver("", "a@x.com", "Re: Plan", "ok", "sent", thread_id="t1", in_reply_to="<abc@x.com>")
-        self.assertIn("Saved as a draft", out)
-        self.assertEqual(save.call_args.kwargs, {"thread_id": "t1", "in_reply_to": "<abc@x.com>"})
+    def test_a_reply_saved_as_a_draft_keeps_its_thread_and_headers(self) -> None:
+        from helpers.mail_core import Outgoing
+
+        service = mock.MagicMock()
+        service.users().drafts().create().execute.return_value = {"id": "d7"}
+        backend = _gmail_with(service)
+        sent = backend.send(
+            "main", Outgoing("a@x.com", "Re: Plan", "ok", reply_to=_original()), draft_only=True,
+        )
+        self.assertEqual(sent.draft_id, "d7")
+        raw = service.users().drafts().create.call_args.kwargs["body"]["message"]
+        self.assertEqual(raw["threadId"], "t1")
+        self.assertEqual(_parsed(raw)["In-Reply-To"], "<abc@x.com>")
+        service.users().messages().send.assert_not_called()
 
     def test_a_forward_carries_the_original_and_its_files(self) -> None:
-        from modules.gmail import Attachment
+        from helpers.mail_core import Attachment, Outgoing
 
         service = mock.MagicMock()
         service.users().messages().attachments().get().execute.return_value = {
             "data": base64.urlsafe_b64encode(b"DATA").decode()
         }
-        gmail = _gmail_with(service)
-        gmail._write_allowed = lambda: True
         original = _original(attachments=[Attachment("deck.pdf", "application/pdf", 4, "att1")])
-        with mock.patch.object(gmail, "_find_latest", return_value=("main", original)),                 mock.patch("modules.contacts.resolve_addresses", return_value=(["ola@x.com"], "")):
-            out = gmail._forward("plan", "Ola", "FYI", "", [])
-        self.assertEqual(out, "Forwarded 'Plan' to ola@x.com.")
+        sent = _gmail_with(service).send(
+            "main", Outgoing("ola@x.com", "Fwd: Plan", "FYI", forward_of=original), draft_only=False,
+        )
+        self.assertEqual(sent.left_out, 0)
         message = _parsed(service.users().messages().send.call_args.kwargs["body"])
         self.assertEqual(message["Subject"], "Fwd: Plan")
         text = message.get_body(("plain",)).get_content()
@@ -144,12 +134,68 @@ class TestDeliver(unittest.TestCase):
         self.assertIn("See you at 5.", text)
         self.assertEqual([f.get_filename() for f in message.iter_attachments()], ["deck.pdf"])
 
+    def test_an_attachment_too_big_to_carry_is_counted_not_dropped_silently(self) -> None:
+        from helpers.mail_core import Attachment, Outgoing
+
+        service = mock.MagicMock()
+        original = _original(attachments=[Attachment("huge.bin", "application/zip", 99 * 1024 * 1024, "att1")])
+        sent = _gmail_with(service).send(
+            "main", Outgoing("ola@x.com", "Fwd: Plan", "", forward_of=original), draft_only=False,
+        )
+        self.assertEqual(sent.left_out, 1)
+
+
+class TestDrafts(unittest.TestCase):
+    def setUp(self) -> None:
+        patcher = mock.patch("helpers.mail_google.Accounts")
+        accounts = patcher.start()
+        self.addCleanup(patcher.stop)
+        accounts.record.return_value = {"email": "me@x.com"}
+
+    def test_a_draft_is_sent_by_id(self) -> None:
+        service = mock.MagicMock()
+        _gmail_with(service).send_draft("main", "d1")
+        service.users().drafts().send.assert_called_once_with(userId="me", body={"id": "d1"})
+
+    def test_editing_a_draft_keeps_its_conversation(self) -> None:
+        """Editing rebuilt the message from the body alone, so a reply draft lost
+        its thread, its copies and its attachments."""
+        service = mock.MagicMock()
+        body = base64.urlsafe_b64encode(b"old text").decode()
+        service.users().drafts().get().execute.return_value = {"message": {
+            "id": "dm1", "threadId": "t9",
+            "payload": {
+                "headers": [
+                    {"name": "To", "value": "a@x.com"}, {"name": "Subject", "value": "Re: Plan"},
+                    {"name": "Cc", "value": "c@x.com"}, {"name": "In-Reply-To", "value": "<abc@x.com>"},
+                    {"name": "References", "value": "<first@x.com>"},
+                ],
+                "mimeType": "multipart/mixed",
+                "parts": [
+                    {"mimeType": "text/plain", "body": {"data": body}},
+                    {"mimeType": "application/pdf", "filename": "deck.pdf",
+                     "body": {"size": 4, "attachmentId": "att1"}},
+                ],
+            },
+        }}
+        service.users().messages().attachments().get().execute.return_value = {
+            "data": base64.urlsafe_b64encode(b"DATA").decode()
+        }
+        to, subject, left_out = _gmail_with(service).edit_draft("main", "d1", "", "", "new text")
+        self.assertEqual((to, subject, left_out), ("a@x.com", "Re: Plan", 0))
+        sent_body = service.users().drafts().update.call_args.kwargs["body"]["message"]
+        self.assertEqual(sent_body["threadId"], "t9")
+        message = _parsed(sent_body)
+        self.assertEqual(message["Cc"], "c@x.com")
+        self.assertEqual(message["In-Reply-To"], "<abc@x.com>")
+        self.assertEqual([f.get_filename() for f in message.iter_attachments()], ["deck.pdf"])
+
 
 class TestLocalFiles(unittest.TestCase):
-    def _files(self, **patches):
-        from modules.gmail import Gmail
+    def _files(self):
+        from helpers.local_files import read_many
 
-        return Gmail._local_files("report.txt")
+        return read_many("report.txt", 10 ** 9)
 
     def test_a_file_outside_the_users_folders_is_refused(self) -> None:
         with mock.patch("modules.desktop._resolve_file", return_value=("C:/Windows/x.txt", [])), \
@@ -179,60 +225,6 @@ class TestLocalFiles(unittest.TestCase):
             files, problem = self._files()
         self.assertEqual(problem, "")
         self.assertEqual((files[0].mime, files[0].data), ("text/plain", b"hello"))
-
-
-class TestDrafts(unittest.TestCase):
-    def setUp(self) -> None:
-        patcher = mock.patch("modules.gmail.GoogleAccounts")
-        accounts = patcher.start()
-        self.addCleanup(patcher.stop)
-        accounts.resolve.return_value = "main"
-        accounts.record.return_value = {"email": "me@x.com"}
-
-    def test_sending_a_draft_needs_the_write_switch(self) -> None:
-        gmail = _gmail_with(mock.Mock())
-        gmail._write_allowed = lambda: False
-        self.assertIn("switched off", gmail.manage_drafts("send", draft_id="d1"))
-
-    def test_a_draft_is_sent_by_id(self) -> None:
-        service = mock.MagicMock()
-        gmail = _gmail_with(service)
-        gmail._write_allowed = lambda: True
-        self.assertEqual(gmail.manage_drafts("send", draft_id="d1"), "Draft [d1] sent.")
-        service.users().drafts().send.assert_called_once_with(userId="me", body={"id": "d1"})
-
-    def test_editing_a_draft_keeps_its_conversation(self) -> None:
-        """Editing rebuilt the message from the body alone, so a reply draft lost
-        its thread, its copies and its attachments."""
-        service = mock.MagicMock()
-        body = base64.urlsafe_b64encode(b"old text").decode()
-        service.users().drafts().get().execute.return_value = {"message": {
-            "id": "dm1", "threadId": "t9",
-            "payload": {
-                "headers": [
-                    {"name": "To", "value": "a@x.com"}, {"name": "Subject", "value": "Re: Plan"},
-                    {"name": "Cc", "value": "c@x.com"}, {"name": "In-Reply-To", "value": "<abc@x.com>"},
-                    {"name": "References", "value": "<first@x.com>"},
-                ],
-                "mimeType": "multipart/mixed",
-                "parts": [
-                    {"mimeType": "text/plain", "body": {"data": body}},
-                    {"mimeType": "application/pdf", "filename": "deck.pdf",
-                     "body": {"size": 4, "attachmentId": "att1"}},
-                ],
-            },
-        }}
-        service.users().messages().attachments().get().execute.return_value = {
-            "data": base64.urlsafe_b64encode(b"DATA").decode()
-        }
-        gmail = _gmail_with(service)
-        gmail.manage_drafts("edit", draft_id="d1", body="new text")
-        sent_body = service.users().drafts().update.call_args.kwargs["body"]["message"]
-        self.assertEqual(sent_body["threadId"], "t9")
-        message = _parsed(sent_body)
-        self.assertEqual(message["Cc"], "c@x.com")
-        self.assertEqual(message["In-Reply-To"], "<abc@x.com>")
-        self.assertEqual([f.get_filename() for f in message.iter_attachments()], ["deck.pdf"])
 
 
 if __name__ == "__main__":

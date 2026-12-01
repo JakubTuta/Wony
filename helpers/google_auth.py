@@ -11,10 +11,10 @@ until the user revokes it or Google retires it. When one does end it is a
 normal event: one notification and a "Sign in again" button.
 """
 import os
-import threading
 import typing
 
-from helpers.accounts import CREDENTIALS_FILE, GoogleAccounts
+from helpers import accounts
+from helpers.accounts import CREDENTIALS_FILE, Accounts, SignInNeeded  # noqa: F401  (re-exported)
 
 _API = "https://www.googleapis.com/auth/"
 _IDENTITY = ["openid", _API + "userinfo.email"]
@@ -33,43 +33,37 @@ _MODULE_SCOPES: typing.Dict[str, typing.Tuple[typing.List[str], typing.List[str]
                  "modules.contacts.allow_write"),
     "tasks": ([_API + "tasks.readonly"], [_API + "tasks"], "modules.tasks.allow_write"),
 }
-GOOGLE_MODULES = tuple(_MODULE_SCOPES)
+MODULES = tuple(_MODULE_SCOPES)
 _WRITE_SCOPES = {scope for _, extra, _ in _MODULE_SCOPES.values() for scope in extra}
 
 # Consent happens in a browser at human speed: long enough for a password and a
 # phone code, short enough that an abandoned sign-in does not hang forever.
 _CONSENT_TIMEOUT_SECONDS = 180
 
-_locks: typing.Dict[str, threading.Lock] = {}
-_locks_guard = threading.Lock()
 _services: typing.Dict[typing.Tuple[str, str, str], typing.Any] = {}
 
 
-class SignInNeeded(RuntimeError):
-    """Google needs the user before this account can be used. Fit to say aloud."""
+def unavailable() -> str:
+    """Why no Google account can sign in right now, or "" when one can."""
+    from helpers.config import Config
 
-
-def _lock_for(name: str) -> threading.Lock:
-    with _locks_guard:
-        return _locks.setdefault(name, threading.Lock())
+    if not any(Config.is_module_enabled(m) for m in MODULES):
+        return "No Google feature (Gmail, Calendar, Drive, Contacts) is switched on, so there is nothing to sign in to."
+    if not os.path.exists(CREDENTIALS_FILE):
+        return (
+            "credentials/google_credentials.json is missing — run "
+            "'python setup.py configure' to add Google first."
+        )
+    return ""
 
 
 def scopes_wanted() -> typing.List[str]:
     """Every scope the switched-on Google modules need right now."""
-    from helpers.config import Config
-
-    wanted = set(_IDENTITY)
-    for module, (base, extra, switch) in _MODULE_SCOPES.items():
-        if not Config.is_module_enabled(module):
-            continue
-        wanted.update(base)
-        if switch and Config.get(switch, False):
-            wanted.update(extra)
-    return sorted(wanted)
+    return accounts.scopes_wanted(_MODULE_SCOPES, _IDENTITY)
 
 
 def _token_path(name: str) -> str:
-    return GoogleAccounts.record(name)["token"]
+    return Accounts.record(name)["token"]
 
 
 def _load(name: str) -> typing.Any:
@@ -92,20 +86,16 @@ def _save(name: str, creds: typing.Any) -> None:
         fh.write(creds.to_json())
 
 
-def _sign_in_line(name: str) -> str:
-    return f"Say 'authorize {name}' or press Sign in again on the Accounts page."
-
-
 def credentials(account: str = "") -> typing.Any:
     """Working credentials for `account` (default: primary).
 
     Raises SignInNeeded when Google needs the user and nobody is there to ask —
     a trigger, a scheduled action or a background poll never opens a browser.
     """
-    from helpers.turn_context import at_machine, user_present
+    from helpers.turn_context import at_machine
 
-    name = GoogleAccounts.resolve(account or None)
-    with _lock_for(name):
+    name = Accounts.resolve(account or None, "google")
+    with accounts.lock_for(name):
         need = set(scopes_wanted())
         creds = _load(name)
         if creds is not None:
@@ -117,15 +107,7 @@ def credentials(account: str = "") -> typing.Any:
             if surplus_write and at_machine():
                 # A write switch was turned off: give the permission back.
                 _revoke(creds)
-        if not at_machine():
-            # A chat from a phone is the user, but the consent page would open
-            # on an empty desk — so it is told to come to the PC instead.
-            hint = _sign_in_line(name)
-            if user_present():
-                hint = f"Do this at your PC: {hint}"
-            if creds is None:
-                raise SignInNeeded(f"Google account '{name}' isn't signed in. {hint}")
-            raise SignInNeeded(f"Google needs your OK for something new on '{name}'. {hint}")
+        accounts.need_user(name, "google", signed_in=creds is not None)
         return _consent(name, need)
 
 
@@ -136,13 +118,13 @@ def _fresh(name: str, creds: typing.Any) -> typing.Any:
     if creds.valid:
         return creds
     if not creds.refresh_token:
-        _mark_signed_out(name)
-        raise SignInNeeded(f"Google signed me out of '{name}'. {_sign_in_line(name)}")
+        accounts.mark_signed_out(name)
+        raise accounts.signed_out_error(name)
     try:
         creds.refresh(Request())
     except RefreshError as exc:
-        _mark_signed_out(name)
-        raise SignInNeeded(f"Google signed me out of '{name}'. {_sign_in_line(name)}") from exc
+        accounts.mark_signed_out(name)
+        raise accounts.signed_out_error(name) from exc
     _save(name, creds)
     return creds
 
@@ -160,7 +142,7 @@ def _consent(name: str, scopes: typing.Set[str]) -> typing.Any:
     # set; oauthlib treats that difference as an error unless told otherwise.
     os.environ.setdefault("OAUTHLIB_RELAX_TOKEN_SCOPE", "1")
     flow = InstalledAppFlow.from_client_secrets_file(CREDENTIALS_FILE, scopes=sorted(scopes))
-    hint = GoogleAccounts.record(name).get("email") or None
+    hint = Accounts.record(name).get("email") or None
     creds = flow.run_local_server(
         port=0,
         timeout_seconds=_CONSENT_TIMEOUT_SECONDS,
@@ -172,12 +154,12 @@ def _consent(name: str, scopes: typing.Set[str]) -> typing.Any:
     _save(name, creds)
     forget(name)
     email = _email_for(creds) or hint or ""
-    GoogleAccounts.update(
+    Accounts.update(
         name,
         email=email,
         needs_sign_in=False,
     )
-    GoogleAccounts.drop_legacy_tokens(name)
+    Accounts.drop_legacy_tokens(name)
     return creds
 
 
@@ -207,8 +189,8 @@ def _revoke(creds: typing.Any) -> None:
 def sign_in(account: str) -> str:
     """Ask Google for consent now, for everything the switches allow. Returns the
     address signed in. Only for a request the user made."""
-    name = GoogleAccounts.resolve(account or None)
-    with _lock_for(name):
+    name = Accounts.resolve(account or None, "google")
+    with accounts.lock_for(name):
         need = set(scopes_wanted())
         creds = _load(name)
         # Revoking ends the whole grant, so it can only come before a consent,
@@ -216,13 +198,13 @@ def sign_in(account: str) -> str:
         if creds is not None and (set(creds.scopes or []) - need) & _WRITE_SCOPES:
             _revoke(creds)
         _consent(name, need)
-    return GoogleAccounts.record(name).get("email", "")
+    return Accounts.record(name).get("email", "")
 
 
 def sign_out(account: str) -> None:
     """Give the permission back to Google and forget the token."""
-    name = GoogleAccounts.resolve(account or None)
-    with _lock_for(name):
+    name = Accounts.resolve(account or None, "google")
+    with accounts.lock_for(name):
         creds = _load(name)
         if creds is not None:
             _revoke(creds)
@@ -242,7 +224,7 @@ def service(api: str, version: str, account: str = "") -> typing.Any:
     """A googleapiclient resource for `api` on `account`."""
     from googleapiclient.discovery import build
 
-    name = GoogleAccounts.resolve(account or None)
+    name = Accounts.resolve(account or None, "google")
     creds = credentials(name)
     key = (name, api, version)
     cached = _services.get(key)
@@ -253,22 +235,9 @@ def service(api: str, version: str, account: str = "") -> typing.Any:
     return resource
 
 
-def _mark_signed_out(name: str) -> None:
-    """Record it once and tell the user once — not an error on every call."""
-    if GoogleAccounts.record(name).get("needs_sign_in"):
-        return
-    GoogleAccounts.update(name, needs_sign_in=True)
-    from helpers.notify import notify
-
-    notify(
-        f"Google signed me out of '{name}'. {_sign_in_line(name)}",
-        kind="alert", source="google",
-    )
-
-
 def status(account: str) -> typing.Dict[str, typing.Any]:
     """Sign-in state for the accounts page. Local only: never prompts."""
-    record = GoogleAccounts.record(account)
+    record = Accounts.record(account)
     creds = _load(account)
     granted = set(creds.scopes or []) if creds is not None else set()
     missing = set(scopes_wanted()) - granted

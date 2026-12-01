@@ -54,12 +54,12 @@ class TestSpotifyPrefersTheSong(unittest.TestCase):
 
 class TestBigDriveFiles(unittest.TestCase):
     def test_a_file_over_the_limit_is_called_too_big_not_a_scan(self) -> None:
-        from modules.drive import _MAX_DOWNLOAD_BYTES, Drive
+        from helpers.files_core import MAX_DOWNLOAD_BYTES, FileInfo, FilesCore
 
-        drive = Drive.__new__(Drive)
-        big = {"id": "1", "name": "video.mp4", "mimeType": "video/mp4", "size": str(_MAX_DOWNLOAD_BYTES + 1)}
-        with mock.patch.object(drive, "_find_one", return_value=(big, "")):
-            out = drive._read("video.mp4", "", 0, "")
+        core = FilesCore(mock.Mock(), "drive")
+        big = FileInfo(id="1", name="video.mp4", mime="video/mp4", size=MAX_DOWNLOAD_BYTES + 1)
+        with mock.patch.object(core, "_find_one", return_value=(big, "")):
+            out = core._read("video.mp4", "", 0, "")
         self.assertIn("too big", out)
         self.assertNotIn("scan", out)
 

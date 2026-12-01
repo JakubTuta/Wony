@@ -33,7 +33,7 @@ const SEEDS: Seed[] = [
   { id: 'vol', job: 'set_volume', kind: 'slider', title: 'Spotify volume', args: { level: 50 } },
   { id: 'inbox', job: 'manage_triggers', kind: 'toggle', title: 'Watch inbox', args: { name: 'new_email' }, needs: 'gmail' },
   { id: 'watchcal', job: 'manage_triggers', kind: 'toggle', title: 'Watch calendar', args: { name: 'new_event' }, needs: 'calendar' },
-  { id: 'accounts', job: 'manage_google_accounts', kind: 'run', title: 'List Google accounts', args: {} },
+  { id: 'accounts', job: 'manage_accounts', kind: 'run', title: 'List accounts', args: {} },
   { id: 'windows', job: 'manage_window', kind: 'run', title: 'List open windows', args: {} },
   { id: 'screen', job: 'look_at_screen', kind: 'run', title: 'Look at the screen', args: {} },
   { id: 'song', job: 'identify_song', kind: 'run', title: 'What song is playing', args: {} },

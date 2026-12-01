@@ -151,10 +151,10 @@ def build_agent_system_prompt(request: str = "") -> typing.List[str]:
         + (
             " E.g. the briefing listed unread senders and they now ask to read those"
             " emails, see the bodies, or get details of today's meetings — call"
-            " find_emails with view='full' or find_events. You DO have access to the"
-            " user's Gmail and Calendar via these tools: never reply that you cannot"
+            " the email finder with view='full' or the event finder. You DO have access to the"
+            " user's email and calendar via these tools: never reply that you cannot"
             " access their email or calendar."
-            if {"gmail", "calendar"} <= working else ""
+            if working & {"gmail", "outlook"} and working & {"calendar", "outlook_calendar"} else ""
         )
         + " A tool returning zero results is a valid answer ('no unread emails'), not an"
         " error. This applies to timers/reminders too — 'how much time is left' or 'is my"
@@ -517,13 +517,14 @@ class AI:
     @staticmethod
     def manage_documents(action: typing.Literal["list", "add", "forget"] = "list", path: str = "") -> str:
         """
-        [AI SERVICE JOB] Manages the personal documents Wony can search: adds a file so
-        its contents become searchable, lists what has been added, or forgets one again.
-        Searching them is `recall` with scope 'documents'.
+        [AI SERVICE JOB] Manages the personal documents Wony can search: adds a file or a
+        whole folder so its contents become searchable (a folder is kept up to date as
+        files come and go), lists what has been added, or forgets one again. Searching
+        them is `recall` with scope 'documents'.
 
         Args:
             action (str): "list" (the default), "add" or "forget".
-            path (str): Path to the file, absolute or starting with ~.
+            path (str): Path to the file or folder, absolute or starting with ~.
                 (required for add and forget)
 
         Returns:
@@ -531,6 +532,7 @@ class AI:
         """
         import os
 
+        from helpers import doc_folders
         from helpers import semantic as _sem
 
         wanted = (action or "list").strip().lower()
@@ -539,12 +541,15 @@ class AI:
             return "Document indexing unavailable — install fastembed: pip install fastembed"
 
         if wanted in ("list", "show"):
-            files = AI._indexed_files()
+            files = doc_folders.indexed_files()
             if not files:
                 return "No documents indexed yet. Add one with action 'add'."
             lines = [f"{len(files)} indexed document(s):"]
             for source, chunks in sorted(files.items()):
                 lines.append(f"  {os.path.basename(source)} ({chunks} chunk(s)) — {source}")
+            folders = doc_folders.watched()
+            if folders:
+                lines.append(f"Watched folder(s): {', '.join(folders)}")
             return "\n".join(lines)
 
         if not path:
@@ -553,9 +558,15 @@ class AI:
         path = os.path.expanduser(path)
 
         if wanted in ("add", "index"):
+            if os.path.isdir(path):
+                return doc_folders.add(path)
             if not os.path.isfile(path):
                 return f"Error: File not found: '{path}'"
             from helpers.text_extract import extract_file
+            from modules.desktop import _is_wony_secret
+
+            if _is_wony_secret(path):
+                return "That file holds Wony's own keys or settings, so I won't index it."
 
             text = extract_file(path)
             if not text:
@@ -569,8 +580,11 @@ class AI:
         if wanted in ("forget", "remove", "delete"):
             from helpers.memory_db import delete_embeddings_by_key_prefix
 
+            forgotten = doc_folders.forget(path)
+            if forgotten:
+                return forgotten
             # Chunks are keyed "<path>#<index>", so the prefix is the whole file.
-            known = AI._indexed_files()
+            known = doc_folders.indexed_files()
             match = next(
                 (source for source in known if os.path.normcase(source) == os.path.normcase(path)),
                 None,
@@ -586,10 +600,12 @@ class AI:
     def _refresh_documents() -> None:
         """Read again the indexed files that changed since, so a search answers
         from what they say now and not from the version first added."""
+        from helpers import doc_folders
         from helpers import semantic as _sem
         from helpers.text_extract import extract_file
 
-        for path in _sem.changed_documents(AI._indexed_files()):
+        doc_folders.sync()
+        for path in _sem.changed_documents(doc_folders.indexed_files()):
             try:
                 text = extract_file(path)
                 if text:
@@ -598,18 +614,6 @@ class AI:
                 from helpers.logger import logger
 
                 logger.log_error(str(e), "ai.refresh_documents")
-
-    @staticmethod
-    def _indexed_files() -> typing.Dict[str, int]:
-        """{file path: chunk count} for everything in the document index."""
-        from helpers.memory_db import all_embeddings
-
-        counts: typing.Dict[str, int] = {}
-        for row in all_embeddings(source_types=["doc"]):
-            source = str(row.get("ref_key") or "").rsplit("#", 1)[0]
-            if source:
-                counts[source] = counts.get(source, 0) + 1
-        return counts
 
     @staticmethod
     def _document_matches(query: str, count: int, quiet: bool = False) -> str:

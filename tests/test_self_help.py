@@ -219,16 +219,16 @@ class TestWhere(unittest.TestCase):
 
     def test_a_switch_that_is_off_points_at_the_page_not_the_file(self) -> None:
         from modules import desktop, mcp
-        from modules.calendar import Calendar
-        from modules.gmail import Gmail
+        from helpers.calendar_core import CalendarCore
+        from helpers.mail_core import MailCore
 
         Config.load()
         with mock.patch.object(desktop, "_actions_allowed", return_value=False):
             messages = [
                 desktop._require_actions("click"),
                 mcp._install_refusal("add", "npx x"),
-                Gmail._write_disabled_note(None, "Sending email"),
-                Calendar._write_disabled_note(None),
+                MailCore(None, "gmail")._write_disabled_note("Sending email"),
+                CalendarCore(None, "calendar")._write_disabled_note(),
             ]
         for message in messages:
             with self.subTest(message=message):

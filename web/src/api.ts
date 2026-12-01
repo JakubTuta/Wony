@@ -196,24 +196,33 @@ export interface NowPlaying {
   volume?: number | null;
 }
 
-/** One sign-in per account covers every Google module (helpers/google_auth.py). */
-export interface GoogleAccount {
+export type Provider = 'google' | 'microsoft';
+
+/** One sign-in per account covers every module of its provider. */
+export interface Account {
   name: string;
+  provider: Provider;
   email: string;
+  /** The default account for its provider. */
   primary: boolean;
   signed_in: boolean;
-  /** Google signed Wony out, or a switch needs a new OK. */
+  /** The provider signed Wony out, or a switch needs a new OK. */
   needs_sign_in: boolean;
-  /** Which Google modules the current sign-in covers. */
+  /** Which of the provider's modules the current sign-in covers. */
   modules: Record<string, boolean>;
 }
 
+export interface ProviderInfo {
+  label: string;
+  /** Which of the provider's modules are switched on. */
+  modules: Record<string, boolean>;
+  /** Empty when an account can be added; otherwise why not. */
+  problem: string;
+}
+
 export interface AccountsPanel {
-  accounts: GoogleAccount[];
-  primary: string | null;
-  /** Which Google modules are switched on. */
-  services: Record<string, boolean>;
-  credentials_ready: boolean;
+  accounts: Account[];
+  providers: Record<Provider, ProviderInfo>;
 }
 
 export interface InboxMessage {
@@ -390,9 +399,10 @@ export interface SettingField {
   max: number | null;
   step: number | null;
   restart: boolean;
-  /** Which module this field only applies to, or '' for a global setting.
-   * Module-scoped fields render on that module's page instead of Settings. */
-  module: string;
+  /** Which modules this field applies to (any one switched on shows it), or
+   * none for a global setting. Module-scoped fields render on that module's
+   * page instead of Settings. */
+  modules: string[];
   /** For kind 'secret': true/false means whether it's set in .env — the
    * actual value is never sent to the browser. A typed string is a new
    * value waiting to be saved. */

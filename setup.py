@@ -208,6 +208,42 @@ FEATURES = [
         "needs": "A Google account (sign in under Settings). Changing tasks stays off until you allow it.",
     },
     {
+        "key": "outlook",
+        "label": "Outlook mail",
+        "reqs": ["microsoft.txt"],
+        "module": "outlook",
+        "default": False,
+        "desc": "Read, search and watch your Outlook or Hotmail inbox.",
+        "needs": "A Microsoft account — setup signs you in. Sending stays off until you allow it.",
+    },
+    {
+        "key": "outlook_calendar",
+        "label": "Outlook Calendar",
+        "reqs": ["microsoft.txt"],
+        "module": "outlook_calendar",
+        "default": False,
+        "desc": "Read events, check availability, find free slots on your Microsoft calendar.",
+        "needs": "A Microsoft account — setup signs you in. Writing stays off until you allow it.",
+    },
+    {
+        "key": "todo",
+        "label": "Microsoft To Do",
+        "reqs": ["microsoft.txt"],
+        "module": "todo",
+        "default": False,
+        "desc": "Your to-do list with due dates, in your Microsoft account.",
+        "needs": "A Microsoft account. Changing tasks stays off until you allow it.",
+    },
+    {
+        "key": "onedrive",
+        "label": "OneDrive",
+        "reqs": ["microsoft.txt"],
+        "module": "onedrive",
+        "default": False,
+        "desc": "Find and read your OneDrive files; create documents and edit Excel sheets.",
+        "needs": "A Microsoft account. Read only until you allow changes.",
+    },
+    {
         "key": "vault",
         "label": "Notes folder (Obsidian / Markdown)",
         "reqs": [],
@@ -295,15 +331,6 @@ FEATURES = [
         "Windows' Phone Link app with your phone connected. Numbers never go to the AI.",
     },
     {
-        "key": "google_accounts",
-        "label": "Multiple Google accounts",
-        "reqs": [],
-        "module": "google_accounts",
-        "default": False,
-        "desc": "Use more than one Google account.",
-        "needs": "Builds on Gmail, Calendar or Drive — enable one of those too.",
-    },
-    {
         "key": "screen",
         "label": "Screen reading",
         "reqs": ["screen.txt"],
@@ -384,6 +411,10 @@ PROBE = {
     "calendar": "googleapiclient",
     "drive": "googleapiclient",
     "contacts": "googleapiclient",
+    "outlook": "msal",
+    "outlook_calendar": "msal",
+    "todo": "msal",
+    "onedrive": "msal",
     "screen": "mss",
     "desktop": "pyautogui",
     "mcp": "mcp",
@@ -945,10 +976,12 @@ def configure(chosen):
         step_web(env)
     if "spotify" in keys:
         step_spotify(env, pending)
-    if "calendar" in keys:
+    if keys & {"calendar", "outlook_calendar"}:
         step_working_day()
     if keys & GOOGLE_FEATURES:
         step_google(keys, pending)
+    if keys & MICROSOFT_FEATURES:
+        step_microsoft(keys, pending)
     if "home_assistant" in keys:
         step_home_assistant(env, pending)
     if "phone" in keys:
@@ -1414,17 +1447,81 @@ def _google_json_problem(path):
     return "That JSON is not a Google OAuth client file."
 
 
+# ── Microsoft (Outlook, Calendar, To Do, OneDrive) ────────────────────────────
+
+MICROSOFT_FEATURES = {"outlook", "outlook_calendar", "todo", "onedrive"}
+
+
+def step_microsoft(keys, pending):
+    wants = keys & MICROSOFT_FEATURES
+    section("Microsoft — " + ", ".join(sorted(w.replace("_", " ").title() for w in wants)))
+    if wants & {"outlook", "outlook_calendar"} and not keys & {"gmail", "calendar"}:
+        ask_setting("ai.hide_mail_and_calendar")
+
+    # Before signing in: the switches decide what Microsoft is asked for, and
+    # switching one on afterwards would mean a second consent screen.
+    if "outlook" in wants:
+        gate(
+            "May Wony send and delete Outlook email? (off: it saves drafts for you)",
+            "modules.outlook.allow_write",
+        )
+    if "outlook_calendar" in wants:
+        gate(
+            "May Wony create, change and delete Outlook events, and send invitations?",
+            "modules.outlook_calendar.allow_write",
+        )
+    if "todo" in wants:
+        gate(
+            "May Wony add, tick off and delete tasks in Microsoft To Do? (off: read only)",
+            "modules.todo.allow_write",
+        )
+    if "onedrive" in wants:
+        gate(
+            "May Wony create and change files in your OneDrive? (off: read only)",
+            "modules.onedrive.allow_write",
+        )
+
+    note("Microsoft cannot take a permission back once you give it, so these answers are")
+    note("what keeps Wony from changing things. Remove Wony later at account.microsoft.com.")
+    if confirm("Sign in to your Microsoft account now? This opens your browser.", default=True):
+        _microsoft_sign_in(pending)
+    else:
+        pending.append("Microsoft: not signed in — run 'python setup.py configure'.")
+
+
+def _microsoft_sign_in(pending):
+    """One consent for every Microsoft feature, through the same call the
+    'authorize' job and the Sign in again button make."""
+    repo_on_path()
+    try:
+        from helpers import microsoft_auth
+        from helpers.accounts import Accounts
+        from helpers.config import Config
+
+        Config.load()  # the switches just answered decide what is asked for
+        problem = microsoft_auth.unavailable()
+        if problem:
+            raise RuntimeError(problem)
+        name = Accounts.primary("microsoft") or Accounts.add_account("microsoft", "microsoft")
+        email = microsoft_auth.sign_in(name)
+    except Exception as e:
+        warn(f"Microsoft sign-in did not finish: {e}")
+        pending.append(f"Microsoft: sign-in failed — {e}")
+        return
+    ok(f"Signed in as {email}." if email else "Signed in to Microsoft.")
+
+
 def _google_sign_in(pending):
     """One consent for every Google feature, through the same call the
     'authorize' job and the Sign in again button make."""
     repo_on_path()
     try:
         from helpers import google_auth
-        from helpers.accounts import GoogleAccounts
+        from helpers.accounts import Accounts
         from helpers.config import Config
 
         Config.load()  # the switches just answered decide what is asked for
-        name = GoogleAccounts.get_primary() or GoogleAccounts.add_account("primary")
+        name = Accounts.primary("google") or Accounts.add_account("primary", "google")
         email = google_auth.sign_in(name)
     except Exception as e:
         warn(f"Google sign-in did not finish: {e}")

@@ -40,7 +40,7 @@ export function Modules({
   const status = active ? health?.modules[active.key]?.status ?? 'disabled' : 'disabled';
   const jobsForModule = active ? jobs.filter((j) => j.module === active.key) : [];
   const moduleFields = active
-    ? (settings?.sections ?? []).flatMap((s) => s.fields).filter((f) => f.module === active.key)
+    ? (settings?.sections ?? []).flatMap((s) => s.fields).filter((f) => f.modules.includes(active.key))
     : [];
 
   const dotColor = (m: (typeof modules)[number]) => {

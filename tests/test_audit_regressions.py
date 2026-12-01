@@ -134,15 +134,16 @@ class TestPanels(unittest.TestCase):
 
         for key, spec in _PANELS.items():
             with self.subTest(panel=key):
-                self.assertTrue(spec.module)
-                # modules/<name>.py is the whole contract for a module name.
-                self.assertTrue(
-                    os.path.exists(
-                        os.path.join(_REPO_ROOT, "modules", f"{spec.module}.py")
-                    ),
-                    f"panel '{key}' is gated on module '{spec.module}', "
-                    "which has no modules/ file.",
-                )
+                self.assertTrue(spec.modules)
+                for module in spec.modules:
+                    # modules/<name>.py is the whole contract for a module name.
+                    self.assertTrue(
+                        os.path.exists(
+                            os.path.join(_REPO_ROOT, "modules", f"{module}.py")
+                        ),
+                        f"panel '{key}' is gated on module '{module}', "
+                        "which has no modules/ file.",
+                    )
 
     def test_every_panel_loader_resolves(self) -> None:
         """A panel whose snapshot was renamed fails only when clicked, which is
@@ -160,28 +161,41 @@ class TestPanels(unittest.TestCase):
             "routines": "snapshot",
         }
         methods = {
-            "calendar": "agenda_snapshot",
             "spotify": "playback_snapshot",
-            "google_accounts": "accounts_snapshot",
+            "accounts": "accounts_snapshot",
             "scheduler": "reminders_snapshot",
-            "gmail": "inbox_snapshot",
+        }
+        # Panels that read every provider of a kind call a function in its core.
+        core_functions = {
+            "inbox": ("helpers.mail_core", "inbox_all"),
+            "agenda": ("helpers.calendar_core", "agenda_all"),
         }
 
         checked = 0
         for key, spec in _PANELS.items():
+            module_name = spec.modules[0]
+            if key in core_functions:
+                path, name = core_functions[key]
+                with self.subTest(panel=key):
+                    self.assertTrue(
+                        callable(getattr(__import__(path, fromlist=["*"]), name, None)),
+                        f"panel '{key}' calls {path}.{name}(), which is gone.",
+                    )
+                checked += 1
+                continue
             try:
-                module = __import__(f"modules.{spec.module}", fromlist=["*"])
+                module = __import__(f"modules.{module_name}", fromlist=["*"])
             except Exception:
                 continue  # optional dependency missing; same as CI
             with self.subTest(panel=key):
-                if spec.module in free_functions:
-                    name = free_functions[spec.module]
+                if module_name in free_functions:
+                    name = free_functions[module_name]
                     self.assertTrue(
                         callable(getattr(module, name, None)),
-                        f"panel '{key}' calls {spec.module}.{name}(), which is gone.",
+                        f"panel '{key}' calls {module_name}.{name}(), which is gone.",
                     )
                 else:
-                    name = methods[spec.module]
+                    name = methods[module_name]
                     owners = [
                         cls
                         for _, cls in inspect.getmembers(module, inspect.isclass)
@@ -189,7 +203,7 @@ class TestPanels(unittest.TestCase):
                     ]
                     self.assertTrue(
                         owners,
-                        f"panel '{key}' calls {spec.module}.{name}(), "
+                        f"panel '{key}' calls {module_name}.{name}(), "
                         "which no class in that module defines.",
                     )
             checked += 1
@@ -236,10 +250,10 @@ class TestPanels(unittest.TestCase):
         try:
             Config._settings.enabled_modules = ["weather", "spotify"]
             keys = [p["key"] for p in available()]
-            self.assertEqual(keys, ["weather", "forecast", "music"])
+            self.assertEqual(keys, ["weather", "forecast", "music", "accounts"])
 
             Config._settings.enabled_modules = []
-            self.assertEqual(available(), [])
+            self.assertEqual([p["key"] for p in available()], ["accounts"])
         finally:
             Config._settings.enabled_modules = original
 
@@ -546,16 +560,17 @@ class TestGmailWriteGate(unittest.TestCase):
         change, which is why the merge was worth doing."""
         import inspect
 
-        from modules import gmail
+        from helpers.mail_core import MailCore
 
-        # Sending (a new message, a reply, a forward) all end in _deliver.
-        for name in ("modify_emails", "_deliver", "manage_drafts"):
+        # Every provider's mail jobs run through this one core. Sending (a new
+        # message, a reply, a forward) all end in _deliver.
+        for name in ("modify", "_deliver", "drafts"):
             with self.subTest(job=name):
-                source = inspect.getsource(getattr(gmail.Gmail, name))
+                source = inspect.getsource(getattr(MailCore, name))
                 self.assertIn("_write_allowed", source)
-        for name in ("send_email", "_send_reply", "_forward"):
+        for name in ("send", "_reply", "_forward"):
             with self.subTest(sends_through_deliver=name):
-                self.assertIn("_deliver", inspect.getsource(getattr(gmail.Gmail, name)))
+                self.assertIn("_deliver", inspect.getsource(getattr(MailCore, name)))
 
 
 class TestDesktopActionGate(unittest.TestCase):
@@ -732,31 +747,26 @@ class TestCalendarAmbiguity(unittest.TestCase):
         "move the standup" rewrote whichever standup came back first."""
         import inspect
 
-        from modules import calendar as cal
+        from helpers.calendar_core import CalendarCore
 
-        for name in ("_edit_event", "_delete_event"):
+        for name in ("_edit", "_delete", "_respond"):
             with self.subTest(job=name):
-                self.assertIn(
-                    "_resolve_one_event",
-                    inspect.getsource(getattr(cal.Calendar, name)),
-                )
+                self.assertIn("_resolve_one", inspect.getsource(getattr(CalendarCore, name)))
 
     def test_the_resolver_reports_both_failures(self) -> None:
         from unittest import mock
 
-        from modules import calendar as cal
+        from helpers.calendar_core import CalendarCore, Event
 
-        service = cal.Calendar.__new__(cal.Calendar)
-        two = [{"id": "1", "summary": "standup"}, {"id": "2", "summary": "standup"}]
-        with mock.patch.object(cal.Calendar, "_parse_date", return_value=None), \
-                mock.patch.object(cal.Calendar, "_fetch_events_range", return_value=two):
-            event, problem = service._resolve_one_event("standup", "", "primary")
+        core = CalendarCore(mock.Mock(), "calendar")
+        two = [Event(id="1", title="standup"), Event(id="2", title="standup")]
+        with mock.patch.object(core, "_range", return_value=two):
+            event, problem = core._resolve_one("standup", "", "primary")
         self.assertIsNone(event)
         self.assertIn("Be more specific", problem)
 
-        with mock.patch.object(cal.Calendar, "_parse_date", return_value=None), \
-                mock.patch.object(cal.Calendar, "_fetch_events_range", return_value=[]):
-            event, problem = service._resolve_one_event("standup", "", "primary")
+        with mock.patch.object(core, "_range", return_value=[]):
+            event, problem = core._resolve_one("standup", "", "primary")
         self.assertIsNone(event)
         self.assertEqual(problem, "No matching event found.")
 
@@ -1516,8 +1526,7 @@ class TestTriggers(unittest.TestCase):
         cal.agenda_snapshot.return_value = {"events": [
             {"id": "e1", "title": "Standup", "start": start.isoformat(), "all_day": False},
         ]}
-        with mock.patch.object(triggers, "_module_on", return_value=True), \
-                mock.patch("helpers.registry.ServiceRegistry.get_service_instance", return_value=cal), \
+        with mock.patch("helpers.calendar_core.services", return_value=[cal]), \
                 mock.patch.object(triggers, "_prep_for", return_value=""):
             self.assertIn("Standup", triggers._event_soon())
             # Not said yet (a turn was running): still due next poll.
@@ -1538,7 +1547,7 @@ class TestTriggers(unittest.TestCase):
         ]
         patches = (
             mock.patch.object(triggers, "_module_on", return_value=True),
-            mock.patch("helpers.registry.ServiceRegistry.get_service_instance", return_value=gmail),
+            mock.patch("helpers.mail_core.services", return_value=[gmail]),
         )
         return gmail, patches
 

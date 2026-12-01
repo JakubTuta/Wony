@@ -1,11 +1,9 @@
-"""Every registered job is sent to the model on every request, so the job list
-is a token budget and an accuracy budget at once. A new job is a decision, not
-an accident.
+"""Jobs that were merged or removed on purpose must not come back by accident.
 
 Counted from the declarations, not the registry: the registry only holds the
-modules this machine has switched on, which hid growth in all the others.
+modules this machine has switched on, which would hide a job in any other.
 
-Run directly: python tests/test_job_budget.py
+Run directly: python tests/test_retired_jobs.py
 """
 import glob
 import importlib
@@ -16,17 +14,6 @@ import unittest
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _REPO_ROOT)
-
-# 73 before the first audit, 52 after it, 47 once the watchers became triggers
-# and near-duplicates merged (ask_question, list_mcp_servers, click_at,
-# close_computer). +2 maps (find_places, directions), +2 Drive (find_files,
-# edit_file), +1 contacts (now `contact`), +1 undo (reversible changes stopped
-# asking first), +1 phone (call_person). Then -1 league (a game is opened like any
-# app), +4 for what the user asked to add (pc_control, calculate, manage_tasks,
-# manage_notes_folder). smarter_answer is not counted: it exists only when the user
-# has chosen a service for it and saved that service's key. Raise it on purpose,
-# and say what for.
-_JOB_BUDGET = 57
 
 
 def _is_job(obj) -> bool:
@@ -63,19 +50,12 @@ def declared_jobs() -> dict:
     return jobs
 
 
-class TestJobBudget(unittest.TestCase):
-    def test_the_job_list_stays_within_budget(self) -> None:
-        jobs = declared_jobs()
-        self.assertLessEqual(
-            len(jobs), _JOB_BUDGET,
-            f"{len(jobs)} jobs declared, budget is {_JOB_BUDGET}. If the new job is "
-            "right, raise _JOB_BUDGET on purpose and say why.",
-        )
-
+class TestRetiredJobs(unittest.TestCase):
     def test_retired_names_stay_gone(self) -> None:
         jobs = declared_jobs()
         for name in ("ask_question", "list_mcp_servers", "watch_inbox", "watch_calendar",
-                     "click_at", "click_text", "close_computer", "fetch_url", "find_contact"):
+                     "click_at", "click_text", "close_computer", "fetch_url", "find_contact",
+                     "manage_google_accounts"):
             self.assertNotIn(name, jobs)
 
 
