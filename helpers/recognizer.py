@@ -2,6 +2,8 @@ import threading
 import time
 import typing
 
+import numpy as np
+
 import helpers.diagnostics
 from helpers.audio import Audio
 from helpers.compute import _GPU_FIX_HINT, stt_device
@@ -231,11 +233,14 @@ class Recognizer:
     last_capture_empty: bool = False
 
     @staticmethod
-    def recognize_speech_from_mic(start_timeout: typing.Optional[float] = None) -> str:
+    def recognize_speech_from_mic(
+        start_timeout: typing.Optional[float] = None,
+        lead_in: typing.Optional[np.ndarray] = None,
+    ) -> str:
         Recognizer.last_call_failed = False
         Recognizer.last_capture_empty = False
         try:
-            audio = Audio.record_command(start_timeout=start_timeout)
+            audio = Audio.record_command(start_timeout=start_timeout, lead_in=lead_in)
             if audio is None or len(audio) == 0:
                 Recognizer.last_capture_empty = True
                 return ""

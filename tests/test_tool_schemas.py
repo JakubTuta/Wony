@@ -46,8 +46,8 @@ class TestToolSchemas(unittest.TestCase):
         """@register_job registers whatever callable sits directly beneath it.
         Written the other way round — @capture_response on the outside — the
         registry keeps the *raw* function, so that job silently loses error
-        capture, logging and tool-outcome recording. League's three jobs shipped
-        like that. `_quiet_success` is the marker capture_response leaves behind.
+        capture, logging and tool-outcome recording. A whole module's jobs shipped
+        like that once. `_quiet_success` is the marker capture_response leaves behind.
         """
         from helpers.registry import ServiceRegistry
 

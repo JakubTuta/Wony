@@ -12,6 +12,8 @@ numpy
 Pillow
 # Reading PDFs: documents, Drive files and email attachments (helpers/text_extract.py).
 pypdf
+# Unit conversion for `calculate` (helpers/calculator.py). Sums need nothing.
+pint
 anthropic
 google-genai
 ollama

@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+from xml.sax.saxutils import escape
 
 
 TASK_NAME = "WonyAssistant"
@@ -94,21 +95,13 @@ def _run_schtasks(*args: str) -> subprocess.CompletedProcess:
     )
 
 
-def install() -> None:
-    """Install a Windows logon Task Scheduler entry for Wony tray."""
-    pythonw = _pythonw()
-    wony = _wony_script()
-
-    if not os.path.isfile(pythonw):
-        print(f"[autostart] Warning: pythonw.exe not found at {pythonw}")
-        print("[autostart] The task will be created but may not run silently.")
-    else:
-        _check_deps(pythonw)
-
-    username = os.environ.get("USERNAME", "")
-
-    # Build XML for full features: hidden, restart-on-crash
-    xml = textwrap.dedent(f"""\
+def _task_xml(pythonw: str, wony: str, username: str) -> str:
+    """The task definition: hidden, restart-on-crash. Every value is escaped — a
+    folder or user name with an & in it is otherwise not XML at all."""
+    pythonw, wony, username, folder = (
+        escape(value) for value in (pythonw, wony, username, os.path.dirname(wony))
+    )
+    return textwrap.dedent(f"""\
         <?xml version="1.0" encoding="UTF-16"?>
         <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
           <Triggers>
@@ -138,11 +131,25 @@ def install() -> None:
             <Exec>
               <Command>{pythonw}</Command>
               <Arguments>"{wony}" tray</Arguments>
-              <WorkingDirectory>{os.path.dirname(wony)}</WorkingDirectory>
+              <WorkingDirectory>{folder}</WorkingDirectory>
             </Exec>
           </Actions>
         </Task>
     """)
+
+
+def install() -> None:
+    """Install a Windows logon Task Scheduler entry for Wony tray."""
+    pythonw = _pythonw()
+    wony = _wony_script()
+
+    if not os.path.isfile(pythonw):
+        print(f"[autostart] Warning: pythonw.exe not found at {pythonw}")
+        print("[autostart] The task will be created but may not run silently.")
+    else:
+        _check_deps(pythonw)
+
+    xml = _task_xml(pythonw, wony, os.environ.get("USERNAME", ""))
 
     with tempfile.NamedTemporaryFile(
         mode="w", suffix=".xml", delete=False, encoding="utf-16"
@@ -180,18 +187,23 @@ def install() -> None:
         )
 
 
+def _task_exists() -> bool:
+    return _run_schtasks("/Query", "/TN", TASK_NAME).returncode == 0
+
+
 def uninstall() -> None:
     """Remove the Wony autostart task."""
+    # Asked first, not guessed from the words of the error: those are in the
+    # language of Windows, and "cannot find" is only English.
+    if not _task_exists():
+        print(f"[autostart] Task '{TASK_NAME}' not found (already removed or never installed).")
+        return
     result = _run_schtasks("/Delete", "/TN", TASK_NAME, "/F")
     if result.returncode == 0:
         print(f"[autostart] Task '{TASK_NAME}' removed.")
     else:
-        out = (result.stdout + result.stderr).strip()
-        if "cannot find" in out.lower() or "does not exist" in out.lower():
-            print(f"[autostart] Task '{TASK_NAME}' not found (already removed or never installed).")
-        else:
-            print(f"[autostart] Failed to remove task (exit {result.returncode}):")
-            print(out)
+        print(f"[autostart] Failed to remove task (exit {result.returncode}):")
+        print((result.stdout + result.stderr).strip())
 
 
 def status() -> None:

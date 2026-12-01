@@ -100,6 +100,9 @@ class AiSettings(BaseModel):
     # Gmail and Calendar results go to the user as they are and never to the
     # model (helpers/private_data.py). Off by default: it costs summaries.
     hide_mail_and_calendar: bool = False
+    # Which service a hard question may be handed to, after the user says yes each
+    # time (modules/ai.py). Null: Wony answers everything itself.
+    smarter_answers: typing.Optional[str] = None
 
 
 class TraySettings(BaseModel):
@@ -137,6 +140,15 @@ class ContactsSettings(BaseModel):
     allow_write: bool = False
 
 
+class TasksSettings(BaseModel):
+    allow_write: bool = False
+
+
+class VaultSettings(BaseModel):
+    path: str = ""
+    allow_write: bool = False
+
+
 class DesktopSettings(BaseModel):
     allow_actions: bool = False
     # Ships off: a window title names documents, browser tabs and who you are
@@ -171,6 +183,8 @@ class ModulesSettings(BaseModel):
     calendar: CalendarSettings = Field(default_factory=CalendarSettings)
     drive: DriveSettings = Field(default_factory=DriveSettings)
     contacts: ContactsSettings = Field(default_factory=ContactsSettings)
+    tasks: TasksSettings = Field(default_factory=TasksSettings)
+    vault: VaultSettings = Field(default_factory=VaultSettings)
     desktop: DesktopSettings = Field(default_factory=DesktopSettings)
     maps: MapsSettings = Field(default_factory=MapsSettings)
     mcp: McpSettings = Field(default_factory=McpSettings)

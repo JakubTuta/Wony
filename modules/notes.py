@@ -47,8 +47,8 @@ def note(
     Args:
         action (str): "add" (the default), "list", "remove", "clear", or "lists"
             to name every list that has something on it.
-        text (str): The item. Several items in one call go comma-separated
-            ("milk, eggs, bread"). When removing, any part of the item's wording
+        text (str): The item. Several items in one call go separated by semicolons
+            ("milk; eggs; bread"). When removing, any part of the item's wording
             is enough. (required for add and remove)
         list_name (str): Which list, e.g. "shopping" or "todo". Defaults to a
             general "notes" list.
@@ -74,9 +74,25 @@ def note(
     return f"Unknown action '{action}'. Use add, list, remove, clear or lists."
 
 
+# A comma separates items only in a plain list of short ones ("milk, eggs,
+# bread"). In a sentence it is punctuation: "call Anna, ask about dinner" is one
+# thing to do, not two.
+_LIST_ITEM_WORDS = 2
+
+
+def _items(text: str) -> typing.List[str]:
+    text = text or ""
+    if ";" in text or "\n" in text:
+        parts = text.replace("\n", ";").split(";")
+    else:
+        parts = text.split(",")
+        if any(len(part.split()) > _LIST_ITEM_WORDS for part in parts):
+            parts = [text]
+    return [part.strip() for part in parts if part.strip()]
+
+
 def _add(name: str, text: str) -> str:
-    items = [part.strip() for part in (text or "").split(",")]
-    items = [part for part in items if part]
+    items = _items(text)
     if not items:
         return "Error: What should I add?"
 

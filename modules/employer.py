@@ -127,14 +127,19 @@ class Employer:
                 self._last_paused_sentences = []
 
                 if interrupt_event.is_set() and paused:
-                    # Transcribe what interrupted
+                    # What interrupted starts with what the listener heard: a
+                    # fresh recording would miss the first words, and "stop"
+                    # said quickly would be gone before it began.
                     interruption = str(
-                        Recognizer.recognize_speech_from_mic(start_timeout=2.0)
+                        Recognizer.recognize_speech_from_mic(
+                            start_timeout=2.0, lead_in=listener.heard()
+                        )
                     ).strip()
                     norm = interruption.lower().rstrip(".,!?")
 
                     if not norm or norm in resume_phrases:
-                        # Resume: speak the remaining sentences
+                        # Nothing intelligible (a noise, speaker bleed) or an
+                        # explicit "go on": speak the remaining sentences.
                         Audio.text_to_speech(" ".join(paused))
                         # Fall through to normal follow-up listen
                     elif self._is_stop_phrase(interruption, stop_phrases):
@@ -307,31 +312,31 @@ class Employer:
     @staticmethod
     def background_jobs(action: typing.Literal["list", "stop"] = "list") -> str:
         """
-        [SYSTEM CONTROL JOB] Lists what is running in the background or stops all of
-        it. Not timers and reminders (manage_reminders), and not what Wony watches for
-        (manage_triggers).
+        [SYSTEM CONTROL JOB] Lists the tasks Wony is working on in the background,
+        such as a web browsing task, or cancels them. Not timers and reminders
+        (manage_reminders), and not what Wony watches for (manage_triggers).
 
         Args:
             action (str): "list" (the default) or "stop".
 
         Returns:
-            str: The running jobs, or confirmation that they were stopped.
+            str: The running tasks, or confirmation that they were stopped.
         """
         wanted = (action or "list").strip().lower()
 
         if wanted in ("stop", "cancel", "stop all"):
-            stopped = BackgroundJobs.stop_all()
+            stopped = BackgroundJobs.stop_tasks()
             if stopped:
-                return f"Stopped {len(stopped)} background job(s): {', '.join(stopped)}."
-            return "No background jobs were running."
+                return f"Stopped {len(stopped)} background task(s): {', '.join(stopped)}."
+            return "No background tasks were running."
 
         if wanted not in ("list", "show"):
             return f"Unknown action '{action}'. Use list or stop."
 
-        running = BackgroundJobs.list_jobs()
+        running = BackgroundJobs.list_jobs(tasks_only=True)
         if running:
-            return f"Active background jobs: {', '.join(running)}."
-        return "No background jobs are currently running."
+            return f"Active background tasks: {', '.join(running)}."
+        return "No background tasks are currently running."
 
     @register_job(module_name="employer")
     @capture_response

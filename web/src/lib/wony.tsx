@@ -25,6 +25,7 @@ import {
 } from '../api';
 import type {
   Capabilities,
+  ChatAttachment,
   ChatCall,
   Diagnostic,
   HealthResponse,
@@ -336,22 +337,23 @@ export function WonyProvider({ children }: { children: ReactNode }) {
     };
   }, [handleTurn, handleDelta, handleError, handleDisconnect, handleNotification]);
 
-  const sendText = useCallback((text: string) => {
-    if (!text || !socketRef.current) return;
+  const sendText = useCallback((text: string, attachments: ChatAttachment[] = []) => {
+    if ((!text && attachments.length === 0) || !socketRef.current) return;
 
     const sessionId = `s${Date.now()}`;
     const streamKey = sessionId;
+    const shown = attachments.length ? `${text} [attached: ${attachments.map((a) => a.name).join(', ')}]`.trim() : text;
 
     pendingRef.current = { sessionId, streamKey };
     setLoading(true);
     setMessages((prev) => [
       ...prev,
-      { role: 'user', text },
+      { role: 'user', text: shown },
       { role: 'assistant', text: '', streamKey },
     ]);
 
     try {
-      socketRef.current.send(text, sessionId);
+      socketRef.current.send(text, sessionId, attachments);
     } catch {
       pendingRef.current = null;
       setLoading(false);

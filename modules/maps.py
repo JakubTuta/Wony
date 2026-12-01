@@ -507,17 +507,7 @@ def _count_request(api: str, tier: str) -> None:
     from helpers.memory_db import get_kv, set_kv
 
     key = f"maps.billing.{_month()}.{api}.{tier}"
-    used = int(get_kv(key, "0") or 0) + 1
-    set_kv(key, str(used))
-    if used == int(_FREE_PER_MONTH[tier] * _SAFE_SHARE):
-        from helpers.notify import notify
-
-        notify(
-            f"Google Maps {api} has used 90% of this month's free allowance, so I'll "
-            "use OpenStreetMap for it until next month.",
-            kind="alert",
-            source="maps",
-        )
+    set_kv(key, str(int(get_kv(key, "0") or 0) + 1))
 
 
 def usage_this_month() -> typing.Dict[str, int]:

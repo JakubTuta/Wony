@@ -76,8 +76,10 @@ to my shopping list"_, _"how much battery have I got"_, _"read my last email"_,
 _"what's in the PDF Marta sent"_, _"email Anna the notes"_, _"what's on my
 calendar tomorrow"_, _"pharmacy near me"_, _"find the file about my lease"_,
 _"go to this page and tell me the battery size"_, _"play some jazz"_, _"turn off
-the kitchen light"_, _"remember I prefer Fahrenheit"_, _"what did we talk about on
-Monday"_, _"what's going on with Anna"_. Ask _"what can you do"_ any time.
+the kitchen light"_, _"turn the volume down"_, _"what is 15% of 240"_, _"add renew
+passport to my tasks for Friday"_, _"remember I prefer Fahrenheit"_, _"what did we
+talk about on Monday"_, _"what's going on with Anna"_. Ask _"what can you do"_ any
+time.
 
 Say _"thanks"_, _"stop"_ or _"that's all"_ to end a spoken conversation. When
 Wony asks _"should I send it?"_, a plain _"yes"_ or _"no"_ is enough. _"Undo"_
@@ -99,7 +101,16 @@ Make your own: _"save a routine called good night that turns off the lights and
 sets an alarm for seven"_. Then _"run my good night routine"_. A routine is just
 your own words, so it can use anything Wony can do. Saving or deleting one is
 read back to you first. A timer can run one: _"every weekday at 8am run my
-briefing"_.
+briefing"_. A routine of several steps gets the room it needs to finish them all.
+
+### Pictures and documents
+
+Drop a picture or a document on the chat page, paste a screenshot, or use the
+paperclip, then ask: _"what does this letter say"_, _"add this receipt to my
+sheet"_. Pictures go to your AI as pictures; a document is read on this computer
+and its text goes along as something someone else wrote, never as instructions.
+Nothing is kept: the files are used for that one question. Up to 4 files of
+10 MB each. Photos and documents sent in Telegram work the same way.
 
 ### The chat page
 
@@ -135,6 +146,8 @@ These ten start **off**. Nothing else can turn them on. Change them in
 | Change my calendar and send invitations | Tells you what to add            | Creates, edits and deletes events, and emails invitations |
 | Change my Drive files            | Finds and reads your files              | Creates Docs, adds to Docs and Sheets, uploads |
 | Change my contacts               | Looks people up and calls them          | Saves phone numbers to your Google Contacts |
+| Change my tasks                  | Reads your Google Tasks                 | Adds, ticks off, changes and deletes tasks  |
+| Add to my notes                  | Reads and searches your notes folder    | Adds to your daily note and other notes     |
 | Unlock doors and open the garage | Lights and blinds still work            | Locks, garage and alarms too                |
 | Type and click for me            | Can look at the screen                  | Can type, click, open and write files       |
 | Install MCP tool servers         | Tells you the command                   | Starts the program on this computer         |
@@ -142,11 +155,11 @@ These ten start **off**. Nothing else can turn them on. Change them in
 | Learn about me on its own        | Remembers only what you ask it to       | Keeps facts it works out from your own data |
 | Tell it what I'm looking at      | Sees nothing unless you ask             | Sends the front window's title every message |
 
-**Speak up on its own** lets Wony watch for a low battery, a drive nearly full,
-a meeting about to start and new mail Gmail marked important — and say something
-in its own words. It mentions each email once; the email stays unread in Gmail.
-Ask _"what do you watch for"_ to see the list, or _"stop watching my inbox"_ to
-switch the mail watcher off. Say _"watch my inbox"_ to hear about all new mail,
+**Speak up on its own** lets Wony watch for a meeting about to start and new
+mail Gmail marked important — and say something in its own words. It mentions
+each email once; the email stays unread in Gmail. Ask _"what do you watch
+for"_ to see the list, or _"stop watching my inbox"_ to switch the mail watcher
+off. Say _"watch my inbox"_ to hear about all new mail,
 not only the important kind. One more watcher stays off until you ask:
 _"watch my calendar"_.
 
@@ -185,11 +198,12 @@ incomplete simply stays off — nothing crashes, and Features says what is missi
 
 | Feature                                      | What you need to bring                                                         |
 | -------------------------------------------- | ------------------------------------------------------------------------------ |
-| Everyday basics — time, date, shut down, restart, sleep, lock | none                                          |
+| Everyday basics — time, date, exact sums and unit conversions, shut down, restart, sleep, lock | none                         |
 | Routines — the briefing and your own         | none                                                                           |
 | Timers, alarms and reminders                 | none                                                                           |
 | Shopping and todo lists                      | none                                                                           |
 | Computer health — battery, disk, memory      | none                                                                           |
+| PC controls — volume, brightness, Wi-Fi, Bluetooth, Focus, the player | none; Windows only                                    |
 | Weather — now and the next five days         | free key from [openweathermap.org/api](https://openweathermap.org/api)         |
 | Maps & places — near me, travel times        | none (optional Google Maps key, below)                                         |
 | Web search and page reading                  | none (optional Tavily key for better results)                                  |
@@ -201,15 +215,16 @@ incomplete simply stays off — nothing crashes, and Features says what is missi
 | Google Calendar                              | the same OAuth file                                                            |
 | Google Drive, Docs & Sheets                  | the same OAuth file                                                            |
 | Google Contacts                              | the same OAuth file                                                            |
+| Google Tasks                                 | the same OAuth file                                                            |
+| Notes folder — Obsidian or any Markdown notes | the folder's path (Settings); notes stay on this computer                    |
 | Phone calls — "call Tom"                     | a Google account with Contacts, and Phone Link with your phone connected (see below) |
 | Multiple Google accounts                     | needs a Google feature                                                         |
 | Home Assistant                               | a long-lived token from your Home Assistant profile                            |
-| Desktop control                              | none                                                                           |
+| Desktop control — apps, games, windows, files | none                                                                          |
 | Screen reading                               | none; downloads OCR models once                                                |
 | Song recognition                             | none                                                                           |
-| League of Legends                            | none                                                                           |
 | Telegram — message Wony from your phone      | a free bot token from @BotFather in Telegram                                   |
-| MCP tool servers                             | none; add servers by asking Wony                                               |
+| MCP tool servers                             | none; add servers by asking Wony, including remote ones that need a sign-in    |
 
 ### Spotify
 
@@ -355,6 +370,43 @@ what it reports, such as a battery level. To make the map:
 **Edit map** lets you add or move devices, swap the picture or remove the map.
 The map lives in Wony only; it does not change anything in Home Assistant.
 
+### PC controls
+
+_"Turn the volume down"_, _"volume to 30"_, _"mute"_, _"brightness to 40"_ (a
+laptop's own screen; an external monitor has its own buttons), _"focus on"_ (hides
+notification pop-ups), _"Bluetooth off"_, _"pause the music"_, _"what's playing"_.
+The player commands work on whatever is playing — Spotify, a video in a browser,
+VLC. Wi-Fi and Bluetooth only switch when you ask at this computer, after you say
+yes: switching Wi-Fi off from your phone would cut the phone off.
+
+### Google Tasks
+
+_"What's on my to-do list"_, _"add renew passport to my tasks for Friday"_,
+_"tick off renew passport"_. Lists with due dates live in Google Tasks; quick
+shopping lists stay with Lists. Changing tasks needs **Change my tasks** (Settings),
+which asks Google once more.
+
+### Notes folder — Obsidian
+
+Give Wony the folder your Markdown notes are in (an Obsidian vault works as it is)
+under Settings → Features → Notes folder. _"Add call the dentist to my daily
+note"_ adds a line to today's note, where Obsidian's own Daily notes setting keeps
+it. _"Read my Project Alpha note"_ and _"find notes about the lease"_ read and
+search them. _"Read my notes in"_ lets Wony search them by meaning too, with the
+same local search as your documents (_"what do my notes say about the lease"_).
+Adding needs **Add to my notes**. Nothing leaves this computer except what you
+ask the AI about.
+
+### MCP tool servers
+
+An MCP server gives Wony extra tools. Add one by asking: _"add the MCP server
+notion at https://…/mcp, type http"_. A program on this computer (type stdio)
+starts when Wony does; a remote server (type http) is just an address. If it asks
+you to sign in, your browser opens, you approve once, and Wony keeps the sign-in
+and renews it — _"connect notion"_ opens it again if it ever lapses. Adding and
+connecting need **Install MCP tool servers**; a tool that changes something asks
+you first unless the server says it only reads.
+
 ### Telegram — Wony on your phone
 
 1. In Telegram, message **@BotFather**, send `/newbot`, and follow the questions.
@@ -366,8 +418,9 @@ The map lives in Wony only; it does not change anything in Home Assistant.
    menu (top right), and Wony says it when it starts. That chat is now the only one
    Wony answers; anyone else is ignored.
 
-Then type or send a voice note, and Wony answers like it does on the chat page.
-Timers and reminders arrive there too. A message that asks for something risky
+Then type, send a voice note, or send a photo or a document (with a question as the
+caption), and Wony answers like it does on the chat page, with the bold, lists
+and links in place. Timers and reminders arrive there too. A message that asks for something risky
 ("delete that email") gets the same question it would at the PC — reply _yes_.
 
 What it can't do:
@@ -388,6 +441,16 @@ What it can't do:
 Install [Ollama](https://ollama.com), pull a model, and pick **Ollama** when setup
 asks which service should answer (or in Settings → AI). Replies are slower and
 less capable than Claude or Gemini, but nothing leaves your machine.
+
+A small local model is usually fine at choosing what to do and weaker at answering
+a hard question. If you also have a Claude or a Gemini key, **Harder questions**
+(Settings → AI) lets Wony offer to ask Claude's Sonnet or Gemini's Pro instead — a
+step up from Haiku or Flash, never beyond that. It always asks first, says who it
+would ask and that your question and what it just looked up for it will be sent,
+and does nothing until you say yes. The answer is shown exactly as it came. It
+costs more than everyday answers, which is why it never happens by itself.
+Without a key there is nothing to choose, and Wony never offers it. Email and
+calendar contents are not sent while **Keep my email and calendar from the AI** is on.
 
 ### Voice
 
@@ -432,10 +495,11 @@ Ask Wony _"check setup"_ for a full checklist.
 
 Conversations, remembered facts, lists, reminders and the floor plan you
 upload for the Smart home map are stored in `wony.db` in this folder. The picture
-is re-saved without the location and camera details a phone photo carries. Speech recognition, speech, the wake word and (when
-[easyocr](https://github.com/JaidedAI/EasyOCR) is installed) screen reading
-all run locally — nothing about your voice, your screen or what you asked
-has to leave this computer for those to work.
+is re-saved without the location and camera details a phone photo carries. Speech recognition, speech and the wake word run locally — nothing about
+your voice has to leave this computer for those to work. Looking at the screen
+(_"what does this error say"_) sends a screenshot of the front window to your
+AI provider, and nowhere at all with Ollama; reading text to click it uses
+[easyocr](https://github.com/JaidedAI/EasyOCR) on this computer when it is installed.
 
 **Wipe data** (Settings page) deletes `wony.db`, the Spotify sign-in cache and
 every log file for good. It does **not** remove your API keys or sign you out
@@ -454,8 +518,8 @@ for, like _"read my last email from Anna"_.
 What you give up: Wony can't summarise an email, answer questions about one or
 turn it into an event, and _"what's going on with Anna"_ leaves out your mail and
 meetings with them. Mail and events read before you switched it on stay in
-earlier conversations until you **Wipe data**. With Ollama you don't need it:
-nothing leaves this computer anyway.
+earlier conversations until you **Wipe data**. With Ollama you don't need it
+unless you also use **Harder questions**: nothing leaves this computer anyway.
 
 ### What leaves this computer
 
@@ -466,6 +530,7 @@ Only when a feature you switched on needs it:
 | Your AI provider                        | Your requests, the last few turns, facts it remembered, and whatever it reads to answer you (an email, a web page, a file, a Drive document, a screenshot). No email or calendar contents while **Keep my email and calendar from the AI** is on | Every request (nowhere at all with Ollama) |
 | OpenStreetMap, or Google with a Maps key | Place and route searches. Your location itself stays here except as part of one | A maps request                             |
 | ipinfo.io                               | Nothing identifying — just enough to guess your city when Windows location is off | Only if Windows can't say where you are    |
+| The AI you picked for Harder questions  | Your question and what Wony looked up for it       | Only after you say yes, each time           |
 | OpenWeatherMap                          | City name or coordinates                           | A weather request                           |
 | DuckDuckGo, or Tavily with a key        | Your search terms                                  | A web search                                |
 | Whatever site you browse                | The URL, same as any browser                       | Reading or working through a page           |

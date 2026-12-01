@@ -31,6 +31,7 @@ _MODULE_SCOPES: typing.Dict[str, typing.Tuple[typing.List[str], typing.List[str]
               "modules.drive.allow_write"),
     "contacts": ([_API + "contacts.readonly", _API + "contacts.other.readonly"], [_API + "contacts"],
                  "modules.contacts.allow_write"),
+    "tasks": ([_API + "tasks.readonly"], [_API + "tasks"], "modules.tasks.allow_write"),
 }
 GOOGLE_MODULES = tuple(_MODULE_SCOPES)
 _WRITE_SCOPES = {scope for _, extra, _ in _MODULE_SCOPES.values() for scope in extra}

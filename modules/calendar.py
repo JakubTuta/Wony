@@ -38,6 +38,36 @@ def _other_attendees(event: dict) -> typing.List[str]:
     return people
 
 
+def _clock(iso: str) -> str:
+    """'2026-03-02T13:00:00Z' as local 'HH:MM'."""
+    try:
+        return datetime.fromisoformat(iso.replace("Z", "+00:00")).astimezone(local_tz()).strftime("%H:%M")
+    except ValueError:
+        return iso[11:16]
+
+
+def _blocks_time(event: dict) -> bool:
+    """Whether an event takes up the user's time. Events marked free (all-day
+    birthdays and holidays by default), cancelled ones and invitations the user
+    declined do not, though they are on the calendar."""
+    if event.get("transparency") == "transparent" or event.get("status") == "cancelled":
+        return False
+    return not any(
+        a.get("self") and a.get("responseStatus") == "declined" for a in event.get("attendees", [])
+    )
+
+
+# What the user says to the RRULE that repeats an event.
+_REPEAT_RULES = {
+    "daily": "FREQ=DAILY",
+    "weekdays": "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR",
+    "weekly": "FREQ=WEEKLY",
+    "monthly": "FREQ=MONTHLY",
+    "yearly": "FREQ=YEARLY",
+}
+_RSVP = {"accept": "accepted", "decline": "declined", "maybe": "tentative"}
+
+
 def _meet_request() -> typing.Dict[str, typing.Any]:
     import uuid
 
@@ -288,9 +318,10 @@ class Calendar:
             if meet_link:
                 parts.append(f"Meeting link: {meet_link}")
 
-            recurrence = event.get("recurrence", [])
-            if recurrence:
-                parts.append(f"Recurring: {recurrence[0]}")
+            # Events are fetched as single instances, so a series shows as an
+            # instance carrying the series' id, never as a `recurrence` rule.
+            if event.get("recurringEventId") or event.get("recurrence"):
+                parts.append("Repeats: part of a recurring series")
 
             html_link = event.get("htmlLink", "")
             if html_link:
@@ -346,6 +377,17 @@ class Calendar:
             if calendar_name.lower() in cal.get("summary", "").lower():
                 return cal["id"]
         return None
+
+    def _calendar_for(self, calendar_name: str, account: str) -> typing.Tuple[str, str]:
+        """(calendar id, problem) for a calendar the user named; no name is the
+        primary one. A name that matches nothing is said, not quietly replaced
+        by the primary calendar — that is where an event would land wrongly."""
+        if not calendar_name:
+            return "primary", ""
+        found = self._resolve_calendar_id(calendar_name, GoogleAccounts.resolve(account or None))
+        if found is None:
+            return "", f"I couldn't find a calendar called '{calendar_name}'."
+        return found, ""
 
     def _render_events(
         self,
@@ -599,8 +641,9 @@ class Calendar:
                 )
                 busy = result.get("calendars", {}).get("primary", {}).get("busy", [])
                 any_busy = any_busy or bool(busy)
+                # Google answers in UTC; the user lives in local time.
                 detail = (
-                    " — " + ", ".join(f"{b['start'][11:16]}–{b['end'][11:16]}" for b in busy)
+                    " — " + ", ".join(f"{_clock(b['start'])}–{_clock(b['end'])}" for b in busy)
                     if busy else ""
                 )
                 per_account.append(f"  {acct}: {'busy' if busy else 'free'}{detail}")
@@ -627,6 +670,8 @@ class Calendar:
             except Exception:
                 continue
             for event in events:
+                if not _blocks_time(event):
+                    continue
                 start_raw = event.get("start", {}).get("dateTime") or event.get("start", {}).get("date")
                 end_raw = event.get("end", {}).get("dateTime") or event.get("end", {}).get("date")
                 if not (start_raw and end_raw):
@@ -695,7 +740,7 @@ class Calendar:
     @_reports_bad_dates
     def manage_event(
         self,
-        action: typing.Literal["create", "edit", "delete"] = "create",
+        action: typing.Literal["create", "edit", "delete", "respond"] = "create",
         title: str = "",
         query: str = "",
         date: str = "",
@@ -708,15 +753,20 @@ class Calendar:
         add_meet_link: bool = False,
         calendar_name: str = "",
         account: str = "",
+        repeat: typing.Literal["", "daily", "weekdays", "weekly", "monthly", "yearly"] = "",
+        repeat_until: str = "",
+        response: typing.Literal["", "accept", "decline", "maybe"] = "",
     ) -> str:
         """
-        [CALENDAR JOB] Creates a calendar event, changes one, or deletes one — and can
-        invite people and add a Google Meet link, which emails them the invitation.
-        Editing and deleting find the event by `query` and/or `date`, and refuse to
-        guess when more than one matches.
+        [CALENDAR JOB] Creates a calendar event (once or repeating), changes one,
+        deletes one, or answers an invitation — and can invite people and add a
+        Google Meet link, which emails them the invitation. Editing, deleting and
+        answering find the event by `query` and/or `date`, and refuse to guess when
+        more than one matches.
 
         Args:
-            action (str): "create" (the default), "edit" or "delete".
+            action (str): "create" (the default), "edit", "delete" or "respond"
+                (accept, decline or maybe an invitation).
             title (str): Event title. (required when creating; when editing, the new title)
             query (str): Which event to change — its title or a search query.
                 (provide query or date when editing or deleting)
@@ -731,13 +781,20 @@ class Calendar:
                 addresses, separated by commas. When editing, they are added.
             remove_attendees (str): When editing, people to take off the invitation.
             add_meet_link (bool): Give the event a Google Meet video link.
-            calendar_name (str): Which calendar to add to (default: primary).
+            calendar_name (str): Which calendar to use (default: primary).
             account (str): Google account to use (default: primary).
+            repeat (str): When creating, how often it happens again.
+            repeat_until (str): When creating a repeating event, the last day it
+                happens, e.g. "2026-12-31" (default: it never ends).
+            response (str): For "respond": "accept", "decline" or "maybe".
 
         Returns:
             str: Confirmation of what changed, or an error message.
         """
         wanted = (action or "create").strip().lower()
+        calendar_id, problem = self._calendar_for(calendar_name, account)
+        if problem:
+            return problem
         if wanted in ("edit", "update", "change", "move"):
             # With a query to find it by, `date` is where the event is moving to.
             # Without one, `date` is the only handle on which event is meant, so
@@ -748,11 +805,14 @@ class Calendar:
             return self._edit_event(
                 query, search_date, title, new_date, start_time, end_time,
                 description, location, account, attendees, remove_attendees, add_meet_link,
+                calendar_id,
             )
         if wanted in ("delete", "remove", "cancel"):
-            return self._delete_event(query, date, account)
+            return self._delete_event(query, date, account, calendar_id)
+        if wanted in ("respond", "rsvp", "answer"):
+            return self._respond(query, date, response, account, calendar_id)
         if wanted not in ("create", "add", "new"):
-            return f"Unknown action '{action}'. Use create, edit or delete."
+            return f"Unknown action '{action}'. Use create, edit, delete or respond."
 
         if not title:
             return "Error: Event title is required."
@@ -800,16 +860,12 @@ class Calendar:
                 lines.append("  Video call:  add a Google Meet link")
             if calendar_name:
                 lines.append(f"  Calendar:    {calendar_name}")
+            if repeat:
+                lines.append(f"  Repeats:     {repeat}")
             return "\n".join(lines)
 
-        calendar_id = "primary"
-        if calendar_name:
-            resolved = self._resolve_calendar_id(calendar_name, account)
-            if resolved:
-                calendar_id = resolved
-
         # isoformat() carries the UTC offset, which is all Google Calendar needs
-        # — no separate timeZone field.
+        # for a single event.
         start_entry: typing.Dict[str, str] = {"dateTime": start_dt.isoformat()}
         end_entry: typing.Dict[str, str] = {"dateTime": end_dt.isoformat()}
 
@@ -818,6 +874,14 @@ class Calendar:
             "start": start_entry,
             "end": end_entry,
         }
+        if repeat:
+            rule, problem = self._repeat_rule(repeat, repeat_until, account, calendar_id)
+            if problem:
+                return problem
+            # A repeating event needs a named time zone: an offset alone would
+            # put every later occurrence an hour off across a clock change.
+            start_entry["timeZone"] = end_entry["timeZone"] = rule["timeZone"]
+            event_body["recurrence"] = [rule["rrule"]]
         if description:
             event_body["description"] = description
         if location:
@@ -852,6 +916,26 @@ class Calendar:
             extras.append(f"Meet link: {created['hangoutLink']}")
         return f"Event created: '{title}' on {start_str}" + (f" — {'; '.join(extras)}." if extras else ".")
 
+    def _repeat_rule(
+        self, repeat: str, until: str, account: str, calendar_id: str,
+    ) -> typing.Tuple[typing.Dict[str, str], str]:
+        """({"rrule", "timeZone"}, problem) for a repeating event."""
+        base = _REPEAT_RULES.get(repeat)
+        if base is None:
+            return {}, f"I can't repeat an event '{repeat}'. Use daily, weekdays, weekly, monthly or yearly."
+        if until:
+            last = parse_when(until)
+            if last is None:
+                return {}, f"I couldn't understand the end date '{until}'."
+            # An end date is a date; for a timed event Google wants it as a
+            # UTC instant, so the whole last day is included.
+            base += f";UNTIL={last.strftime('%Y%m%d')}T235959Z"
+        try:
+            zone = self._service_for(account).calendars().get(calendarId=calendar_id).execute()["timeZone"]
+        except Exception as e:
+            return {}, f"Couldn't read the calendar's time zone to repeat the event: {e}"
+        return {"rrule": f"RRULE:{base}", "timeZone": zone}, ""
+
     @staticmethod
     def _guests(names: str, account: str) -> typing.Tuple[typing.List[str], str]:
         if not names.strip():
@@ -861,7 +945,7 @@ class Calendar:
         return resolve_addresses(names, account)
 
     def _resolve_one_event(
-        self, query: str, date: str, account: str
+        self, query: str, date: str, account: str, calendar_id: str = "primary",
     ) -> typing.Tuple[typing.Optional[typing.Dict], str]:
         """Find exactly one event to change. Returns (event, problem message).
 
@@ -871,10 +955,15 @@ class Calendar:
         """
         search_date = self._parse_date(date) if date else None
         if search_date:
-            events = self._fetch_events_for_day(search_date, account=account)
+            events = self._fetch_events_for_day(search_date, account=account, calendar_id=calendar_id)
         else:
+            # The same window find_events searches, so an event it shows can be
+            # changed — including one that already happened.
+            now = now_local()
             events = self._fetch_events_range(
-                account=account, hours_ahead=720, max_results=50, q=query
+                account=account, max_results=50, q=query, calendar_id=calendar_id,
+                time_min=(now - timedelta(days=_SEARCH_DAYS_BACK)).isoformat(),
+                time_max=(now + timedelta(days=_SEARCH_DAYS_AHEAD)).isoformat(),
             )
 
         if query:
@@ -909,13 +998,14 @@ class Calendar:
         add_attendees: str = "",
         remove_attendees: str = "",
         add_meet_link: bool = False,
+        calendar_id: str = "primary",
     ) -> str:
         if not query and not date:
             return "Error: Provide a query or date to find the event to edit."
 
         # Edits patch a specific calendar; pin to one account for search + patch.
         account = GoogleAccounts.resolve(account or None)
-        event, problem = self._resolve_one_event(query, date, account)
+        event, problem = self._resolve_one_event(query, date, account, calendar_id)
         if problem:
             return problem
         assert event is not None
@@ -1022,18 +1112,56 @@ class Calendar:
 
         return f"Event updated: '{updated.get('summary', current_title)}'."
 
+    def _respond(
+        self, query: str, date: str, response: str, account: str, calendar_id: str,
+    ) -> str:
+        """Answer an invitation: accept, decline or maybe."""
+        status = _RSVP.get((response or "").strip().lower())
+        if status is None:
+            return "Error: Should I accept, decline or say maybe?"
+        if not query and not date:
+            return "Error: Provide a query or date to find the invitation."
+
+        account = GoogleAccounts.resolve(account or None)
+        event, problem = self._resolve_one_event(query, date, account, calendar_id)
+        if problem:
+            return problem
+        assert event is not None
+        title = event.get("summary", "(untitled)")
+        guests = event.get("attendees", [])
+        if not any(a.get("self") for a in guests):
+            return f"'{title}' has no invitation for you to answer."
+
+        if not self._write_allowed():
+            return (
+                f"{self._write_disabled_note()}\n\n"
+                f"Answer to give manually in Google Calendar:\n  '{title}': {status}"
+            )
+        for guest in guests:
+            if guest.get("self"):
+                guest["responseStatus"] = status
+        try:
+            self._service_for(account).events().patch(
+                calendarId=event.get("_calendar_id", "primary"), eventId=event["id"],
+                body={"attendees": guests}, sendUpdates="all",
+            ).execute()
+        except Exception as e:
+            return f"Failed to answer the invitation: {e}"
+        return f"Answered '{title}': {status}."
+
     def _delete_event(
         self,
         query: str = "",
         date: str = "",
         account: str = "",
+        calendar_id: str = "primary",
     ) -> str:
         if not query and not date:
             return "Error: Provide a query or date to find the event to delete."
 
         # Deletes target a specific calendar; pin to one account.
         account = GoogleAccounts.resolve(account or None)
-        event, problem = self._resolve_one_event(query, date, account)
+        event, problem = self._resolve_one_event(query, date, account, calendar_id)
         if problem:
             return problem
         assert event is not None

@@ -61,6 +61,7 @@ export function Settings() {
                 <SettingRow key={field.key} field={field} value={valueOf(field)} onChange={set} />
               ))}
             </div>
+            {section.title === 'AI' && data.usage && <p className="text-xs text-muted px-1">{data.usage}</p>}
           </div>
         );
       })}

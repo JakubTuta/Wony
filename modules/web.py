@@ -175,7 +175,7 @@ def _start_task(url: str, task: str) -> str:
         # The answer retells the page, so the history keeps it fenced.
         notify(_run_task(browser, url, task, stop), kind="info", source="browse", untrusted=True)
 
-    BackgroundJobs.start(_BROWSE_JOB, work, pass_stop_event=True)
+    BackgroundJobs.start(_BROWSE_JOB, work, pass_stop_event=True, user_task=True)
     return f"On it — I'll open {url} and tell you what I find."
 
 

@@ -113,6 +113,12 @@ def _init_schema(conn: sqlite3.Connection) -> None:
         conn.commit()
     except sqlite3.OperationalError:
         pass
+    # How a repeating timer repeats, and when it is next due (JSON).
+    try:
+        conn.execute("ALTER TABLE reminders ADD COLUMN extra TEXT")
+        conn.commit()
+    except sqlite3.OperationalError:
+        pass
     # Proactive messages (a timer firing, a poller finding something). Persisted
     # because nobody is necessarily at the machine when one arrives.
     conn.execute("""
@@ -524,15 +530,21 @@ def delete_routine(name: str) -> bool:
 
 # ------------------------------------------------------------------ reminders
 
+# What a timer remembers beyond the columns of its own: see modules/scheduler.py.
+_REMINDER_EXTRA = ("repeat", "days", "every", "due")
+
+
 def save_reminder(meta: typing.Dict) -> None:
     import json as _json
     conn = _get_conn()
     ts = datetime.now().isoformat(timespec="seconds")
     action = meta.get("action")
+    extra = {key: meta[key] for key in _REMINDER_EXTRA if key in meta}
     with _lock:
         conn.execute(
-            "INSERT OR REPLACE INTO reminders (id, text, when_str, trigger_type, trigger_kwargs, created_ts, action)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?)",
+            "INSERT OR REPLACE INTO reminders"
+            " (id, text, when_str, trigger_type, trigger_kwargs, created_ts, action, extra)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 meta["id"],
                 meta["text"],
@@ -541,6 +553,7 @@ def save_reminder(meta: typing.Dict) -> None:
                 _json.dumps(meta.get("trigger_kwargs", {})),
                 ts,
                 _json.dumps(action) if action else None,
+                _json.dumps(extra),
             ),
         )
         conn.commit()
@@ -558,11 +571,15 @@ def all_reminders() -> typing.List[typing.Dict]:
     conn = _get_conn()
     with _lock:
         rows = conn.execute(
-            "SELECT id, text, when_str, trigger_type, trigger_kwargs, created_ts, action FROM reminders"
+            "SELECT id, text, when_str, trigger_type, trigger_kwargs, created_ts, action, extra FROM reminders"
         ).fetchall()
         result = []
         for r in rows:
             d = dict(r)
+            try:
+                d.update(_json.loads(d.pop("extra") or "{}"))
+            except Exception:
+                pass
             try:
                 d["trigger_kwargs"] = _json.loads(d["trigger_kwargs"])
             except Exception:

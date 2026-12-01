@@ -19,6 +19,9 @@ import typing
 # for the real chains ("read that email, then put it in my calendar"), shallow
 # enough that a confused model can't spend a minute looping.
 MAX_AGENT_STEPS = 5
+# What running a routine adds: its steps are the user's own list of things to do,
+# and a turn of five calls ran out of steps on a four-step routine.
+_ROUTINE_STEPS = 8
 
 # Wall-clock backstop for one turn (LLM + tool calls). Checked between agent
 # steps and before each tool call — not a hard preempt of a call already in
@@ -46,6 +49,7 @@ def run_turn(
     at_machine: bool = True,
     quoted: str = "",
     think: bool = False,
+    attachments: typing.Sequence[typing.Any] = (),
 ) -> TurnResult:
     """Run one agent turn. Never raises — failures come back in TurnResult.error.
 
@@ -59,7 +63,10 @@ def run_turn(
     quoted is text someone else wrote that the user passed along (a forwarded
     message). It reaches the model fenced as data, and is not counted as
     something the user said.
+    attachments are files the user handed over (helpers/attachments.py):
+    pictures are seen, documents are read here and reach the model as data.
     """
+    from helpers import attachments as attached_files
     from helpers import confirm, private_numbers, toolset
     from helpers.agent import _fallback_from_calls, run_agent
     from helpers.bootstrap import get_ai_client
@@ -74,6 +81,11 @@ def run_turn(
     from helpers.untrusted import OPEN, wrap
     from modules.ai import build_agent_system_prompt
 
+    # Before the lock: reading a long PDF must not keep every other turn waiting.
+    reading = attached_files.read(attachments) if attachments else None
+    if reading is not None:
+        quoted = "\n\n".join(part for part in (quoted, reading.text) if part)
+    quote_label = "attachment" if reading is not None else "forwarded message"
     timed_out = threading.Event()
     timer = threading.Timer(_TURN_TIMEOUT_SECONDS, timed_out.set)
     timer.daemon = True
@@ -109,15 +121,19 @@ def run_turn(
             with presence:
                 # A number the user says goes to the model as "[number 1]".
                 said = private_numbers.mask(user_input)
+                if reading is not None:
+                    said = said.strip() or "Here is what I attached."
+                    if reading.notes:
+                        said += "\n[" + " ".join(reading.notes) + "]"
                 # Fenced inside the request: wrap() marks the turn as having
                 # read untrusted text, which only sticks within user_request.
-                prompt = f"{said}\n{wrap(quoted, 'forwarded message')}" if quoted else said
+                prompt = f"{said}\n{wrap(quoted, quote_label)}" if quoted else said
                 history = Conversation.get_messages()
                 # Earlier turns' email bodies and pages ride along in the history.
                 # Read again here, they count as read in this turn too.
                 if OPEN in prompt or any(OPEN in str(m["content"]) for m in history):
                     mark_untrusted_read()
-                quick = None if quoted or not from_user else _answer_without_model(user_input)
+                quick = None if quoted or attachments or not from_user else _answer_without_model(user_input)
                 if quick is not None:
                     agent_result = quick
                     if on_text is not None and quick.text:
@@ -138,6 +154,8 @@ def run_turn(
                         cancel_event=_TurnCancel(),
                         think=think,
                         more_jobs=_more_jobs,
+                        more_steps=_more_steps,
+                        images=reading.images if reading is not None else None,
                     )
                     # What the user sees and what is kept locally has the digits back.
                     agent_result = agent_result._replace(
@@ -180,6 +198,12 @@ def run_turn(
     return TurnResult(
         text=agent_result.text, calls=agent_result.calls, timed_out=False, error=None
     )
+
+
+def _more_steps(name: str, result: str) -> int:
+    from modules.routines import carries_steps
+
+    return _ROUTINE_STEPS if name == "routine" and carries_steps(result) else 0
 
 
 def _more_jobs(name: str, result: str) -> typing.Dict[str, typing.Callable]:

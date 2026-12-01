@@ -144,6 +144,8 @@ prompt or a message.
 | Change my calendar / send invites   | `modules.calendar.allow_write`       |
 | Change my Drive files               | `modules.drive.allow_write`          |
 | Change my contacts                  | `modules.contacts.allow_write`       |
+| Change my tasks                     | `modules.tasks.allow_write`          |
+| Add to my notes                     | `modules.vault.allow_write`          |
 | Unlock doors and open the garage    | `modules.home_assistant.allow_locks` |
 | Type and click for me               | `modules.desktop.allow_actions`      |
 | Install MCP tool servers            | `modules.mcp.allow_install`          |
@@ -225,6 +227,34 @@ A bare "yes", "no" or "undo" never reaches the model (`turn._answer_without_mode
 - **Thinking:** typed turns think (`run_turn(think=True)`); spoken ones do not,
   since it delays the first word. Claude's reply blocks travel back unchanged
   (`_anthropic_content`, like Gemini's `_gemini_content`), which thinking needs.
+  Haiku 5.5 thinks whenever `thinking` is left out, so a call that must not
+  think sends `output_config={"effort": "low"}` (`model._anthropic_options`);
+  `send_message(quick=True)` is that for background calls (summaries, learning).
+  A reply that stopped early (`max_tokens`, `refusal`) gets a sentence added
+  (`model._stop_note`) and its half-written tool calls are dropped.
+- **Harder questions** (`modules/ai.smarter_answer`): the user may choose a
+  service (`ai.smarter_answers`) to hand a question the everyday model answers
+  badly — one step up only: Sonnet from Haiku, Pro from Flash
+  (`model.ask_smarter`). The job exists only when that choice is made *and* the
+  service's key is in `.env` (`_offer_smarter_answers`, at import, so the setting
+  needs a restart), and always confirms: the first call arms, the "yes" runs it.
+  It sends the question and the last turns' tool results (`Conversation.recent_results`)
+  fenced as data, with phone numbers hidden; results the user keeps from the AI
+  (`private_data`) are never sent, and while that switch is on the job refuses when
+  they were in play. Its answer is shown as it is and ends the turn
+  (`agent._ANSWERS_ITSELF`): a small model must not reword a better one. Anything
+  that adds a way to send what Wony read to a provider must fence, hide numbers,
+  respect `private_data`, and ask first. No fallback to a larger model: a refusal
+  is said, not escalated.
+- **Attached files** (`helpers/attachments.py`): the web chat (`attachments` on
+  the WebSocket `chat` message and `POST /api/chat`) and Telegram hand files to
+  `run_turn(attachments=...)`. A picture travels as the neutral message's `images`
+  and each provider's converter turns it into its own block; a document is read
+  here (`text_extract`) and joins `quoted`, so it is fenced and counts as read.
+  The type is decided by the file's own bytes. Nothing is stored.
+- **AI use meter** (`helpers/usage.py`): every provider call adds its token
+  counts to this month's row in kv (`model._note_usage`); Claude is priced from
+  the published rates, Gemini and Ollama are counted only. It must never raise.
 - **Memory in the prompt:** the stable block carries up to 40 facts (stated
   before guessed, newest first); facts beyond that join the volatile block when
   the request is about them (`Profile.relevant`). Turns trimmed from the window
@@ -248,6 +278,24 @@ runs them as an unattended turn of their own.
 The web API listens on loopback only, checks `Host`, `Origin` and
 `Sec-Fetch-Site` (`helpers/local_only.py`), serves no OpenAPI schema, and `/api/invoke` skips the confirm
 gate because the UI dialog already confirmed.
+
+## Background work
+
+`BackgroundJobs` holds two kinds: services that run for as long as Wony does
+(Telegram, the watchers, learning) and tasks the user asked for (`user_task=True`:
+a browsing task). "Stop background jobs" ends only the tasks (`stop_tasks`);
+pausing the assistant suspends everything and resumes it.
+
+## MCP servers
+
+`helpers/mcp_client.py` keeps one session per server on a background loop. `stdio`
+starts a program; `http` is Streamable HTTP and `sse` the older remote kind. A
+remote server may want OAuth: `helpers/mcp_oauth.py` supplies the SDK's provider
+with tokens kept in the server's row (`oauth_tokens`), the user's browser, and a
+loopback page that exists for one sign-in. Connecting at start-up or after a
+crash is silent (`SignInRequired`, nothing opens); only the user asking to
+connect (`modules/mcp._start_sign_in`) opens a browser, in the background. The
+`mcp` package is version 2: tool fields are snake_case (`input_schema`).
 
 ## Adding a job
 
@@ -284,6 +332,9 @@ start taking the real bot's messages.
   needs the same check.
 - **Forwarded text** is someone else's words: pass it as `run_turn(quoted=...)`,
   never inside `user_input`, so it is fenced and not counted as the user's.
+- **Photos and documents** go to `run_turn(attachments=...)` (`_files` downloads
+  them, size-checked before the download). Replies are Markdown from the model and
+  go out as escaped HTML (`_html`); a piece Telegram cannot parse is resent plain.
 - **Stale messages:** Telegram queues for 24h. A message older than
   `_STALE_SECONDS` gets "I was off" and is not run.
 - **Out:** the module listens on `helpers.events` and copies `notification`

@@ -184,10 +184,96 @@ class TestWhoMayTalk(BotCase):
         self.assertEqual(self.turns, [])
         self.assertEqual(len(self.api.sent()), 1)
 
-    def test_a_photo_is_told_what_works(self):
-        self.bot._handle(_update(text=None, photo=[{"file_id": "x"}]))
+    def test_a_sticker_is_told_what_works(self):
+        self.bot._handle(_update(text=None, sticker={"file_id": "x"}))
         self.assertEqual(self.turns, [])
-        self.assertIn("text and voice", self.api.sent()[0])
+        self.assertIn("text, voice notes, photos and documents", self.api.sent()[0])
+
+
+class TestPhotosAndDocuments(BotCase):
+    def setUp(self):
+        super().setUp()
+        self.api.results["getFile"] = {"file_path": "photos/file_1.jpg"}
+
+    def test_a_photo_with_a_caption_is_looked_at_with_the_caption_as_the_request(self):
+        self.bot._handle(_update(text=None, caption="what is this?", photo=[
+            {"file_id": "small", "file_size": 100}, {"file_id": "large", "file_size": 5000},
+        ]))
+        text, kwargs = self.turns[0]
+        self.assertEqual(text, "what is this?")
+        (photo,) = kwargs["attachments"]
+        self.assertEqual((photo.name, photo.mime, photo.data), ("photo.jpg", "image/jpeg", b"audio-bytes"))
+        # The largest size is the one asked for.
+        self.assertEqual([p for m, p in self.api.calls if m == "getFile"][0]["file_id"], "large")
+        self.assertFalse(kwargs["at_machine"])
+
+    def test_a_document_keeps_its_name_and_type(self):
+        self.bot._handle(_update(text=None, document={
+            "file_id": "d1", "file_name": "lease.pdf", "mime_type": "application/pdf", "file_size": 2000,
+        }))
+        (document,) = self.turns[0][1]["attachments"]
+        self.assertEqual((document.name, document.mime), ("lease.pdf", "application/pdf"))
+
+    def test_the_history_says_a_file_came_with_it(self):
+        from helpers.conversation import Conversation
+
+        self.bot._handle(_update(text=None, caption="read this", document={
+            "file_id": "d1", "file_name": "lease.pdf", "mime_type": "application/pdf", "file_size": 2000,
+        }))
+        self.assertEqual(Conversation.record_turn.call_args.args[0], "read this [attached: lease.pdf]")
+
+    def test_a_file_too_big_is_refused_before_it_is_downloaded(self):
+        from helpers import attachments
+
+        self.bot._handle(_update(text=None, document={
+            "file_id": "d1", "file_name": "film.mkv", "file_size": attachments.MAX_BYTES + 1,
+        }))
+        self.assertEqual(self.turns, [])
+        self.assertIn("too big", self.api.sent()[0])
+        self.assertNotIn("getFile", [m for m, _ in self.api.calls])
+
+
+class TestFormatting(BotCase):
+    def test_markdown_becomes_the_html_telegram_shows(self):
+        from modules.telegram import _html
+
+        self.assertEqual(
+            _html("**Bold**, *soft*, `code` and [a link](https://x.com/a?b=1&c=2)\n- one\n- two\n## Title"),
+            '<b>Bold</b>, <i>soft</i>, <code>code</code> and <a href="https://x.com/a?b=1&amp;c=2">a link</a>\n• one\n• two\n<b>Title</b>',
+        )
+
+    def test_what_the_text_says_can_never_become_a_tag(self):
+        from modules.telegram import _html
+
+        self.assertEqual(_html("a <script>x</script> & b"), "a &lt;script&gt;x&lt;/script&gt; &amp; b")
+        self.assertEqual(_html("`<b>`"), "<code>&lt;b&gt;</code>")
+
+    def test_code_is_left_as_it_is(self):
+        from modules.telegram import _html
+
+        self.assertEqual(_html("```py\nx = a * b * c\n```"), "<pre>x = a * b * c</pre>")
+        self.assertEqual(_html("a * b * c"), "a * b * c")
+
+    def test_it_is_sent_as_html(self):
+        self.reply = "**Done.**"
+        self.bot._handle(_update("hello"))
+        method, params = [c for c in self.api.calls if c[0] == "sendMessage"][0]
+        self.assertEqual((params["text"], params["parse_mode"]), ("<b>Done.</b>", "HTML"))
+
+    def test_a_piece_telegram_cannot_parse_is_sent_plain(self):
+        from modules.telegram import TelegramError
+
+        sent = []
+
+        def call(method, **params):
+            sent.append(params)
+            if params.get("parse_mode"):
+                raise TelegramError(400, "can't parse entities")
+
+        self.bot._call = call
+        self.bot._send(OWNER, "**oops")
+        self.assertEqual([p.get("parse_mode") for p in sent], ["HTML", None])
+        self.assertEqual(sent[1]["text"], "**oops")
 
 
 class TestStaleMessages(BotCase):

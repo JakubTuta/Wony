@@ -1,19 +1,10 @@
 # Voice input/output dependencies.
 # Required for --audio mode (speech recognition + text-to-speech).
 
-# onnxruntime-gpu's CUDA provider links the full CUDA 12 runtime, so cuDNN/cuBLAS
-# alone are NOT enough — cudart, cuFFT and cuRAND are also required. These wheels
-# supply every DLL, so no system CUDA toolkit is needed. Machines without a CUDA
-# GPU install them but never load them (auto-falls back to CPUExecutionProvider).
-# <1.27 pin: 1.27 fails to load the CUDA provider against this cu12 wheel set.
-# Keep in sync with _ORT_GPU_SPEC in setup.py.
-onnxruntime-gpu<1.27 ; platform_system != "Darwin"
-onnxruntime ; platform_system == "Darwin"
-nvidia-cuda-runtime-cu12>=12.0,<13 ; platform_system == "Windows"
-nvidia-cudnn-cu12>=9.0,<10 ; platform_system == "Windows"
-nvidia-cublas-cu12>=12.0,<13 ; platform_system == "Windows"
-nvidia-cufft-cu12>=11.0,<12 ; platform_system == "Windows"
-nvidia-curand-cu12>=10.0,<11 ; platform_system == "Windows"
+# The CPU build. A machine with an NVIDIA GPU gets onnxruntime-gpu and its CUDA
+# libraries from voice-gpu.txt instead (setup.py), so the others do not download
+# several GB they never use.
+onnxruntime
 
 kokoro-onnx
 espeakng-loader
@@ -30,7 +21,7 @@ webrtcvad-wheels
 pycaw ; platform_system == "Windows"
 
 # Media pause via Windows System Media Transport Controls. No-ops if missing.
-winrt-Windows.Media.Control ; platform_system == "Windows"
-winrt-Windows.Foundation ; platform_system == "Windows"
-winrt-Windows.Foundation.Collections ; platform_system == "Windows"
-winrt-runtime ; platform_system == "Windows"
+winrt-Windows.Media.Control>=3.2.1,<4 ; platform_system == "Windows"
+winrt-Windows.Foundation>=3.2.1,<4 ; platform_system == "Windows"
+winrt-Windows.Foundation.Collections>=3.2.1,<4 ; platform_system == "Windows"
+winrt-runtime>=3.2.1,<4 ; platform_system == "Windows"

@@ -94,7 +94,7 @@ class TestTheNextTurnSeesIt(_NoticeTest):
         from helpers import browser
         from modules import web
 
-        def run_now(name, target, pass_stop_event=False):
+        def run_now(name, target, pass_stop_event=False, user_task=False):
             target(threading.Event())
             return True
 
@@ -114,7 +114,7 @@ class TestTheNextTurnSeesIt(_NoticeTest):
 
         def job_inside_a_turn() -> None:
             with agent_lock:
-                notify("Google Maps is near its free allowance.", kind="alert", source="maps")
+                notify("Something happened.", kind="alert", source="test")
 
         worker = threading.Thread(target=job_inside_a_turn, daemon=True)
         worker.start()

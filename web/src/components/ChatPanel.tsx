@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
+import { Paperclip, X } from 'lucide-react';
 import { fetchConfig, transcribeAudio } from '../api';
-import type { AppConfig, ChatCall } from '../api';
+import type { AppConfig, ChatAttachment, ChatCall } from '../api';
 import { useWony } from '../lib/wonyContext';
 import type { ChatMessage } from '../lib/wonyContext';
 import { humanize, readableArgs, signature } from '../lib/jobs';
@@ -8,6 +9,46 @@ import { Markdown } from './Markdown';
 import { WelcomeCard } from './WelcomeCard';
 
 const WHAT_CAN_YOU_DO = 'What can you do?';
+
+// The same limits as helpers/attachments.py: more is refused there.
+const MAX_FILES = 4;
+const MAX_FILE_BYTES = 10 * 1024 * 1024;
+// A phone photo is larger than anything the AI needs to read it: shrink it here.
+const SHRINK_ABOVE_BYTES = 1.5 * 1024 * 1024;
+const SHRUNK_EDGE = 1600;
+const ACCEPTED = 'image/*,.pdf,.txt,.md,.csv,.docx,.xlsx,.pptx,.html,.json';
+
+function toBase64(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(',', 2)[1] ?? '');
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
+/** A picture scaled down and saved as JPEG; the original when it cannot be. */
+async function shrunk(file: File): Promise<Blob> {
+  try {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, SHRUNK_EDGE / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    canvas.getContext('2d')?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.85));
+    return blob ?? file;
+  } catch {
+    return file;
+  }
+}
+
+async function attachmentFrom(file: File): Promise<ChatAttachment> {
+  const isPhoto = file.type.startsWith('image/') && file.type !== 'image/gif';
+  const blob = isPhoto && file.size > SHRINK_ABOVE_BYTES ? await shrunk(file) : file;
+  const name = blob === file ? file.name : file.name.replace(/\.[^.]+$/, '') + '.jpg';
+  return { name, mime: blob.type || file.type, data: await toBase64(blob) };
+}
 
 export function ChatPanel() {
   const {
@@ -22,6 +63,9 @@ export function ChatPanel() {
   } = useWony();
 
   const [input, setInput] = useState('');
+  const [files, setFiles] = useState<ChatAttachment[]>([]);
+  const [dragging, setDragging] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [recording, setRecording] = useState(false);
   const [micWarning, setMicWarning] = useState<string | null>(null);
   const [appConfig, setAppConfig] = useState<AppConfig | null>(null);
@@ -50,10 +94,25 @@ export function ChatPanel() {
 
   function send() {
     const text = input.trim();
-    if (!text || loading) return;
+    if ((!text && files.length === 0) || loading) return;
     setInput('');
+    setFiles([]);
     if (inputRef.current) inputRef.current.style.height = 'auto';
-    sendText(text);
+    sendText(text, files);
+  }
+
+  async function attach(picked: File[]) {
+    const room = MAX_FILES - files.length;
+    if (picked.length > room) showMicWarning(`I can take ${MAX_FILES} files at a time.`);
+    const added: ChatAttachment[] = [];
+    for (const file of picked.slice(0, Math.max(room, 0))) {
+      if (file.size > MAX_FILE_BYTES) {
+        showMicWarning(`${file.name} is too big to attach (${MAX_FILE_BYTES / (1024 * 1024)} MB at most).`);
+        continue;
+      }
+      added.push(await attachmentFrom(file));
+    }
+    if (added.length) setFiles((current) => [...current, ...added]);
   }
 
   function showMicWarning(message: string) {
@@ -159,7 +218,22 @@ export function ChatPanel() {
   }
 
   return (
-    <aside className="bg-surface border-l flex flex-col min-h-0 min-w-0" style={{ borderColor: 'var(--color-pink-border)' }}>
+    <aside
+      className="bg-surface border-l flex flex-col min-h-0 min-w-0"
+      style={{ borderColor: dragging ? 'var(--color-accent)' : 'var(--color-pink-border)' }}
+      onDragOver={(e) => {
+        if (e.dataTransfer.types.includes('Files')) {
+          e.preventDefault();
+          setDragging(true);
+        }
+      }}
+      onDragLeave={() => setDragging(false)}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDragging(false);
+        void attach(Array.from(e.dataTransfer.files));
+      }}
+    >
       <div className="flex items-center justify-between px-5 pt-5 pb-3.5" style={{ borderBottom: '1px solid var(--color-divider)' }}>
         <span className="text-lg font-bold">Chat</span>
         <button onClick={clearChat} className="border-0 bg-transparent text-muted text-[13px] font-semibold">
@@ -195,7 +269,38 @@ export function ChatPanel() {
             </button>
           ))}
         </div>
+        {files.length > 0 && (
+          <div className="flex gap-1.5 flex-wrap">
+            {files.map((file, i) => (
+              <span
+                key={`${file.name}-${i}`}
+                className="flex items-center gap-1 border rounded-full pl-2.5 pr-1 py-1 text-[12px] bg-surface"
+                style={{ borderColor: 'var(--color-border)' }}
+              >
+                {file.name}
+                <button
+                  onClick={() => setFiles((current) => current.filter((_, j) => j !== i))}
+                  title="Remove"
+                  className="border-0 bg-transparent text-muted flex items-center"
+                >
+                  <X size={12} />
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
         <div className="flex gap-2 items-end border rounded-xl py-1.5 pr-1.5 pl-3" style={{ borderColor: 'var(--color-border)' }}>
+          <input
+            ref={fileInputRef}
+            type="file"
+            multiple
+            accept={ACCEPTED}
+            hidden
+            onChange={(e) => {
+              void attach(Array.from(e.target.files ?? []));
+              e.target.value = '';
+            }}
+          />
           <textarea
             ref={inputRef}
             value={input}
@@ -204,12 +309,27 @@ export function ChatPanel() {
               autoGrow(e.target);
             }}
             onKeyDown={handleKey}
+            onPaste={(e) => {
+              const pictures = Array.from(e.clipboardData.files).filter((f) => f.type.startsWith('image/'));
+              if (pictures.length) {
+                e.preventDefault();
+                void attach(pictures);
+              }
+            }}
             placeholder="Message Wony"
             disabled={loading}
             rows={1}
             className="flex-1 min-w-0 border-0 outline-none text-[15px] bg-transparent resize-none py-1.5 leading-snug"
             style={{ maxHeight: MAX_INPUT_HEIGHT }}
           />
+          <button
+            onClick={() => fileInputRef.current?.click()}
+            disabled={loading || files.length >= MAX_FILES}
+            title="Attach a picture or document"
+            className="border-0 w-9 h-9 rounded-[9px] disabled:opacity-40 shrink-0 flex items-center justify-center bg-transparent text-muted"
+          >
+            <Paperclip size={16} />
+          </button>
           <button
             onClick={toggleMic}
             disabled={loading}
@@ -232,7 +352,7 @@ export function ChatPanel() {
           ) : (
             <button
               onClick={send}
-              disabled={!input.trim()}
+              disabled={!input.trim() && files.length === 0}
               className="border-0 h-9 px-3.5 rounded-[9px] bg-accent text-on-accent text-sm font-semibold disabled:opacity-40 shrink-0"
             >
               Send
@@ -337,7 +457,15 @@ function ConfirmCard({
       {inert ? (
         <span className="text-[13px] text-muted">Needed confirmation</span>
       ) : outcome ? (
-        <span className="text-[13px] text-muted">{outcome === 'confirmed' ? 'Confirmed · done' : 'Cancelled'}</span>
+        <>
+          <span className="text-[13px] text-muted">{outcome === 'confirmed' ? 'Confirmed · done' : 'Cancelled'}</span>
+          {/* What the call answered (a smarter AI's reply, say) would otherwise never be seen. */}
+          {outcome === 'confirmed' && call.result && (
+            <div className="text-sm leading-relaxed">
+              <Markdown text={call.result} />
+            </div>
+          )}
+        </>
       ) : (
         <div className="flex gap-2">
           <button

@@ -59,68 +59,161 @@ def _describe(run_date: datetime) -> str:
     return run_date.strftime("%H:%M %d %b %Y")
 
 
+_REPEATS = ("daily", "weekdays", "weekends", "weekly", "monthly", "yearly", "minutes", "hours")
+
+# Spellings of a weekday as the model may pass them in `days`.
+_DAY_WORDS: typing.Dict[str, str] = {
+    **_WEEKDAYS,
+    **{code: code for code in _WEEKDAYS.values()},
+    "tues": "tue", "thur": "thu", "thurs": "thu",
+}
+_WEEK_ORDER = list(_WEEKDAYS.values())
+
+
+def _day_codes(text: str) -> str:
+    """'Monday and wed, Friday' -> 'mon,wed,fri' (week order), or '' when no
+    weekday is named."""
+    found = {_DAY_WORDS[word] for word in re.findall(r"[a-z]+", (text or "").lower()) if word in _DAY_WORDS}
+    return ",".join(sorted(found, key=_WEEK_ORDER.index))
+
+
+def _repeat_text(repeat: str, kw: typing.Dict[str, typing.Any], every: int) -> str:
+    """A repeating schedule as the user would say it back."""
+    if repeat in ("minutes", "hours"):
+        return f"every {_plural(every, repeat[:-1])}"
+    at = f"{int(kw['hour']):02d}:{int(kw['minute']):02d}"
+    if repeat == "daily":
+        return f"every day at {at}"
+    if repeat == "weekdays":
+        return f"every weekday at {at}"
+    if repeat == "weekends":
+        return f"every weekend at {at}"
+    if repeat == "weekly":
+        return f"every {', '.join(code.capitalize() for code in str(kw['day_of_week']).split(','))} at {at}"
+    if repeat == "monthly":
+        return f"on day {kw['day']} of every month at {at}"
+    return f"every year on {kw['day']} {datetime(2000, int(kw['month']), 1).strftime('%b')} at {at}"
+
+
+def _read_repeat_phrase(
+    phrase: str, repeat: str = "", days: str = "", every: int = 1,
+) -> typing.Tuple[str, str, str, int]:
+    """(when, repeat, days, every) for a phrase typed into a box with no repeat
+    menu — "every Monday and Thursday at 10am". Anything else passes through."""
+    lower = (phrase or "").lower().strip()
+    if repeat or not re.search(r"\bevery\b", lower):
+        return phrase, repeat, days, every
+    gap = re.search(r"\bevery\s+(\d+)?\s*(minute|hour)s?\b", lower)
+    if gap:
+        return "", gap.group(2) + "s", "", int(gap.group(1) or 1)
+    clock = re.search(r"\bat\s+(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)", lower)
+    time_text = clock.group(1) if clock else ""
+    if "weekday" in lower:
+        return time_text, "weekdays", "", 1
+    if "weekend" in lower:
+        return time_text, "weekends", "", 1
+    if _day_codes(lower):
+        return time_text, "weekly", lower, 1
+    # Monthly and yearly keep the date, which is what they repeat on.
+    date_text = re.sub(r"\b(every|month|year|on|the)\b", " ", lower)
+    if re.search(r"\bmonth", lower):
+        return " ".join(date_text.split()), "monthly", "", 1
+    if re.search(r"\byear", lower):
+        return " ".join(date_text.split()), "yearly", "", 1
+    return time_text, "daily", "", 1
+
+
 def _parse_trigger(
-    when_str: str,
+    when_str: str, repeat: str = "", days: str = "", every: int = 1,
 ) -> typing.Tuple[typing.Optional[str], typing.Optional[typing.Dict], typing.Optional[str]]:
-    """Return (trigger_type, kwargs, error). trigger_type in {'date','cron','interval'}."""
-    lower = when_str.lower().strip()
+    """Return (trigger_type, kwargs, error). trigger_type in {'date','cron','interval'}.
 
-    if "every" in lower:
-        time_match = re.search(
-            r"at\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?", lower
-        )
-        if time_match:
-            hour = int(time_match.group(1))
-            minute = int(time_match.group(2) or 0)
-            ampm = time_match.group(3)
-            if ampm == "pm" and hour != 12:
-                hour += 12
-            elif ampm == "am" and hour == 12:
-                hour = 0
-
-            cron_kw: typing.Dict[str, typing.Any] = {"hour": hour, "minute": minute}
-
-            day_of_week = None
-            for day_name, day_code in _WEEKDAYS.items():
-                if day_name in lower:
-                    day_of_week = day_code
-                    break
-            if "weekday" in lower:
-                day_of_week = "mon-fri"
-            elif "weekend" in lower:
-                day_of_week = "sat,sun"
-
-            if day_of_week:
-                cron_kw["day_of_week"] = day_of_week
-
-            return "cron", cron_kw, None
-
-        interval_match = re.search(
-            r"every\s+(\d+)\s+(minute|minutes|hour|hours)", lower
-        )
-        if interval_match:
-            n = int(interval_match.group(1))
-            unit = interval_match.group(2)
-            if "hour" in unit:
-                return "interval", {"hours": n}, None
-            return "interval", {"minutes": n}, None
-
-        if "day" in lower:
-            return None, None, "Please specify a time for the daily reminder, e.g. 'every day at 8am'."
-
-        return None, None, f"Could not parse recurring time: '{when_str}'"
-
+    With no `repeat`, `when_str` is one moment ("in 10 minutes", "tomorrow at
+    9am"). With one, it is the time of day, or for weekly, monthly and yearly
+    the first day it falls on ("Monday at 10am", "the 15th at 9am").
+    """
     import dateparser
+
+    if not repeat:
+        if re.search(r"\bevery\b", when_str.lower()):
+            return None, None, (
+                "For something that repeats, set repeat (daily, weekdays, weekends, weekly, "
+                "monthly, yearly, hours or minutes) and put only the time in 'when'."
+            )
+        dt = dateparser.parse(
+            when_str,
+            settings={"RETURN_AS_TIMEZONE_AWARE": False, "PREFER_DATES_FROM": "future"},
+        )
+        if dt is None:
+            return None, None, f"Could not parse time: '{when_str}'"
+        if dt < datetime.now():
+            return None, None, f"'{when_str}' resolves to a past time ({dt.strftime('%H:%M %d %b')}). Please specify a future time."
+        return "date", {"run_date": dt}, None
+
+    if repeat not in _REPEATS:
+        return None, None, f"Cannot repeat '{repeat}'. Use {', '.join(_REPEATS)}."
+    if repeat in ("minutes", "hours"):
+        if every < 1:
+            return None, None, "How often? Give a number of minutes or hours."
+        return "interval", {repeat: every}, None
+
     dt = dateparser.parse(
         when_str,
         settings={"RETURN_AS_TIMEZONE_AWARE": False, "PREFER_DATES_FROM": "future"},
-    )
+    ) if when_str.strip() else None
     if dt is None:
-        return None, None, f"Could not parse time: '{when_str}'"
-    if dt < datetime.now():
-        return None, None, f"'{when_str}' resolves to a past time ({dt.strftime('%H:%M %d %b')}). Please specify a future time."
+        return None, None, f"What time? I could not read '{when_str}' as a time of day."
+    cron: typing.Dict[str, typing.Any] = {"hour": dt.hour, "minute": dt.minute}
+    if repeat == "weekdays":
+        cron["day_of_week"] = "mon-fri"
+    elif repeat == "weekends":
+        cron["day_of_week"] = "sat,sun"
+    elif repeat == "weekly":
+        named = _day_codes(days) or _day_codes(when_str)
+        if not named:
+            return None, None, "Which day of the week should it repeat on?"
+        cron["day_of_week"] = named
+    elif repeat == "monthly":
+        cron["day"] = dt.day
+    elif repeat == "yearly":
+        cron["month"], cron["day"] = dt.month, dt.day
+    return "cron", cron, None
 
-    return "date", {"run_date": dt}, None
+
+def _when_of(meta: typing.Dict) -> str:
+    """The schedule a reminder has now, in the form _parse_trigger reads."""
+    kw = meta.get("trigger_kwargs", {})
+    if meta.get("trigger_type") == "date":
+        return str(kw["run_date"])
+    # Only the parts the repetition uses are looked at; the date is a stand-in.
+    return (
+        f"2000-{int(kw.get('month', 1)):02d}-{int(kw.get('day', 1)):02d} "
+        f"{int(kw.get('hour', 0)):02d}:{int(kw.get('minute', 0)):02d}"
+    )
+
+
+def _infer_repetition(meta: typing.Dict) -> None:
+    """Fill in repeat/days/every for a reminder saved before they were kept."""
+    if meta.get("repeat") or meta.get("trigger_type") not in ("cron", "interval"):
+        return
+    kw = meta.get("trigger_kwargs", {})
+    if meta["trigger_type"] == "interval":
+        meta["repeat"] = "hours" if "hours" in kw else "minutes"
+        meta["every"] = int(kw.get("hours") or kw.get("minutes") or 1)
+        return
+    week = str(kw.get("day_of_week", ""))
+    if "month" in kw:
+        meta["repeat"] = "yearly"
+    elif "day" in kw:
+        meta["repeat"] = "monthly"
+    elif week == "mon-fri":
+        meta["repeat"] = "weekdays"
+    elif week == "sat,sun":
+        meta["repeat"] = "weekends"
+    elif week:
+        meta["repeat"], meta["days"] = "weekly", week
+    else:
+        meta["repeat"] = "daily"
 
 
 @register_service(
@@ -139,6 +232,8 @@ class Scheduler:
         self._missed: typing.List[typing.Tuple[typing.Dict, datetime]] = []
         self._load_and_restore()
         self._sched.start()
+        for reminder_id in list(self._reminders):
+            self._note_due(reminder_id)
         if self._missed:
             import threading
             missed = list(self._missed)
@@ -176,7 +271,16 @@ class Scheduler:
 
     @capture_response
     @method_job(confirms=lambda a: bool(a.get("action_job")))
-    def add_reminder(self, when: str, text: str = "", action_job: str = "", action_args: typing.Optional[dict] = None) -> str:
+    def add_reminder(
+        self,
+        when: str,
+        text: str = "",
+        action_job: str = "",
+        action_args: typing.Optional[dict] = None,
+        repeat: typing.Literal["", "daily", "weekdays", "weekends", "weekly", "monthly", "yearly", "minutes", "hours"] = "",
+        days: str = "",
+        every: int = 1,
+    ) -> str:
         """
         [TIMER JOB] Sets a timer, alarm, reminder or recurring notification. This is the
         only timer in Wony — use it for every "in N seconds/minutes/hours", every alarm,
@@ -185,22 +289,28 @@ class Scheduler:
         A timer can announce a message, run another job, or both.
 
         Args:
-            when (str): When to fire. Natural language, one of these shapes:
-                        "in 10 seconds" / "in 30 minutes", a clock time like "at 3pm"
-                        or "tomorrow at 9am", a daily or weekly alarm like
-                        "every day at 8am" / "every weekday at 9am" /
-                        "every Monday at 10am", or a repeat like "every 2 hours".
-                        (required)
+            when (str): When to fire, in natural language: "in 10 seconds",
+                        "in 30 minutes", "at 3pm", "tomorrow at 9am". When it repeats
+                        this is only the time of day ("8am"), or for weekly, monthly
+                        and yearly the first day it falls on ("Monday at 10am",
+                        "the 15th at 9am", "March 3rd at 9am"). (required)
             text (str): Message to announce when it fires. Optional if action_job is set.
             action_job (str): Name of another job to run when it fires (e.g. "control_home_device",
                               "play_songs"). Use the job's exact registered name. Optional.
             action_args (dict): Keyword arguments for action_job, exactly as that job declares them
                                 (e.g. {"target": "kitchen light", "action": "on"}). Optional.
+            repeat (str): Leave empty for a one-off. "daily", "weekdays", "weekends",
+                        "weekly", "monthly" or "yearly" repeat at the time in `when`;
+                        "minutes" or "hours" repeat every `every` of them.
+            days (str): For "weekly": which days, e.g. "Monday and Thursday".
+                        Default: the day named in `when`.
+            every (int): With repeat "minutes" or "hours": how many between each. Default 1.
 
         Returns:
             str: Confirmation with the scheduled time, or an error message.
         """
-        if not when:
+        when, repeat, days, every = _read_repeat_phrase(when, repeat, days, every)
+        if not when and repeat not in ("minutes", "hours"):
             return "Error: 'when' is required."
         if not text and not action_job:
             return "Error: Provide at least 'text' (message to announce) or 'action_job' (job to run)."
@@ -228,62 +338,59 @@ class Scheduler:
                 return invalid
             action = {"job": resolved, "args": action_args}
 
-        trigger_type, trigger_kw, error = _parse_trigger(when)
-        if error:
-            return f"Error: {error}"
-
         reminder_id = str(uuid.uuid4())[:8]
+        meta, shown = self._schedule(
+            reminder_id, when or "", repeat, days, max(int(every or 1), 1), text, action
+        )
+        if meta is None:
+            return shown
 
-        def _fire(rid: str = reminder_id, msg: str = text) -> None:
-            self._fire_reminder(rid, msg)
+        kind = "Timer" if meta["trigger_type"] == "date" else "Reminder"
+        from helpers import undo
+
+        undo.push(f"setting {_label(meta)}", lambda: self._cancel_reminder(reminder_id))
+        return f"{kind} set: {_label(meta)} — {shown} (id: {reminder_id})"
+
+    def _schedule(
+        self, rid: str, when: str, repeat: str, days: str, every: int, text: str,
+        action: typing.Optional[typing.Dict], when_label: str = "",
+    ) -> typing.Tuple[typing.Optional[typing.Dict], str]:
+        """Put a timer on the scheduler and remember it. Returns (meta, how it
+        reads back), or (None, the error sentence)."""
+        trigger_type, trigger_kw, error = _parse_trigger(when, repeat, days, every)
+        if error:
+            return None, f"Error: {error}"
+
+        def _fire() -> None:
+            self._fire_reminder(rid, text)
 
         try:
             if trigger_type == "date":
                 run_date = trigger_kw["run_date"]
-                self._sched.add_job(
-                    _fire, "date", run_date=run_date, id=reminder_id, replace_existing=True
-                )
-                trigger_display = _describe(run_date)
-                persist_kw = {"run_date": run_date.isoformat()}
-            elif trigger_type == "cron":
-                self._sched.add_job(
-                    _fire, "cron", id=reminder_id, replace_existing=True, **trigger_kw
-                )
-                trigger_display = f"recurring ({when})"
-                persist_kw = trigger_kw
+                self._sched.add_job(_fire, "date", run_date=run_date, id=rid, replace_existing=True)
+                shown = _describe(run_date)
+                persist = {"run_date": run_date.isoformat()}
             else:
-                self._sched.add_job(
-                    _fire, "interval", id=reminder_id, replace_existing=True, **trigger_kw
-                )
-                unit, n = next(iter(trigger_kw.items()))
-                trigger_display = f"every {n} {unit}"
-                persist_kw = trigger_kw
+                self._sched.add_job(_fire, trigger_type, id=rid, replace_existing=True, **trigger_kw)
+                shown = _repeat_text(repeat, trigger_kw, every)
+                persist = trigger_kw
         except Exception as e:
-            return f"Error scheduling reminder: {e}"
+            return None, f"Error scheduling reminder: {e}"
 
         meta = {
-            "id": reminder_id,
+            "id": rid,
             "text": text,
-            "when_str": when,
+            "when_str": shown if repeat else (when_label or when),
             "trigger_type": trigger_type,
-            "trigger_kwargs": {
-                k: (v.isoformat() if isinstance(v, datetime) else v)
-                for k, v in persist_kw.items()
-            },
+            "trigger_kwargs": persist,
             "action": action,
+            "repeat": repeat,
+            "days": trigger_kw.get("day_of_week", "") if repeat == "weekly" else "",
+            "every": every,
         }
-        self._reminders[reminder_id] = meta
-        try:
-            from helpers.memory_db import save_reminder
-            save_reminder(meta)
-        except Exception as e:
-            logger.log_error(str(e), "scheduler.add_reminder.db_save")
-
-        kind = "Timer" if trigger_type == "date" else "Reminder"
-        from helpers import undo
-
-        undo.push(f"setting {_label(meta)}", lambda: self._cancel_reminder(reminder_id))
-        return f"{kind} set: {_label(meta)} — {trigger_display} (id: {reminder_id})"
+        self._reminders[rid] = meta
+        self._note_due(rid)
+        return meta, shown
 
     @capture_response
     @method_job(confirms={"edit", "cancel"})
@@ -295,6 +402,9 @@ class Scheduler:
         new_text: str = "",
         new_action_job: str = "",
         new_action_args: typing.Optional[dict] = None,
+        new_repeat: typing.Literal["", "daily", "weekdays", "weekends", "weekly", "monthly", "yearly", "minutes", "hours"] = "",
+        new_days: str = "",
+        new_every: int = 0,
     ) -> str:
         """
         [TIMER JOB] Lists the running timers, alarms and reminders, changes one, or
@@ -305,10 +415,13 @@ class Scheduler:
             action (str): "list" (the default), "edit" or "cancel".
             id_or_text (str): Which timer — its 8-character id, part of its message,
                 or "all" to cancel everything. (required for edit and cancel)
-            new_when (str): New schedule, e.g. "tomorrow at 9am", "every day at 8am".
+            new_when (str): New time, as add_reminder reads `when`, e.g. "tomorrow at 9am".
             new_text (str): New message to announce.
             new_action_job (str): New job to run when it fires.
             new_action_args (dict): Keyword arguments for new_action_job.
+            new_repeat (str): New repetition, as add_reminder reads `repeat`.
+            new_days (str): New days for a weekly one.
+            new_every (int): New gap for minutes or hours.
 
         Returns:
             str: The list of timers, or confirmation of the change.
@@ -316,7 +429,8 @@ class Scheduler:
         wanted = (action or "list").strip().lower()
         if wanted == "edit":
             return self._edit_reminder(
-                id_or_text, new_when, new_text, new_action_job, new_action_args
+                id_or_text, new_when, new_text, new_action_job, new_action_args,
+                new_repeat, new_days, int(new_every or 0),
             )
         if wanted == "cancel":
             return self._cancel_reminder(id_or_text)
@@ -342,12 +456,15 @@ class Scheduler:
             lines.append(f"  [{job.id}] {_label(meta)} — next: {next_str}{recurrence}")
         return "\n".join(lines)
 
-    def _edit_reminder(self, id_or_text: str = "", new_when: str = "", new_text: str = "",
-                       new_action_job: str = "", new_action_args: typing.Optional[dict] = None) -> str:
+    def _edit_reminder(
+        self, id_or_text: str = "", new_when: str = "", new_text: str = "",
+        new_action_job: str = "", new_action_args: typing.Optional[dict] = None,
+        new_repeat: str = "", new_days: str = "", new_every: int = 0,
+    ) -> str:
         if not id_or_text:
             return "Error: Provide reminder id or text to identify it."
-        if not new_when and not new_text and not new_action_job:
-            return "Error: Provide at least new_when, new_text, or new_action_job."
+        if not any((new_when, new_text, new_action_job, new_repeat, new_days, new_every)):
+            return "Error: Provide at least new_when, new_text, new_action_job or a new repetition."
 
         # Resolve the reminder
         rid = None
@@ -365,7 +482,6 @@ class Scheduler:
 
         meta = self._reminders[rid]
         text = new_text.strip() if new_text else meta.get("text", "")
-        when_str = new_when.strip() if new_when else meta.get("when_str", "")
 
         # Resolve updated action
         if new_action_job:
@@ -388,62 +504,32 @@ class Scheduler:
         else:
             action = meta.get("action")
 
-        if new_when:
-            trigger_type, trigger_kw, error = _parse_trigger(new_when)
-            if error:
-                return f"Error: {error}"
-        else:
-            trigger_type = meta.get("trigger_type")
-            trigger_kw = dict(meta.get("trigger_kwargs", {}))
-            if trigger_type == "date" and "run_date" in trigger_kw:
-                trigger_kw["run_date"] = datetime.fromisoformat(trigger_kw["run_date"])
+        # Anything not changed stays as it was. A "when" alone on a repeating
+        # reminder moves its time of day; it does not make it a one-off.
+        new_when, new_repeat, new_days, new_every = _read_repeat_phrase(
+            new_when, new_repeat, new_days, new_every
+        )
+        repeat = new_repeat or meta.get("repeat", "")
+        when = new_when or _when_of(meta)
+        days = new_days or meta.get("days", "")
+        every = new_every or int(meta.get("every", 1) or 1)
 
-        # Remove old job
         try:
             self._sched.remove_job(rid)
         except Exception:
             pass
-
-        def _fire(r=rid, msg=text):
-            self._fire_reminder(r, msg)
-
-        try:
-            if trigger_type == "date":
-                run_date = trigger_kw["run_date"]
-                self._sched.add_job(_fire, "date", run_date=run_date, id=rid, replace_existing=True)
-                trigger_display = _describe(run_date)
-                persist_kw = {"run_date": run_date.isoformat()}
-            elif trigger_type == "cron":
-                self._sched.add_job(_fire, "cron", id=rid, replace_existing=True, **trigger_kw)
-                trigger_display = f"recurring ({when_str})"
-                persist_kw = trigger_kw
-            else:
-                self._sched.add_job(_fire, "interval", id=rid, replace_existing=True, **trigger_kw)
-                unit, n = next(iter(trigger_kw.items()))
-                trigger_display = f"every {n} {unit}"
-                persist_kw = trigger_kw
-        except Exception as e:
-            return f"Error rescheduling reminder: {e}"
-
-        new_meta = {
-            "id": rid,
-            "text": text,
-            "when_str": when_str,
-            "trigger_type": trigger_type,
-            "trigger_kwargs": {
-                k: (v.isoformat() if isinstance(v, datetime) else v)
-                for k, v in persist_kw.items()
-            },
-            "action": action,
-        }
-        self._reminders[rid] = new_meta
-        try:
-            from helpers.memory_db import save_reminder
-            save_reminder(new_meta)
-        except Exception as e:
-            logger.log_error(str(e), "scheduler.edit_reminder.db_save")
-
-        return f"[{rid}] updated: {_label(new_meta)} — {trigger_display}"
+        # A one-off keeps the words it was set with unless it is given new ones.
+        kept = "" if new_when else meta.get("when_str", "")
+        new_meta, shown = self._schedule(rid, when, repeat, days, every, text, action, kept)
+        if new_meta is None:
+            # Put the old schedule back rather than leave the timer gone.
+            self._schedule(
+                rid, _when_of(meta), meta.get("repeat", ""), meta.get("days", ""),
+                int(meta.get("every", 1) or 1), meta.get("text", ""), meta.get("action"),
+                meta.get("when_str", ""),
+            )
+            return shown
+        return f"[{rid}] updated: {_label(new_meta)} — {shown}"
 
     def _cancel_reminder(self, id_or_text: str = "") -> str:
         if not id_or_text:
@@ -493,12 +579,34 @@ class Scheduler:
             self._run_action(action)
         if meta.get("trigger_type") == "date":
             self._forget_reminder(reminder_id)
+        else:
+            self._note_due(reminder_id)
+
+    def _note_due(self, reminder_id: str) -> None:
+        """Remember when a timer is next due, so a start-up can tell that it
+        came due while Wony was not running. Asked of the trigger, not the job:
+        the job's own next time is only moved on after it has fired."""
+        meta = self._reminders.get(reminder_id)
+        job = self._sched.get_job(reminder_id)
+        if meta is None or job is None:
+            return
+        zone = getattr(job.trigger, "timezone", None)
+        due = job.trigger.get_next_fire_time(None, datetime.now(zone))
+        if due is None:
+            return
+        meta["due"] = due.replace(tzinfo=None).isoformat(timespec="seconds")
+        try:
+            from helpers.memory_db import save_reminder
+            save_reminder(meta)
+        except Exception as e:
+            logger.log_error(str(e), "scheduler.note_due")
 
     def _fire_missed_reminder(self, meta: typing.Dict, due: datetime) -> None:
         """Announce a timer that came due while Wony was not running.
 
         A recent one still runs its action; a stale one only asks, because
         silently running "lights off" ten hours late is worse than dropping it.
+        A repeating one carries on as scheduled afterwards.
         """
         reminder_id = meta.get("id", "")
         due_str = due.strftime("%H:%M %d %b")
@@ -522,7 +630,8 @@ class Scheduler:
             notify(msg, kind="reminder", source="scheduler")
             logger.log_system_event("reminder_fired_missed", msg)
 
-        self._forget_reminder(reminder_id)
+        if meta.get("trigger_type") == "date":
+            self._forget_reminder(reminder_id)
 
     def _forget_reminder(self, reminder_id: str) -> None:
         self._reminders.pop(reminder_id, None)
@@ -608,6 +717,7 @@ class Scheduler:
             trigger_type = meta.get("trigger_type")
             trigger_kw = dict(meta.get("trigger_kwargs", {}))
             text = meta.get("text", "")
+            _infer_repetition(meta)
 
             def _make_fire(rid: str = reminder_id, msg: str = text):
                 def _fire():
@@ -642,5 +752,9 @@ class Scheduler:
                 else:
                     continue
                 self._reminders[reminder_id] = meta
+                due = meta.get("due")
+                if trigger_type != "date" and due and datetime.fromisoformat(due) <= now:
+                    # A repeating timer came due while Wony was off; say so once.
+                    self._missed.append((meta, datetime.fromisoformat(due)))
             except Exception as e:
                 logger.log_error(str(e), f"scheduler.restore_reminder.{reminder_id}")

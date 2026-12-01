@@ -75,6 +75,43 @@ class TestOutOfSteps(unittest.TestCase):
         self.assertEqual(result.text, "Sunny in Oslo.")
 
 
+class TestRoutineStepBudget(unittest.TestCase):
+    def test_running_a_routine_makes_room_for_its_steps(self) -> None:
+        """A four-step routine used up the turn's five steps on running it and
+        three of its steps, and the rest were summarised away."""
+        from helpers import agent
+        from helpers.turn import MAX_AGENT_STEPS, _more_steps
+
+        steps_taken = []
+
+        def routine(action: str = "run", name: str = "") -> str:
+            """Runs a routine."""
+            return "The user's saved 'night' routine says: do six things\nDo that now."
+
+        def step(**kwargs):
+            steps_taken.append(1)
+            if len(steps_taken) > 8:
+                return "All six done.", []
+            return "", [{"id": str(len(steps_taken)), "name": "routine" if len(steps_taken) == 1 else "_job",
+                         "args": {"name": "night"} if len(steps_taken) == 1 else {"city": "Oslo"}}]
+
+        with mock.patch("helpers.model.stream_agent_step", side_effect=step):
+            result = agent.run_agent(
+                client=None, user_input="good night", available_jobs={"routine": routine, "_job": _job},
+                system_instructions="", on_text=lambda _c: None, isolated=True,
+                max_steps=MAX_AGENT_STEPS, more_steps=_more_steps,
+            )
+        self.assertEqual(result.text, "All six done.")
+        self.assertEqual(len(steps_taken), 9)
+
+    def test_only_a_routines_steps_widen_the_turn(self) -> None:
+        from helpers.turn import _ROUTINE_STEPS, _more_steps
+
+        self.assertEqual(_more_steps("routine", "The user's saved 'night' routine says: x"), _ROUTINE_STEPS)
+        self.assertEqual(_more_steps("routine", "There is no 'night' routine."), 0)
+        self.assertEqual(_more_steps("_job", "The user's saved 'night' routine says: x"), 0)
+
+
 class TestIndependentCallsRunTogether(unittest.TestCase):
     """Calls the model makes in one step run side by side when they are for
     different features, and in order when they are for the same one."""
@@ -116,7 +153,9 @@ class TestIndependentCallsRunTogether(unittest.TestCase):
     def test_one_feature_keeps_its_order(self) -> None:
         order = []
 
-        def open_app(name: str = "") -> str:
+        # Names no real job has: once the modules are loaded, a real job's own
+        # confirm rule would apply to these.
+        def open_it(name: str = "") -> str:
             """Opens an app."""
             import time
 
@@ -124,15 +163,15 @@ class TestIndependentCallsRunTogether(unittest.TestCase):
             order.append("open")
             return "Opened."
 
-        def type_text(text: str = "") -> str:
+        def type_it(text: str = "") -> str:
             """Types."""
             order.append("type")
             return "Typed."
 
         self._run(
-            {"open_app": open_app, "type_text": type_text},
-            {"open_app": "desktop", "type_text": "desktop"},
-            [{"id": "1", "name": "open_app", "args": {}}, {"id": "2", "name": "type_text", "args": {}}],
+            {"open_it": open_it, "type_it": type_it},
+            {"open_it": "desktop", "type_it": "desktop"},
+            [{"id": "1", "name": "open_it", "args": {}}, {"id": "2", "name": "type_it", "args": {}}],
         )
         self.assertEqual(order, ["open", "type"])
 

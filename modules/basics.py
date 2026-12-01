@@ -40,6 +40,31 @@ def get_datetime(part: typing.Literal["time", "date", "both"] = "both") -> str:
     return f"It's {now.strftime('%H:%M')} on {now.strftime('%A, %B %d, %Y')}."
 
 
+# --- maths ---
+
+
+@register_job(module_name="basics", summary="Exact sums and unit conversions")
+@capture_response
+def calculate(expression: str) -> str:
+    """
+    [CALCULATOR JOB] Works out sums exactly and converts units. Use it for any
+    arithmetic, percentage or conversion instead of estimating: "15% of 240",
+    "(12.5 * 3) + 8", "5 miles to km", "72 F to C", "2 cups in ml". Not for money.
+
+    Args:
+        expression (str): The sum or conversion, as it was said. (required)
+
+    Returns:
+        str: The answer, or why it could not be worked out.
+    """
+    from helpers import calculator
+
+    try:
+        return calculator.answer(expression)
+    except ValueError as e:
+        return str(e)
+
+
 # --- system ---
 
 

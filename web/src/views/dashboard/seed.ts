@@ -37,7 +37,6 @@ const SEEDS: Seed[] = [
   { id: 'windows', job: 'manage_window', kind: 'run', title: 'List open windows', args: {} },
   { id: 'screen', job: 'look_at_screen', kind: 'run', title: 'Look at the screen', args: {} },
   { id: 'song', job: 'identify_song', kind: 'run', title: 'What song is playing', args: {} },
-  { id: 'league', job: 'league', kind: 'run', title: 'Launch League of Legends', args: {} },
   { id: 'mcp', job: 'manage_mcp_server', kind: 'run', title: 'List tool servers', args: { action: 'list' } },
   { id: 'status', job: 'system_status', kind: 'run', title: 'What can Wony do', args: {} },
 ];

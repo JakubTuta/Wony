@@ -1,0 +1,10 @@
+# PC controls: volume (pycaw) and the player, Wi-Fi and Bluetooth (WinRT).
+# All winrt-* packages must come from one release line: a newer foundation or
+# runtime next to an older media/radios package fails to import. Keep the pins in
+# step with voice.txt and location.txt.
+pycaw ; platform_system == "Windows"
+winrt-runtime>=3.2.1,<4 ; platform_system == "Windows"
+winrt-Windows.Foundation>=3.2.1,<4 ; platform_system == "Windows"
+winrt-Windows.Foundation.Collections>=3.2.1,<4 ; platform_system == "Windows"
+winrt-Windows.Media.Control>=3.2.1,<4 ; platform_system == "Windows"
+winrt-Windows.Devices.Radios>=3.2.1,<4 ; platform_system == "Windows"

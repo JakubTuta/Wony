@@ -1,6 +1,7 @@
 import { createContext, useContext } from 'react';
 import type {
   Capabilities,
+  ChatAttachment,
   ChatCall,
   Diagnostic,
   HealthResponse,
@@ -77,7 +78,7 @@ export interface WonyContextValue {
   messages: ChatMessage[];
   loading: boolean;
   historyLoading: boolean;
-  sendText: (text: string) => void;
+  sendText: (text: string, attachments?: ChatAttachment[]) => void;
   stopGeneration: () => void;
   clearChat: () => void;
   wipeAllData: () => Promise<void>;

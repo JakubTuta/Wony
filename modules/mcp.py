@@ -29,6 +29,41 @@ def _tool_summary(name: str) -> str:
     return f"{len(tools)} tool(s): {listed}{'…' if len(tools) > 5 else ''}"
 
 
+def _connect(record: typing.Dict) -> str:
+    """Connect a server and say how it went. A remote server that wants the user
+    to sign in opens their browser, and finishes in the background."""
+    from helpers.mcp_oauth import SignInRequired
+
+    name = record["name"]
+    try:
+        _client().connect_server(record)
+    except SignInRequired:
+        return _start_sign_in(record)
+    except Exception as exc:
+        return f"Failed to connect to '{name}': {exc}"
+    return f"Connected to '{name}'. {_tool_summary(name)}."
+
+
+def _start_sign_in(record: typing.Dict) -> str:
+    from helpers.jobs import BackgroundJobs
+    from helpers.notify import notify
+
+    name = record["name"]
+
+    def finish() -> None:
+        try:
+            _client().connect_server(record, sign_in=True)
+            said = f"Connected to '{name}'. {_tool_summary(name)}."
+        except Exception as exc:
+            said = f"Signing in to '{name}' didn't work: {exc}"
+        # The tool names are the server's own words.
+        notify(said, kind="info", source="mcp", untrusted=True)
+
+    if not BackgroundJobs.start(f"mcp-sign-in:{name}", finish):
+        return f"Already waiting for you to sign in to '{name}'."
+    return f"Opening your browser so you can sign in to '{name}'. I'll say when it's connected."
+
+
 def _install_allowed() -> bool:
     from helpers.config import Config
 
@@ -97,10 +132,11 @@ def manage_mcp_server(
         action (str): "list" (the default), "add", "edit", "remove", "connect" or
             "disconnect".
         name (str): The server name, e.g. "notion", "github". (required except for list)
-        transport (str): "stdio" (the default), "sse" or "http".
+        transport (str): "stdio" (the default, a program on this computer), "http" (a
+            remote server, which may ask you to sign in) or "sse" (an older remote kind).
         command (str): Executable command for stdio transport, e.g. "npx @notionhq/mcp".
         args (str): JSON array of command arguments, e.g. '["--token", "xyz"]'.
-        url (str): Base URL for sse/http transport.
+        url (str): Address of a remote server, for http or sse.
         env (str): JSON object of extra environment variables, e.g. '{"API_KEY": "xyz"}'.
         enabled (str): "true" or "false" to switch a server on or off when editing.
 
@@ -138,11 +174,7 @@ def manage_mcp_server(
             "oauth_tokens": None,
             "enabled": 1,
         })
-        try:
-            _client().connect_server(get_mcp_server(name))
-        except Exception as exc:
-            return f"Added '{name}' but connecting failed: {exc}"
-        return f"Added and connected '{name}'. {_tool_summary(name)}."
+        return f"Added '{name}'. {_connect(get_mcp_server(name))}"
 
     if not record:
         return f"No server named '{name}'. Use action 'add' to create it."
@@ -197,11 +229,7 @@ def manage_mcp_server(
                     record.get("url") or "",
                 ),
             )
-        try:
-            _client().connect_server(record)
-        except Exception as exc:
-            return f"Failed to connect to '{name}': {exc}"
-        return f"Connected to '{name}'. {_tool_summary(name)}."
+        return _connect(record)
 
     if wanted == "disconnect":
         if name not in connected:

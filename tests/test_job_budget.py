@@ -21,8 +21,12 @@ sys.path.insert(0, _REPO_ROOT)
 # and near-duplicates merged (ask_question, list_mcp_servers, click_at,
 # close_computer). +2 maps (find_places, directions), +2 Drive (find_files,
 # edit_file), +1 contacts (now `contact`), +1 undo (reversible changes stopped
-# asking first), +1 phone (call_person). Raise it on purpose, and say what for.
-_JOB_BUDGET = 54
+# asking first), +1 phone (call_person). Then -1 league (a game is opened like any
+# app), +4 for what the user asked to add (pc_control, calculate, manage_tasks,
+# manage_notes_folder). smarter_answer is not counted: it exists only when the user
+# has chosen a service for it and saved that service's key. Raise it on purpose,
+# and say what for.
+_JOB_BUDGET = 57
 
 
 def _is_job(obj) -> bool:
@@ -53,6 +57,9 @@ def declared_jobs() -> dict:
                 for key, value in vars(attr).items():
                     if _is_job(value):
                         jobs[getattr(value, "_job_name", key)] = name
+    # Exists only when the user chose a service for it, so it is there or not
+    # depending on whose config.yaml the tests happened to import under.
+    jobs.pop("smarter_answer", None)
     return jobs
 
 

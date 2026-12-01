@@ -20,6 +20,7 @@ class BackgroundJobs:
         target: typing.Callable,
         interval: typing.Optional[float] = None,
         pass_stop_event: bool = False,
+        user_task: bool = False,
     ) -> bool:
         """
         Start a named background job.
@@ -30,6 +31,9 @@ class BackgroundJobs:
         only argument — use this for jobs that sleep for a long time (e.g. timers) so
         stop_all()/stop() can wake and cancel them instead of leaving them asleep
         until the delay elapses on its own.
+        If user_task is True the job is work the user asked for (a browsing task):
+        "stop background jobs" cancels those and leaves services (Telegram, the
+        watchers, learning) running.
         Returns False if a job with that name is already running.
         """
         with cls._lock:
@@ -83,10 +87,12 @@ class BackgroundJobs:
             cls._jobs[name] = {
                 "thread": thread,
                 "stop_event": stop_event,
+                "user_task": user_task,
                 "spec": {
                     "target": target,
                     "interval": interval,
                     "pass_stop_event": pass_stop_event,
+                    "user_task": user_task,
                 },
             }
             cls._suspended.pop(name, None)
@@ -114,6 +120,15 @@ class BackgroundJobs:
                 job["stop_event"].set()
             cls._jobs.clear()
             cls._suspended.clear()
+        return names
+
+    @classmethod
+    def stop_tasks(cls) -> typing.List[str]:
+        """Stop what the user asked for, not the services. Returns the names."""
+        with cls._lock:
+            names = [name for name, job in cls._jobs.items() if job["user_task"]]
+            for name in names:
+                cls._jobs.pop(name)["stop_event"].set()
         return names
 
     @classmethod
@@ -145,15 +160,19 @@ class BackgroundJobs:
                 spec["target"],
                 interval=spec["interval"],
                 pass_stop_event=spec["pass_stop_event"],
+                user_task=spec["user_task"],
             ):
                 restarted.append(name)
         return restarted
 
     @classmethod
-    def list_jobs(cls) -> typing.List[str]:
+    def list_jobs(cls, tasks_only: bool = False) -> typing.List[str]:
         """Return names of currently running background jobs."""
         with cls._lock:
-            return [name for name, job in cls._jobs.items() if job["thread"].is_alive()]
+            return [
+                name for name, job in cls._jobs.items()
+                if job["thread"].is_alive() and (job["user_task"] or not tasks_only)
+            ]
 
     @classmethod
     def is_running(cls, name: str) -> bool:

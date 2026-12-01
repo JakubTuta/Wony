@@ -190,6 +190,33 @@ FEATURES = [
         "needs": "",
     },
     {
+        "key": "pc",
+        "label": "PC controls (volume, brightness, Wi-Fi, Bluetooth, the player)",
+        "reqs": ["pc.txt"],
+        "module": "pc",
+        "default": True,
+        "desc": "Say 'turn it down', 'brightness to 40', 'pause the music' or 'Wi-Fi off'.",
+        "needs": "Windows only. Wi-Fi and Bluetooth only switch when you ask at this computer.",
+    },
+    {
+        "key": "tasks",
+        "label": "Google Tasks",
+        "reqs": [],
+        "module": "tasks",
+        "default": False,
+        "desc": "Your to-do list with due dates, in your Google account.",
+        "needs": "A Google account (sign in under Settings). Changing tasks stays off until you allow it.",
+    },
+    {
+        "key": "vault",
+        "label": "Notes folder (Obsidian / Markdown)",
+        "reqs": [],
+        "module": "vault",
+        "default": False,
+        "desc": "Read, search and add to a folder of Markdown notes. Stays on this computer.",
+        "needs": "The folder's path, which setup asks for. Adding to notes stays off until you allow it.",
+    },
+    {
         "key": "notes",
         # Stored in wony.db next to everything else — nothing to install.
         "reqs": [],
@@ -278,12 +305,12 @@ FEATURES = [
     },
     {
         "key": "screen",
-        "label": "Screen capture + OCR",
+        "label": "Screen reading",
         "reqs": ["screen.txt"],
         "module": "screen",
         "default": False,
-        "desc": "Screenshot the screen and extract text.",
-        "needs": "easyocr downloads OCR models (~tens of MB) on first use.",
+        "desc": "Answer questions about the front window. Its screenshot goes to your AI provider.",
+        "needs": "easyocr, which finds text to click on this computer, downloads OCR models (~tens of MB) on first use.",
     },
     {
         "key": "desktop",
@@ -291,17 +318,8 @@ FEATURES = [
         "reqs": ["desktop.txt"],
         "module": "desktop",
         "default": False,
-        "desc": "Open apps, manage windows, read/write clipboard, read and write files.",
+        "desc": "Open apps and games, manage windows, read/write clipboard, read and write files.",
         "needs": "Typing, clicking and writing files stay off until you allow them in Settings.",
-    },
-    {
-        "key": "league",
-        "label": "League of Legends",
-        "reqs": ["automation.txt"],
-        "module": "league",
-        "default": False,
-        "desc": "Launch or close the game, and auto-accept queue pop-ups.",
-        "needs": "",
     },
     {
         "key": "home_assistant",
@@ -372,6 +390,7 @@ PROBE = {
     "semantic": "fastembed",
     "shazam": "shazamio",
     "system": "psutil",
+    "pc": "pycaw",
 }
 
 
@@ -936,6 +955,8 @@ def configure(chosen):
         step_phone()
     if "desktop" in keys:
         step_desktop()
+    if "vault" in keys:
+        step_vault()
     if "telegram" in keys:
         step_telegram(env, pending)
     if "mcp" in keys:
@@ -994,6 +1015,22 @@ def step_ai(env, pending):
     section("AI provider — Wony cannot answer anything without one")
     _choose_provider(env, pending)
     ask_setting("ai.history.max_turns")
+    _offer_smarter_answers()
+
+
+def _offer_smarter_answers():
+    """Only when it can be done: with a cloud key saved there is a smarter AI to
+    ask; without one, a line saying how to get there and nothing to answer."""
+    repo_on_path()
+    from helpers.model import smarter_services
+
+    if smarter_services():
+        ask_setting("ai.smarter_answers")
+    elif config_value("ai.provider") == "ollama":
+        note(
+            "Tip: a small model on this PC can hand a hard question to Claude or Gemini — "
+            "only after you say yes each time. Add a key under Settings → AI to switch that on."
+        )
 
 
 def _choose_provider(env, pending):
@@ -1251,6 +1288,7 @@ _GOOGLE_APIS = {
     "calendar": ["Google Calendar API"],
     "drive": ["Google Drive API", "Google Docs API", "Google Sheets API"],
     "contacts": ["People API"],
+    "tasks": ["Google Tasks API"],
 }
 GOOGLE_FEATURES = set(_GOOGLE_APIS)
 
@@ -1304,6 +1342,11 @@ def step_google(keys, pending):
         gate(
             "May Wony add and change phone numbers in your Google Contacts? (off: read only)",
             "modules.contacts.allow_write",
+        )
+    if "tasks" in wants:
+        gate(
+            "May Wony add, tick off and delete tasks in your Google Tasks? (off: read only)",
+            "modules.tasks.allow_write",
         )
 
     for line in _GOOGLE_SIGN_IN_NOTES:
@@ -1469,6 +1512,15 @@ def step_desktop():
         "modules.desktop.allow_actions",
     )
     ask_setting("modules.desktop.share_window_title")
+
+
+def step_vault():
+    section("Notes folder")
+    ask_setting("modules.vault.path")
+    gate(
+        "May Wony add to your notes? (off: it can read and search them)",
+        "modules.vault.allow_write",
+    )
 
 
 def step_mcp():
@@ -1798,6 +1850,7 @@ def build_web(chosen, refresh=False):
 
 
 def install(chosen, detected):
+    """Install what was chosen. Returns what did not work, one sentence each."""
     if core_installed():
         print(c("  . core already installed — skipped.", "90"))
     else:
@@ -1817,6 +1870,7 @@ def install(chosen, detected):
         )
 
     seen = set()
+    problems = []
     for f in new:
         for rf in f["reqs"]:
             if rf in seen or not os.path.exists(os.path.join(REQ, rf)):
@@ -1825,6 +1879,7 @@ def install(chosen, detected):
             print(c(f"\n  Installing {f['label']} ({rf})...", "1;36"))
             if run_pip(["-r", os.path.join(REQ, rf)]) != 0:
                 print(c(f"  ✗ {rf} failed — continuing.", "31"))
+                problems.append(f"{f['label']}: installing {rf} failed — run install.bat again.")
 
     _ensure_gpu_onnxruntime(chosen, new)
     _ensure_wony_exe()
@@ -1844,7 +1899,13 @@ def install(chosen, detected):
             path = os.path.join(ROOT, "scripts", script)
             if os.path.exists(path):
                 print(c(f"\n  Running {script}...", "1;36"))
-                subprocess.call([sys.executable, path])
+                if subprocess.call([sys.executable, path]) != 0:
+                    print(c(f"  ✗ {script} failed.", "31"))
+                    problems.append(
+                        f"Voice: {script} failed, so voice may not start — "
+                        "check the internet connection and run install.bat again."
+                    )
+    return problems
 
 
 def _ensure_browser():
@@ -1947,10 +2008,17 @@ def _ensure_gpu_onnxruntime(chosen, new):
             "onnxruntime-gpu",
         ]
     )
-    if run_pip(["--no-deps", _ORT_GPU_SPEC]) != 0:
+    # onnxruntime-gpu's CUDA provider needs the whole CUDA 12 runtime (cudart,
+    # cuDNN, cuBLAS, cuFFT, cuRAND); the wheels supply it without a toolkit.
+    # --no-deps: the plain build would otherwise be pulled back in. The <1.27 pin
+    # is because 1.27 fails to load the CUDA provider against these wheels.
+    if run_pip(["--no-deps", _ORT_GPU_SPEC]) != 0 or run_pip(
+        ["-r", os.path.join(REQ, "voice-gpu.txt")]
+    ) != 0:
         print(
-            c("  ✗ onnxruntime-gpu install failed — falling back to CPU build.", "31")
+            c("  ✗ the GPU build did not install — falling back to CPU build.", "31")
         )
+        subprocess.call([sys.executable, "-m", "pip", "uninstall", "-y", "onnxruntime-gpu"])
         run_pip(["onnxruntime"])
 
 
@@ -2162,11 +2230,11 @@ def main():
         print("  Aborted — no changes installed.")
         return
 
-    install(chosen, detected)
+    pending = install(chosen, detected)
     prune_config()
     apply_enabled_modules(chosen)
     verify_install(chosen)
-    pending = build_web(chosen)
+    pending += build_web(chosen)
     # Before the questions: the marker unlocks wony.py, which the autostart
     # step runs, and the sign-in steps import what was just installed.
     write_marker(use_venv)

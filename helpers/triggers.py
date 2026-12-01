@@ -3,8 +3,8 @@
 A trigger is a plain Python check on one background thread — no model call at
 rest, so an idle machine costs nothing. When one finds something worth saying it
 does *not* speak canned text: it hands the fact to the agent as a turn, so the
-reply is in persona and the model can offer to do something about it ("battery's
-at 12% — want me to close Chrome?").
+reply is in persona and the model can offer to do something about it ("the
+design review starts in ten minutes — want me to find the thread?").
 
 All of it is off until asked for. The everyday checks follow
 `assistant.proactive.enabled`; the calendar watcher stays off until the user
@@ -32,9 +32,6 @@ _TICK_SECONDS = 60.0
 # turns into an annoying one.
 _MIN_GAP_SECONDS = 300.0
 
-# Free space under this counts as low; battery uses modules.system's own
-# threshold so the trigger and the spoken report agree.
-_LOW_DISK_PERCENT = 10
 _EVENT_SOON_MINUTES = 15
 
 # Subjects named in one announcement. A backlog of important mail is a backlog,
@@ -205,7 +202,7 @@ def _tick() -> None:
 
         if not fact:
             continue
-        # Same news is not news. Without this a battery sitting at 12% would
+        # Same news is not news. Without this an unchanged fact would
         # re-announce itself every time its cooldown expired.
         if fact == _last_fact.get(trigger.name):
             continue
@@ -289,33 +286,6 @@ def _module_on(name: str) -> bool:
     return Config.is_module_enabled(name)
 
 
-def _battery_low() -> typing.Optional[str]:
-    if not _module_on("system"):
-        return None
-    from modules import system
-
-    state = system.battery()
-    if state is None or state["plugged_in"]:
-        return None
-    if state["percent"] > system.LOW_BATTERY_PERCENT:
-        return None
-    return f"The battery is down to {state['percent']}% and nothing is plugged in."
-
-
-def _disk_low() -> typing.Optional[str]:
-    if not _module_on("system"):
-        return None
-    from modules import system
-
-    for drive in system.disks():
-        if drive["free_percent"] <= _LOW_DISK_PERCENT:
-            return (
-                f"Drive {drive['mount']} is nearly full — "
-                f"{drive['free_gb']} GB free, {drive['free_percent']}% of the disk."
-            )
-    return None
-
-
 def _event_soon() -> typing.Optional[str]:
     if not _module_on("calendar"):
         return None
@@ -330,6 +300,7 @@ def _event_soon() -> typing.Optional[str]:
 
     now = now_local()
     horizon = now + timedelta(minutes=_EVENT_SOON_MINUTES)
+    announced = _soon_seen.seen() or set()
     for event in cal.agenda_snapshot(days=1).get("events", []):
         if event.get("all_day"):
             continue
@@ -341,7 +312,11 @@ def _event_soon() -> typing.Optional[str]:
             continue
         if start.tzinfo is None:
             start = start.replace(tzinfo=now.tzinfo)
-        if now <= start <= horizon:
+        # The sentence carries the minutes left, so it differs on every poll:
+        # the event itself is what must not be announced twice.
+        key = f"{event.get('id') or event['title']}@{start.isoformat()}"
+        if now <= start <= horizon and key not in announced:
+            _soon_seen.hold([key])
             minutes = max(1, round((start - now).total_seconds() / 60))
             line = f"'{event['title']}' starts in about {minutes} minutes."
             prep = _prep_for(event)
@@ -398,6 +373,7 @@ def _notes_mentioning(title: str) -> str:
     return "On your lists: " + ", ".join(hits[:3]) + "."
 
 
+_soon_seen = _Watermark("event_soon")
 _mail_seen = _Watermark("new_email")
 _events_seen = _Watermark("new_event")
 
@@ -460,20 +436,6 @@ def _starts(cal: typing.Any, event: typing.Dict[str, typing.Any]) -> str:
 
 _TRIGGERS: typing.List[Trigger] = [
     Trigger(
-        "battery_low",
-        "Battery running low while unplugged.",
-        _battery_low,
-        interval=120.0,
-        cooldown=1800.0,
-    ),
-    Trigger(
-        "disk_low",
-        "A drive nearly out of space.",
-        _disk_low,
-        interval=900.0,
-        cooldown=21600.0,
-    ),
-    Trigger(
         "event_soon",
         f"A calendar event starting within {_EVENT_SOON_MINUTES} minutes.",
         _event_soon,
@@ -482,6 +444,7 @@ _TRIGGERS: typing.List[Trigger] = [
         # Invite titles, attendee names, locations and the subjects of mail
         # with them are all written by other people.
         trusted=False,
+        watermark=_soon_seen,
         reads="calendar",
     ),
     Trigger(

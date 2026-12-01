@@ -145,6 +145,9 @@ class Drive:
         if found is None:
             return problem
         name = wrap(found["name"], "drive")
+        size = int(found.get("size") or 0)
+        if size > _MAX_DOWNLOAD_BYTES and not found["mimeType"].startswith("application/vnd.google-apps"):
+            return f"'{name}' is too big for me to read ({size // (1024 * 1024)} MB; the limit is {_MAX_DOWNLOAD_BYTES // (1024 * 1024)} MB)."
         text = self._text_of(found, account)
         if not text.strip():
             return f"I couldn't read any text in '{name}' — it may be an image, a scan or a format I can't read."

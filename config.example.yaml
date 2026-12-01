@@ -11,8 +11,8 @@ assistant:
   # it is (Windows location off). Leave empty if you'd rather not say.
   home_address: ""
   proactive:
-    # Let Wony speak up on its own: a low battery, a nearly full disk, a meeting
-    # about to start, important mail. Ask "what do you watch for" to see the list.
+    # Let Wony speak up on its own: a meeting about to start, important mail.
+    # Ask "what do you watch for" to see the list.
     enabled: false
   memory:
     # Let Wony work out facts about you from your conversations (and, with Gmail
@@ -74,9 +74,15 @@ ai:
   ollama_model: "llama3.1"  # only used with ollama
   history:
     max_turns: 5   # how many past exchanges Wony keeps in mind during a chat
+  # When a question needs more than Wony can do well (a small model on this
+  # computer especially), offer to ask Claude's Sonnet ("anthropic") or Gemini's
+  # Pro ("gemini") instead. Needs that service's key in .env. It always asks first,
+  # says what will be sent, and costs more than everyday answers. null: never.
+  smarter_answers: null
   # Show your email and calendar to you exactly as they are, so your AI provider
-  # never sees what is in them. Wony then can't summarise them or answer
-  # questions about them. Not needed with Ollama, which runs on this computer.
+  # never sees what is in them. Wony then can't summarise them, answer questions
+  # about them or send them to a smarter AI. With Ollama they stay on this
+  # computer anyway.
   hide_mail_and_calendar: false
 
 # Which features are on. A feature that is missing a key or a sign-in tells you
@@ -88,20 +94,22 @@ enabled_modules:
   - notes          # shopping and todo lists
   - weather        # weather now and the next few days
   # - system         # battery, disk space, memory, network
+  # - pc             # volume, brightness, Wi-Fi, Bluetooth, Focus and the player
   # - spotify        # play, pause, skip, search, volume
-  # - screen         # look at the screen and read text on it
+  # - screen         # answer questions about what is on the screen
   # - gmail          # read, search and write email
   # - calendar       # your Google Calendar
   # - drive          # find and read your Google Drive files, edit Docs and Sheets
   # - contacts       # look people up; email and invite them by name
+  # - tasks          # your Google Tasks to-do list
+  # - vault          # a folder of Markdown notes (an Obsidian vault)
   # - phone          # call people on your own phone, through Phone Link
   # - google_accounts  # use more than one Google account
-  # - league         # League of Legends: launch the game, accept queue pop-ups
   # - shazam         # name the song that is playing
   # - home_assistant # lights, blinds, heating and more through Home Assistant
   # - maps           # places near you and travel times
   # - web            # search the web and read pages
-  # - desktop        # open apps and windows, clipboard, files
+  # - desktop        # open apps, games and windows, clipboard, files
   # - telegram       # message Wony from your phone
   # - mcp            # connect extra tool servers
 
@@ -129,6 +137,16 @@ modules:
   contacts:
     # Let Wony add phone numbers to your Google Contacts ("add Ann's phone as …").
     # While off it can look people up and call them, but not change anyone.
+    allow_write: false
+  tasks:
+    # Let Wony add, tick off, change and delete tasks. While off it can read
+    # them, and tells you what to add instead.
+    allow_write: false
+  vault:
+    # The folder your Markdown notes are in, e.g. your Obsidian vault.
+    path: ""
+    # Let Wony add to your daily note and to other notes. While off it can read
+    # and search them only.
     allow_write: false
   desktop:
     # Let Wony type, click, write to the clipboard and change files. While off

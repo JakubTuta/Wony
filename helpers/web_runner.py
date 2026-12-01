@@ -12,7 +12,9 @@ import typing
 class WebServerController:
     def __init__(self, app: typing.Any, host: str, port: int) -> None:
         import uvicorn
-        self._config = uvicorn.Config(app, host=host, port=port, log_level="warning")
+        # A chat message may carry attached files (base64); the default frame limit
+        # of 16 MB would close the socket on a few phone photos.
+        self._config = uvicorn.Config(app, host=host, port=port, log_level="warning", ws_max_size=64 * 1024 * 1024)
         self._server: typing.Optional[typing.Any] = None
         self._thread: typing.Optional[threading.Thread] = None
 

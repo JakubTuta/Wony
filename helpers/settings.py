@@ -34,7 +34,7 @@ def _humanize_env_var(var: str) -> str:
 # Modules a user picks from, with what each one gives them. Order is the order
 # they appear in the UI.
 MODULES: typing.List[typing.Tuple[str, str, str, str]] = [
-    ("basics", "Everyday basics", "Time, date, shut down the PC.", "What time is it?"),
+    ("basics", "Everyday basics", "Time, date, exact sums and unit conversions, shut down the PC.", "What is 15% of 240?"),
     ("routines", "Routines", "Named sets of steps you run by name, like the morning briefing.", "Run my morning briefing"),
     ("scheduler", "Timers & reminders", "Timers and alarms that survive a restart.", "Set a 10 minute timer"),
     ("notes", "Lists", "Shopping and todo lists you add to by voice.", "Add milk to my shopping list"),
@@ -42,18 +42,20 @@ MODULES: typing.List[typing.Tuple[str, str, str, str]] = [
     ("maps", "Maps & places", "Places near you and how long it takes to get somewhere.", "Pharmacy near me"),
     ("web", "Web search", "Search the web, read pages, and click through them to find things.", "What's new with Claude?"),
     ("system", "Computer health", "Battery, disk space, memory and network.", "How is my computer doing?"),
+    ("pc", "PC controls", "Volume, brightness, Wi-Fi, Bluetooth, Focus and the player on this computer.", "Turn the volume down"),
     ("spotify", "Spotify", "Play, pause, skip, search, volume.", "Play some jazz"),
     ("gmail", "Gmail", "Read, search and watch your inbox.", "Any important email?"),
     ("calendar", "Google Calendar", "Events, availability and free slots.", "What's on today?"),
     ("drive", "Google Drive", "Find and read your Drive files; create and edit Docs and Sheets.", "What changed in my Drive lately?"),
     ("contacts", "Google Contacts", "Look people up, save their phone numbers, and email or invite them by name.", "What's Anna's email?"),
+    ("tasks", "Google Tasks", "Your to-do list with due dates, in your Google account.", "Add renew passport to my tasks for Friday"),
+    ("vault", "Notes folder", "Read, search and add to a folder of Markdown notes, such as an Obsidian vault.", "Add call the dentist to my daily note"),
     ("phone", "Phone calls", "Say who to call: Phone Link opens with their number and you press Call. Needs Google Contacts and Phone Link with your phone connected.", "Call Tom"),
     ("google_accounts", "Google accounts", "Use more than one Google account.", "Add a Google account"),
     ("home_assistant", "Home Assistant", "Lights, blinds, thermostats, vacuums, scenes.", "Turn off the lights"),
-    ("desktop", "Desktop control", "Open apps and windows, clipboard, read and write files.", "Open Notepad"),
-    ("screen", "Screen reading", "Screenshot the screen and read text on it.", "What does this error say?"),
+    ("desktop", "Desktop control", "Open apps, games and windows, clipboard, read and write files.", "Open Notepad"),
+    ("screen", "Screen reading", "Answer questions about the front window. Its screenshot goes to your AI provider (nowhere with Ollama).", "What does this error say?"),
     ("shazam", "Song recognition", "Name the song that is playing.", "What song is this?"),
-    ("league", "League of Legends", "Launch the game and auto-accept queue.", "Launch League of Legends"),
     ("telegram", "Telegram", "Message Wony from your phone, and get reminders there too.", "Remind me to call Anna at 5"),
     ("mcp", "MCP tool servers", "Connect external Model Context Protocol servers.", "What tool servers are connected?"),
 ]
@@ -201,11 +203,21 @@ _FIELDS: typing.List[typing.Tuple[str, typing.List[Field]]] = [
         Field("ai.history.max_turns", "Conversation memory", "number",
               "How many past exchanges it keeps in mind during a chat.",
               minimum=1, maximum=50, step=1),
+        Field("ai.smarter_answers", "Harder questions", "choice",
+              "When a question needs more than Wony can do well (a small model on this computer "
+              "especially), it can offer to ask Claude's Sonnet or Gemini's Pro instead. It always "
+              "asks you first, and says what will be sent. Costs more than everyday answers.",
+              choice_labels={
+                  "myself": "Answer them myself",
+                  "anthropic": "Ask Claude (Sonnet) — smarter, costs more",
+                  "gemini": "Ask Gemini (Pro) — smarter, costs more",
+              },
+              restart=True),
         Field("ai.hide_mail_and_calendar", "Keep my email and calendar from the AI", "toggle",
               "On: Wony still finds your mail and events, but shows them to you exactly as "
               "they are, and your AI provider never sees what is in them. It can't "
-              "summarise them, answer questions about them or turn an email into an event. "
-              "Not needed with Ollama, which runs on this computer."),
+              "summarise them, answer questions about them, turn an email into an event or "
+              "send them to a smarter AI. With Ollama they stay on this computer anyway."),
     ]),
     ("What Wony may do on its own", [
         Field("modules.gmail.allow_write", "Change my mailbox", "toggle",
@@ -225,6 +237,14 @@ _FIELDS: typing.List[typing.Tuple[str, typing.List[Field]]] = [
               "Off: it can look people up and call them, but not change anyone. "
               "Turning it on asks Google once more.",
               module="contacts"),
+        Field("modules.tasks.allow_write", "Change my tasks", "toggle",
+              "Add, tick off, change and delete tasks in Google Tasks. "
+              "Off: it can read your tasks and tells you what to add. Turning it on asks Google once more.",
+              module="tasks"),
+        Field("modules.vault.allow_write", "Add to my notes", "toggle",
+              "Add lines to your daily note and start or add to other notes in your notes folder. "
+              "Off: it can read and search them only.",
+              module="vault"),
         Field("modules.home_assistant.allow_locks", "Unlock doors and open the garage", "toggle",
               "Off: lights and blinds still work, locks and alarms do not.",
               module="home_assistant"),
@@ -238,8 +258,8 @@ _FIELDS: typing.List[typing.Tuple[str, typing.List[Field]]] = [
               module="mcp"),
         Field("assistant.proactive.enabled", "Speak up on its own", "toggle",
               "Off: Wony only answers. On: it can start a conversation about a "
-              "low battery, a full disk, a meeting about to start or important "
-              "mail. Ask 'what do you watch for' to see the full list.",
+              "meeting about to start or important mail. Ask 'what do you "
+              "watch for' to see the full list.",
               restart=True),
         Field("assistant.memory.learn_from_my_data", "Learn about me on its own", "toggle",
               "Off: Wony remembers only what you tell it to remember. On: it reads "
@@ -266,6 +286,9 @@ _FIELDS: typing.List[typing.Tuple[str, typing.List[Field]]] = [
     ("This computer", [
         Field("modules.home_assistant.base_url", "Home Assistant address", "text",
               "The same address you open in a browser.", module="home_assistant"),
+        Field("modules.vault.path", "Notes folder", "text",
+              "The folder your Markdown notes are in, for example your Obsidian vault. "
+              "They stay on this computer.", module="vault"),
         Field("modules.maps.travel_mode", "How you usually get around", "choice",
               "Used when you ask how long it takes to get somewhere.",
               choices=("car", "public transport", "walking", "cycling"), module="maps"),
@@ -354,6 +377,7 @@ def _field_by_key(key: str) -> typing.Optional[Field]:
 # the UI shows for it.
 _NULL_CHOICE = {
     "ai.provider": "auto",
+    "ai.smarter_answers": "myself",
     "voice.input_device": "Windows default",
     "voice.output_device": "Windows default",
 }
@@ -371,10 +395,31 @@ def _device_choices(kind: str) -> typing.Callable[[], typing.List[str]]:
 
 
 # Choices that depend on this machine, read when the page asks for them.
+def _services_with_a_key() -> typing.List[str]:
+    from helpers.model import smarter_services
+
+    return smarter_services()
+
+
 _DYNAMIC_CHOICES: typing.Dict[str, typing.Callable[[], typing.List[str]]] = {
     "voice.input_device": _device_choices("input"),
     "voice.output_device": _device_choices("output"),
+    # Only what can be done: a service without a key is not offered.
+    "ai.smarter_answers": _services_with_a_key,
 }
+
+# Fields shown only while this is true. A choice that has nothing to choose
+# between — no key saved — is not shown, so nobody is asked what cannot be done.
+_SHOWN_WHEN: typing.Dict[str, typing.Callable[[], bool]] = {
+    "ai.smarter_answers": lambda: bool(_services_with_a_key()),
+}
+
+
+def _shown(field: Field, enabled: typing.Collection[str]) -> bool:
+    if field.module and field.module not in enabled:
+        return False
+    condition = _SHOWN_WHEN.get(field.key)
+    return condition() if condition else True
 
 
 def _current(field: Field) -> typing.Any:
@@ -558,7 +603,7 @@ def overview() -> str:
     enabled = Config.enabled_modules()
     lines = ["Settings, by section of the Settings page:"]
     for title, fields in _all_sections():
-        shown = [field.label for field in fields if not field.module or field.module in enabled]
+        shown = [field.label for field in fields if _shown(field, enabled)]
         if shown:
             lines.append(f"- {title}: {', '.join(shown)}")
     lines.append(
@@ -573,16 +618,15 @@ def describe() -> typing.Dict[str, typing.Any]:
     enabled = Config.enabled_modules()
     sections = []
     for title, fields in _all_sections():
-        shown = [
-            _describe_field(field)
-            for field in fields
-            if not field.module or field.module in enabled
-        ]
+        shown = [_describe_field(field) for field in fields if _shown(field, enabled)]
         if shown:
             sections.append({"title": title, "fields": shown})
 
+    from helpers import usage
+
     return {
         "sections": sections,
+        "usage": usage.describe(),
         "modules": [
             {"key": key, "label": label, "help": help_text, "example": example, "enabled": key in enabled, "always_on": False}
             for key, label, help_text, example in MODULES

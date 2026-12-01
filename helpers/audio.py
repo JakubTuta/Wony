@@ -1,3 +1,4 @@
+import collections
 import importlib
 import os
 import queue
@@ -35,6 +36,9 @@ _PREBUFFER_MS = 600
 # ~450 ms — long enough that speaker bleed and a cough don't stop playback,
 # short enough that talking over Wony feels immediate.
 _BARGEIN_SUSTAIN_FRAMES = 15
+# Frames kept from before the trigger as well, so the first word of an
+# interruption still has its onset when it is transcribed.
+_BARGEIN_LEAD_FRAMES = 10
 # webrtcvad aggressiveness (0-3) for the barge-in listener and for command
 # capture. 2 is the balance point: 3 clips quiet speakers, 1 trips on noise.
 _VAD_AGGRESSIVENESS = 2
@@ -436,8 +440,13 @@ class Audio:
         _notify_q.put(combined)
 
     @staticmethod
-    def record_command(start_timeout: typing.Optional[float] = None) -> np.ndarray:
-        """Record a spoken command with VAD endpointing. Returns float32 @16kHz mono."""
+    def record_command(
+        start_timeout: typing.Optional[float] = None,
+        lead_in: typing.Optional[np.ndarray] = None,
+    ) -> np.ndarray:
+        """Record a spoken command with VAD endpointing. Returns float32 @16kHz mono.
+
+        lead_in: audio already heard that is the start of this command."""
         from helpers import events, mic
 
         return mic.record_until_silence(
@@ -446,6 +455,7 @@ class Audio:
             silence_ms=int(Config.get("voice.stt.silence_ms", 700)),
             vad_aggressiveness=_VAD_AGGRESSIVENESS,
             cancel_event=events.session_cancel,
+            lead_in=lead_in,
         )
 
 
@@ -462,7 +472,8 @@ class BargeinListener:
 
     Respects the single-input-stream contract: the vad_frame_stream generator
     closes its stream before _listen returns, so the caller can open a fresh
-    stream for STT.
+    stream for STT. What it heard meanwhile is kept (heard()) and goes to STT
+    as the start of the interruption.
 
     Echo guard: requires _BARGEIN_SUSTAIN_FRAMES consecutive speech frames to
     avoid false triggers from speaker bleed.
@@ -472,7 +483,13 @@ class BargeinListener:
         self._interrupt = interrupt_event
         self._stop = threading.Event()
         self._thread: typing.Optional[threading.Thread] = None
-        self.captured: typing.Optional[str] = None
+        self._recent: typing.Deque[np.ndarray] = collections.deque(
+            maxlen=_BARGEIN_SUSTAIN_FRAMES + _BARGEIN_LEAD_FRAMES
+        )
+
+    def heard(self) -> np.ndarray:
+        """The last moments of mic audio, which hold the start of the interruption."""
+        return np.concatenate(self._recent) if self._recent else np.zeros(0, dtype=np.float32)
 
     def start(self) -> None:
         self._stop.clear()
@@ -493,7 +510,8 @@ class BargeinListener:
         speech_frames = 0
         gen = mic.vad_frame_stream(self._stop, vad_aggressiveness=_VAD_AGGRESSIVENESS)
         try:
-            for is_speech, _ in gen:
+            for is_speech, frame in gen:
+                self._recent.append(frame)
                 if is_speech:
                     speech_frames += 1
                     if speech_frames >= _BARGEIN_SUSTAIN_FRAMES:

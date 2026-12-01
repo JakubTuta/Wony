@@ -1593,6 +1593,7 @@ def record_until_silence(
     preroll_ms: int = 300,
     cancel_event: typing.Optional[threading.Event] = None,
     min_speech_ms: int = _MIN_SPEECH_MS,
+    lead_in: typing.Optional[np.ndarray] = None,
 ) -> np.ndarray:
     """Record until trailing silence (VAD endpointing). Returns 16k mono float32.
 
@@ -1608,6 +1609,8 @@ def record_until_silence(
         preroll_ms: audio kept before detected speech onset.
         cancel_event: if set while recording, capture aborts and returns empty
             immediately (deliberate cancel — never transcribe a half-capture).
+        lead_in: speech that was already heard and is the start of this one (a
+            barge-in's first words): kept, and capture is already under way.
         min_speech_ms: discard the capture unless the VAD flagged at least this
             much *voiced* audio. Note this is not the capture's length: every
             capture also carries `preroll_ms` plus the `silence_ms` that ended
@@ -1640,6 +1643,12 @@ def record_until_silence(
     last_voice_t = 0.0
 
     t0 = time.monotonic()
+    if lead_in is not None and len(lead_in):
+        voiced.append(lead_in)
+        started = True
+        speech_frames = max(1, len(lead_in) * 1000 // (_SR_TARGET * frame_ms))
+        last_voice_t = t0
+
     stop = threading.Event()
     gen = vad_frame_stream(stop, vad_aggressiveness)
     try:

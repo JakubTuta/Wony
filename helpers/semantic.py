@@ -88,12 +88,15 @@ def retrieve(
     query: str,
     k: int = 5,
     source_types: typing.Optional[typing.List[str]] = None,
+    min_score: float = 0.0,
 ) -> typing.List[typing.Dict]:
     """
     Return top-k semantically similar items from the embeddings table.
 
     Each result: {"source_type", "ref_id", "ref_key", "text", "score"}.
     source_types: restrict to specific types ("turn", "fact", "doc").
+    min_score: drop anything less similar than this, so "nothing matches" can
+    be an answer.
     """
     from helpers.memory_db import all_embeddings
 
@@ -131,7 +134,7 @@ def retrieve(
         matrix @ query_vec, norms, out=np.zeros(len(usable), dtype=np.float32), where=norms > 0
     )
 
-    top = np.argsort(scores)[::-1][:k]
+    top = [i for i in np.argsort(scores)[::-1][:k] if scores[i] >= min_score]
     return [
         {
             "source_type": usable[i]["source_type"],
@@ -233,21 +236,54 @@ def chunk_text(text: str) -> typing.List[str]:
     return chunks
 
 
-def store_doc(path: str, text: str) -> int:
+def _doc_stamp_key(path: str) -> str:
+    import os
+
+    return f"semantic.doc.{os.path.normcase(os.path.abspath(path))}"
+
+
+def _file_stamp(path: str) -> str:
+    """Changes whenever the file does."""
+    import os
+
+    stat = os.stat(path)
+    return f"{stat.st_mtime_ns}:{stat.st_size}"
+
+
+def changed_documents(paths: typing.Iterable[str]) -> typing.List[str]:
+    """The indexed files that no longer read as they did when they were indexed.
+    A file that is gone stays as it was: forgetting it is the user's to say."""
+    import os
+
+    from helpers.memory_db import get_kv
+
+    return [
+        path for path in paths
+        if os.path.isfile(path) and get_kv(_doc_stamp_key(path), "") != _file_stamp(path)
+    ]
+
+
+def store_doc(path: str, text: str, block: bool = False) -> int:
     """Embed a document as overlapping chunks and persist them.
 
     Returns the number of chunks queued. Embedding itself runs on a daemon
-    thread so manage_documents answers immediately on a large file.
+    thread so manage_documents answers immediately on a large file; `block`
+    waits for it, for a re-index that the search about to run depends on.
     """
     chunks = chunk_text(text)[:_MAX_DOC_CHUNKS]
+    stamp = _file_stamp(path)
 
     def _run() -> None:
-        try:
-            from helpers.memory_db import (
-                delete_embeddings_by_key_prefix,
-                upsert_embedding,
-            )
+        import os
 
+        from helpers.logger import logger
+        from helpers.memory_db import (
+            delete_embeddings_by_key_prefix,
+            set_kv,
+            upsert_embedding,
+        )
+
+        try:
             # Re-indexing replaces the file's chunks rather than layering new
             # ones on top of a stale set.
             delete_embeddings_by_key_prefix("doc", f"{path}#")
@@ -259,10 +295,26 @@ def store_doc(path: str, text: str) -> int:
                     text=chunk,
                     vector=_pack(embed(chunk)),
                 )
-        except Exception:
-            pass
+            set_kv(_doc_stamp_key(path), stamp)
+        except Exception as e:
+            logger.log_error(str(e), "semantic.store_doc")
+            # Half a document is worse than none: it answers from the wrong part.
+            try:
+                delete_embeddings_by_key_prefix("doc", f"{path}#")
+                from helpers.notify import notify
 
-    _fire(_run)
+                notify(
+                    f"I couldn't finish reading '{os.path.basename(path)}' for searching: {e}",
+                    kind="error",
+                    source="documents",
+                )
+            except Exception:
+                pass
+
+    if block:
+        _run()
+    else:
+        _fire(_run)
     return len(chunks)
 
 

@@ -63,6 +63,13 @@ export interface InvokeResponse {
   error?: string;
 }
 
+/** A picture or document handed over with a message; `data` is base64. */
+export interface ChatAttachment {
+  name: string;
+  mime: string;
+  data: string;
+}
+
 export interface ChatCall {
   name: string;
   args: Record<string, unknown>;
@@ -405,6 +412,8 @@ export interface SettingsResponse {
   sections: { title: string; fields: SettingField[] }[];
   modules: SettingsModule[];
   config_file: string;
+  /** What the AI has been asked this month, as a sentence. */
+  usage: string;
 }
 
 export interface SettingsSaveResult {
@@ -625,7 +634,11 @@ export function connectSocket(handlers: {
   onState?: (state: AssistantState) => void;
   onConnect?: () => void;
   onDisconnect?: () => void;
-}): { send: (message: string, sessionId: string) => void; stop: (sessionId: string) => void; disconnect: () => void } {
+}): {
+  send: (message: string, sessionId: string, attachments?: ChatAttachment[]) => void;
+  stop: (sessionId: string) => void;
+  disconnect: () => void;
+} {
   let ws: WebSocket | null = null;
   let closed = false;
   let retryTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -680,10 +693,11 @@ export function connectSocket(handlers: {
   connect();
 
   return {
-    send(message: string, sessionId: string) {
-      if (ws?.readyState === WebSocket.OPEN) {
-        ws.send(JSON.stringify({ type: 'chat', message, session_id: sessionId }));
-      }
+    send(message: string, sessionId: string, attachments: ChatAttachment[] = []) {
+      // Throws rather than doing nothing: a message that went nowhere left the
+      // chat waiting for an answer that would never come.
+      if (ws?.readyState !== WebSocket.OPEN) throw new Error('Not connected to Wony.');
+      ws.send(JSON.stringify({ type: 'chat', message, session_id: sessionId, attachments }));
     },
     stop(sessionId: string) {
       if (ws?.readyState === WebSocket.OPEN) {

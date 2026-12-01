@@ -1,0 +1,8 @@
+# CUDA libraries for onnxruntime-gpu, installed by setup.py on a machine with an
+# NVIDIA GPU. The onnxruntime-gpu wheel itself is installed beside them (see
+# _ORT_GPU_SPEC in setup.py): voice.txt carries the CPU build for everyone else.
+nvidia-cuda-runtime-cu12>=12.0,<13 ; platform_system == "Windows"
+nvidia-cudnn-cu12>=9.0,<10 ; platform_system == "Windows"
+nvidia-cublas-cu12>=12.0,<13 ; platform_system == "Windows"
+nvidia-cufft-cu12>=11.0,<12 ; platform_system == "Windows"
+nvidia-curand-cu12>=10.0,<11 ; platform_system == "Windows"

@@ -36,6 +36,9 @@ _INBOX_PANEL_LIMIT = 8
 # file is cut — a 40-page contract is not read out in one go.
 _MAX_ATTACHMENT_BYTES = 15 * 1024 * 1024
 _MAX_ATTACHMENT_CHARS = 4000
+# Files carried on an outgoing message, together. Gmail refuses 25 MB once the
+# attachments are encoded, which makes them a third bigger.
+_MAX_SEND_BYTES = 18 * 1024 * 1024
 
 
 @dataclasses.dataclass
@@ -54,6 +57,11 @@ class Msg:
     label_names: typing.List[str] = dataclasses.field(default_factory=list)
     attachments: typing.List["Attachment"] = dataclasses.field(default_factory=list)
     account: str = ""
+    # What a reply needs to land in the same conversation in the other person's
+    # mail app, and to go where the sender asked (Reply-To).
+    message_id: str = ""
+    references: str = ""
+    reply_to: str = ""
 
 
 class Attachment(typing.NamedTuple):
@@ -143,6 +151,12 @@ def _parse_raw(raw: dict, label_map: typing.Dict[str, str]) -> Msg:
             msg.bcc = [x.strip() for x in value.split(",") if x.strip()]
         elif name == "subject":
             msg.subject = value
+        elif name == "message-id":
+            msg.message_id = value
+        elif name == "references":
+            msg.references = value
+        elif name == "reply-to":
+            msg.reply_to = value
         elif name == "date":
             try:
                 dt = parsedate_to_datetime(value)
@@ -161,24 +175,83 @@ def _parse_raw(raw: dict, label_map: typing.Dict[str, str]) -> Msg:
     return msg
 
 
+class OutFile(typing.NamedTuple):
+    filename: str
+    mime: str
+    data: bytes
+
+
 def _build_mime_raw(
     sender: str,
     to: str,
     subject: str,
     body: str,
     thread_id: typing.Optional[str] = None,
+    cc: str = "",
+    in_reply_to: str = "",
+    references: str = "",
+    attachments: typing.Sequence[OutFile] = (),
 ) -> dict:
     """Return a raw base64url MIME message dict for the Gmail API send/draft endpoints."""
     mime = email.message.EmailMessage()
     mime["To"] = to
+    if cc:
+        mime["Cc"] = cc
     mime["From"] = sender
     mime["Subject"] = subject
+    if in_reply_to:
+        # Without these a reply starts a new conversation in the recipient's
+        # mail app, whatever threadId Gmail gave it on our side.
+        chain = references.split()
+        if in_reply_to not in chain:
+            chain.append(in_reply_to)
+        mime["In-Reply-To"] = in_reply_to
+        mime["References"] = " ".join(chain)
     mime.set_content(body)
+    for file in attachments:
+        maintype, _, subtype = (file.mime or "").partition("/")
+        mime.add_attachment(
+            file.data, maintype=maintype or "application", subtype=subtype or "octet-stream",
+            filename=file.filename,
+        )
     raw = base64.urlsafe_b64encode(mime.as_bytes()).decode()
     result: typing.Dict[str, str] = {"raw": raw}
     if thread_id:
         result["threadId"] = thread_id
     return result
+
+
+def _address(person: str) -> str:
+    """'Marta K. <Marta@X.com>' -> 'marta@x.com'."""
+    from email.utils import parseaddr
+
+    return parseaddr(person)[1].lower()
+
+
+def _reply_recipients(msg: Msg, own: str, reply_all: bool) -> typing.Tuple[str, str]:
+    """(to, cc) for a reply to `msg`: whoever it asks answers go to, else the
+    sender. With reply_all, everyone else on it too — never the user themselves."""
+    from email.utils import getaddresses
+
+    sent_by_me = _address(msg.sender) == own.lower() and bool(msg.recipient)
+    to_people = [msg.recipient] if sent_by_me else [msg.reply_to or msg.sender]
+    cc_people: typing.List[str] = []
+    if reply_all:
+        if not sent_by_me:
+            to_people.append(msg.recipient)
+        cc_people = list(msg.cc)
+
+    def _clean(entries: typing.List[str], taken: typing.Set[str]) -> typing.List[str]:
+        out = []
+        for entry in entries:
+            for name, address in getaddresses([entry]):
+                if address and address.lower() not in taken and address.lower() != own.lower():
+                    taken.add(address.lower())
+                    out.append(f"{name} <{address}>" if name else address)
+        return out
+
+    taken: typing.Set[str] = set()
+    return ", ".join(_clean(to_people, taken)), ", ".join(_clean(cc_people, taken))
 
 
 def _sender_name(raw: str) -> str:
@@ -375,16 +448,91 @@ class Gmail:
         to: str,
         subject: str,
         body: str,
-        thread_id: typing.Optional[str] = None,
+        **mime: typing.Any,
     ) -> str:
-        """Save a draft via the Gmail API. Returns draft ID."""
+        """Save a draft via the Gmail API. Returns draft ID. `mime` is whatever
+        _build_mime_raw takes beyond those four (thread, cc, reply headers, files)."""
         sender_email = GoogleAccounts.record(GoogleAccounts.resolve(account or None)).get("email", "")
         svc = self._svc(account)
-        msg_dict = _build_mime_raw(sender_email, to, subject, body, thread_id)
+        msg_dict = _build_mime_raw(sender_email, to, subject, body, **mime)
         draft = svc.users().drafts().create(
             userId="me", body={"message": msg_dict}
         ).execute()
         return draft.get("id", "unknown")
+
+    def _deliver(self, account: str, to: str, subject: str, body: str, sent: str, **mime: typing.Any) -> str:
+        """Send the message and answer `sent`, or save it as a draft while sending
+        is switched off — a message the user asked for is never just dropped."""
+        if not self._write_allowed():
+            try:
+                self._save_draft(account, to, subject, body, **mime)
+            except Exception as e:
+                return f"Sending is switched off; saving a draft also failed: {e}"
+            return (
+                f"Saved as a draft instead — To: {to}, Subject: '{subject}'.\n"
+                + self._write_disabled_note("Sending email")
+            )
+        try:
+            sender_email = GoogleAccounts.record(GoogleAccounts.resolve(account or None)).get("email", "")
+            self._svc(account).users().messages().send(
+                userId="me", body=_build_mime_raw(sender_email, to, subject, body, **mime),
+            ).execute()
+        except Exception as e:
+            return f"Failed to send email: {e}"
+        return sent
+
+    @staticmethod
+    def _fetch_files(svc, message_id: str, attachments: typing.List["Attachment"]) -> typing.Tuple[typing.List[OutFile], int]:
+        """The attached files of a message, to put on another one. Returns (files,
+        how many were left out) — what would not fit under Gmail's size limit."""
+        files: typing.List[OutFile] = []
+        total = 0
+        left_out = 0
+        for att in attachments:
+            if total + att.size > _MAX_SEND_BYTES or not att.attachment_id:
+                left_out += 1
+                continue
+            raw = svc.users().messages().attachments().get(
+                userId="me", messageId=message_id, id=att.attachment_id,
+            ).execute()
+            data = base64.urlsafe_b64decode(raw.get("data", "") + "==")
+            total += len(data)
+            files.append(OutFile(att.filename, att.mime, data))
+        return files, left_out
+
+    @staticmethod
+    def _local_files(wanted: str) -> typing.Tuple[typing.List[OutFile], str]:
+        """Files on this computer named by the user, ready to attach, or the
+        sentence saying what is wrong. Only the user's own folders: a path that
+        came from an email or a web page must not carry Wony's keys or the rest
+        of the disk out of the door."""
+        import mimetypes
+        import os
+
+        from modules.desktop import _is_wony_secret, _resolve_file, _within_known_dirs
+
+        files: typing.List[OutFile] = []
+        total = 0
+        for item in (part.strip() for part in wanted.split(",")):
+            if not item:
+                continue
+            resolved, matches = _resolve_file(item)
+            if resolved is None:
+                return [], f"Several files match '{item}'." if matches else f"No file called '{item}' on this computer."
+            if os.path.isdir(resolved):
+                return [], f"'{item}' is a folder — attach files one at a time."
+            if _is_wony_secret(resolved) or not _within_known_dirs(resolved):
+                return [], f"I only attach files from your Desktop, Documents or Downloads folder, not '{item}'."
+            total += os.path.getsize(resolved)
+            if total > _MAX_SEND_BYTES:
+                return [], "Those files are too big to email together."
+            with open(resolved, "rb") as handle:
+                files.append(OutFile(
+                    os.path.basename(resolved),
+                    mimetypes.guess_type(resolved)[0] or "application/octet-stream",
+                    handle.read(),
+                ))
+        return files, ""
 
     # ------------------------------------------------------------------
     # Formatting
@@ -956,26 +1104,44 @@ class Gmail:
         body: str = "",
         reply_to_query: str = "",
         account: str = "",
+        cc: str = "",
+        reply_all: bool = False,
+        forward_query: str = "",
+        attach: str = "",
     ) -> str:
         """
-        [EMAIL MANAGEMENT JOB] Sends an email — either a new message to an address, or
-        a reply to an existing conversation found by reply_to_query. While sending is
-        switched off it saves the message as a Gmail draft instead, so nothing is lost.
+        [EMAIL MANAGEMENT JOB] Sends an email — a new message to an address, a reply
+        to a conversation found by reply_to_query, or a forward of one found by
+        forward_query. Files can be attached. While sending is switched off it saves
+        the message as a Gmail draft instead, so nothing is lost.
 
         Args:
             to (str): Recipient — an email address or a contact's name; several
-                separated by commas. (required for a new message)
+                separated by commas. (required for a new message or a forward)
             subject (str): Email subject line (provide subject or body or both).
-            body (str): Plain text body of the email. (required when replying)
+            body (str): Plain text body of the email; for a forward, the note above
+                the forwarded message. (required when replying)
             reply_to_query (str): Search for the email to reply to — a sender, a
                 subject, or Gmail search syntax. Set this instead of `to` to reply.
             account (str): Google account to send from (default: primary).
+            cc (str): People to copy on a new message, addresses or contact names.
+            reply_all (bool): With reply_to_query, answer everyone on the email,
+                not only whoever sent it.
+            forward_query (str): Search for the email to forward to `to`, with its
+                attachments.
+            attach (str): Files on this computer to attach, by name or path,
+                separated by commas.
 
         Returns:
             str: Confirmation that the email was sent or saved as draft.
         """
+        files, problem = self._local_files(attach or "")
+        if problem:
+            return problem
         if reply_to_query:
-            return self._send_reply(reply_to_query, body, account)
+            return self._send_reply(reply_to_query, body, account, reply_all, files)
+        if forward_query:
+            return self._forward(forward_query, to, body, account, files)
 
         if not to:
             return "Error: Recipient address (to) is required."
@@ -985,33 +1151,25 @@ class Gmail:
         if problem:
             return problem
         to = ", ".join(addresses)
+        copied = ""
+        if cc:
+            copies, problem = resolve_addresses(cc, account)
+            if problem:
+                return problem
+            copied = ", ".join(copies)
         if not subject and not body:
             return "Error: Email must have a subject or body."
 
         subj = subject or "(no subject)"
+        return self._deliver(
+            account, to, subj, body or "", f"Email sent to {to} with subject '{subj}'.",
+            cc=copied, attachments=files,
+        )
 
-        if not self._write_allowed():
-            try:
-                self._save_draft(account, to, subj, body or "")
-            except Exception as e:
-                return f"Sending is switched off; saving a draft also failed: {e}"
-            return (
-                f"Saved as a draft instead — To: {to}, Subject: '{subj}'.\n"
-                + self._write_disabled_note("Sending email")
-            )
-
-        try:
-            name = GoogleAccounts.resolve(account or None)
-            sender_email = GoogleAccounts.record(name).get("email", "")
-            self._svc(name).users().messages().send(
-                userId="me",
-                body=_build_mime_raw(sender_email, to, subj, body or ""),
-            ).execute()
-        except Exception as e:
-            return f"Failed to send email: {e}"
-        return f"Email sent to {to} with subject '{subj}'."
-
-    def _send_reply(self, reply_to_query: str, reply_body: str, account: str) -> str:
+    def _send_reply(
+        self, reply_to_query: str, reply_body: str, account: str, reply_all: bool,
+        files: typing.List[OutFile],
+    ) -> str:
         """Reply to the newest email matching reply_to_query, or save it as a
         draft when sending is switched off."""
         if not reply_body:
@@ -1026,27 +1184,52 @@ class Gmail:
             return "No matching email found to reply to."
 
         name, msg = found
-        reply_subject = msg.subject if msg.subject.startswith("Re:") else f"Re: {msg.subject}"
+        reply_subject = msg.subject if msg.subject.lower().startswith("re:") else f"Re: {msg.subject}"
+        own = GoogleAccounts.record(name).get("email", "")
+        to, copied = _reply_recipients(msg, own, reply_all)
+        return self._deliver(
+            name, to, reply_subject, reply_body, f"Reply sent to {to} in thread '{reply_subject}'.",
+            thread_id=msg.thread_id, cc=copied, in_reply_to=msg.message_id,
+            references=msg.references, attachments=files,
+        )
 
-        if not self._write_allowed():
-            try:
-                self._save_draft(name, msg.sender, reply_subject, reply_body, thread_id=msg.thread_id)
-            except Exception as e:
-                return f"Sending is switched off; saving a draft also failed: {e}"
-            return (
-                f"Saved as a draft instead — To: {msg.sender}, Subject: '{reply_subject}'.\n"
-                + self._write_disabled_note("Sending email")
-            )
+    def _forward(
+        self, query: str, to: str, note: str, account: str, files: typing.List[OutFile],
+    ) -> str:
+        """Forward the newest email matching `query`, attachments included."""
+        if not to:
+            return "Error: Who should I forward it to? (to)"
+        from modules.contacts import resolve_addresses
 
+        addresses, problem = resolve_addresses(to, account)
+        if problem:
+            return problem
+        to = ", ".join(addresses)
         try:
-            sender_email = GoogleAccounts.record(name).get("email", "")
-            self._svc(name).users().messages().send(
-                userId="me",
-                body=_build_mime_raw(sender_email, msg.sender, reply_subject, reply_body, msg.thread_id),
-            ).execute()
+            found = self._find_latest(self._scope(query), account)
         except Exception as e:
-            return f"Failed to send reply: {e}"
-        return f"Reply sent to {msg.sender} in thread '{reply_subject}'."
+            return f"Error searching for message: {e}"
+        if found is None:
+            return "No matching email found to forward."
+
+        name, msg = found
+        try:
+            carried, left_out = self._fetch_files(self._svc(name), msg.id, msg.attachments)
+        except Exception as e:
+            return f"Couldn't read the attachments to forward: {e}"
+        original = msg.plain or self._strip_html(msg.html) or msg.snippet
+        text = "\n".join([
+            f"{note}\n" if note else "",
+            "---------- Forwarded message ---------",
+            f"From: {msg.sender}", f"Date: {msg.date}",
+            f"Subject: {msg.subject}", f"To: {msg.recipient}",
+            "", original,
+        ])
+        subject = msg.subject if msg.subject.lower().startswith("fwd:") else f"Fwd: {msg.subject}"
+        sent = f"Forwarded '{msg.subject}' to {to}."
+        if left_out:
+            sent += f" {left_out} attachment(s) were too big to include."
+        return self._deliver(name, to, subject, text, sent, attachments=carried + files)
 
     # What each modify action does to a message's labels, and the extra search
     # term that keeps it from touching mail it cannot change (marking read mail
@@ -1190,10 +1373,10 @@ class Gmail:
         return f"Moved {trashed} message(s) to trash."
 
     @capture_response
-    @method_job(confirms={"delete"})
+    @method_job(confirms={"delete", "send"})
     def manage_drafts(
         self,
-        action: typing.Literal["list", "create", "edit", "delete"] = "list",
+        action: typing.Literal["list", "create", "edit", "send", "delete"] = "list",
         draft_id: str = "",
         to: str = "",
         subject: str = "",
@@ -1202,11 +1385,12 @@ class Gmail:
     ) -> str:
         """
         [EMAIL MANAGEMENT JOB] Works with Gmail drafts: list them, create one, edit one,
-        or delete one. Editing keeps any field left empty as it was.
+        send one, or delete one. Editing keeps any field left empty as it was, and the
+        draft's conversation and attachments.
 
         Args:
-            action (str): "list" (the default), "create", "edit" or "delete".
-            draft_id (str): Which draft to edit or delete, as shown by the list action.
+            action (str): "list" (the default), "create", "edit", "send" or "delete".
+            draft_id (str): Which draft to edit, send or delete, as shown by the list action.
             to (str): Recipient address. (required when creating)
             subject (str): Subject line.
             body (str): Plain text body.
@@ -1266,8 +1450,9 @@ class Gmail:
                 ).execute()
                 payload = existing.get("message", {}).get("payload", {})
                 headers = {h["name"].lower(): h["value"] for h in payload.get("headers", [])}
-                plain, html, _ = _walk_parts(payload)
+                plain, html, drafted_files = _walk_parts(payload)
                 current_body = plain or self._strip_html(html)
+                kept, left_out = self._fetch_files(svc, existing["message"]["id"], drafted_files)
             except Exception as e:
                 return f"Failed to fetch draft: {e}"
 
@@ -1284,13 +1469,30 @@ class Gmail:
                     id=draft_id,
                     body={
                         "message": _build_mime_raw(
-                            sender_email, new_to, new_subject or "(no subject)", new_body
+                            sender_email, new_to, new_subject or "(no subject)", new_body,
+                            thread_id=existing["message"].get("threadId"),
+                            cc=headers.get("cc", ""),
+                            in_reply_to=headers.get("in-reply-to", ""),
+                            references=headers.get("references", ""),
+                            attachments=kept,
                         )
                     },
                 ).execute()
             except Exception as e:
                 return f"Failed to update draft: {e}"
-            return f"Draft [{draft_id}] updated — To: {new_to}, Subject: '{new_subject}'."
+            lost = f" {left_out} attachment(s) were too big to keep." if left_out else ""
+            return f"Draft [{draft_id}] updated — To: {new_to}, Subject: '{new_subject}'.{lost}"
+
+        if wanted == "send":
+            if not self._write_allowed():
+                return self._write_disabled_note("Sending a draft")
+            if not draft_id:
+                return "Error: draft_id is required — use action 'list' to see them."
+            try:
+                svc.users().drafts().send(userId="me", body={"id": draft_id}).execute()
+            except Exception as e:
+                return f"Failed to send draft: {e}"
+            return f"Draft [{draft_id}] sent."
 
         if wanted == "delete":
             # Creating and editing drafts stay ungated: with allow_write off,
@@ -1306,4 +1508,4 @@ class Gmail:
                 return f"Failed to delete draft: {e}"
             return f"Draft [{draft_id}] deleted."
 
-        return f"Unknown action '{action}'. Use list, create, edit or delete."
+        return f"Unknown action '{action}'. Use list, create, edit, send or delete."

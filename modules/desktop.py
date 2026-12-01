@@ -54,12 +54,54 @@ _MAX_FILE_CHARS = 6000
 _MAX_DIR_ENTRIES = 100
 
 
+def _shortcut_dirs() -> typing.List[str]:
+    """Where installers put the shortcuts of what they installed: the Start
+    Menu, and the desktop (all users and this one)."""
+    home = os.path.expanduser("~")
+    onedrive = os.environ.get("OneDrive") or os.path.join(home, "OneDrive")
+    candidates = [
+        os.path.join(os.environ.get("APPDATA", ""), r"Microsoft\Windows\Start Menu\Programs"),
+        os.path.join(os.environ.get("PROGRAMDATA", ""), r"Microsoft\Windows\Start Menu\Programs"),
+        os.path.join(os.environ.get("PUBLIC", r"C:\Users\Public"), "Desktop"),
+        os.path.join(home, "Desktop"),
+        os.path.join(onedrive, "Desktop"),
+    ]
+    return [d for d in candidates if os.path.isdir(d)]
+
+
+def _find_shortcut(name: str) -> typing.Optional[str]:
+    """The shortcut called `name` (any case), or the only one whose name has
+    `name` in it — that is how a game or an app with no PATH entry, such as
+    League of Legends, is found. Uninstallers are never matched."""
+    wanted = name.strip().lower()
+    if len(wanted) < 3:
+        return None
+
+    exact: typing.List[str] = []
+    partial: typing.Dict[str, str] = {}
+    for directory in _shortcut_dirs():
+        for folder, _, files in os.walk(directory):
+            for file in files:
+                stem, extension = os.path.splitext(file)
+                lowered = stem.lower()
+                if extension.lower() != ".lnk" or "uninstall" in lowered:
+                    continue
+                if lowered == wanted:
+                    exact.append(os.path.join(folder, file))
+                elif wanted in lowered:
+                    partial.setdefault(lowered, os.path.join(folder, file))
+    if exact:
+        return exact[0]
+    return next(iter(partial.values())) if len(partial) == 1 else None
+
+
 def _resolve_app_by_name(name: str) -> typing.Optional[str]:
-    """An installed program found by name — on PATH or in the App Paths
-    registry (how Windows resolves 'chrome', 'spotify', …) — never a literal
-    path. "Open spotify" must not be able to resolve to an arbitrary file the
-    user happens to have lying around with that name; that risk belongs to
-    the file-path branch in `open`, which confirms for dangerous extensions.
+    """An installed program found by name — on PATH, in the App Paths
+    registry (how Windows resolves 'chrome', 'spotify', …) or as a shortcut an
+    installer made — never a literal path. "Open spotify" must not be able to
+    resolve to an arbitrary file the user happens to have lying around with
+    that name; that risk belongs to the file-path branch in `open`, which
+    confirms for dangerous extensions.
 
     Avoids handing a bare name to ShellExecute (os.startfile), which pops a
     Windows error dialog on failure. Returns the full path, or None if
@@ -84,7 +126,7 @@ def _resolve_app_by_name(name: str) -> typing.Optional[str]:
                     return path
         except OSError:
             continue
-    return None
+    return _find_shortcut(name)
 
 
 def active_window_title() -> str:
@@ -602,9 +644,9 @@ class Desktop:
     @capture_response
     def open(self, target: str) -> str:
         """
-        [DESKTOP JOB] Opens something on this computer — an application by name
-        ('notepad', 'chrome', 'spotify'), or a file or folder, which opens in whatever
-        program normally handles it.
+        [DESKTOP JOB] Opens something on this computer — an application or game by
+        name ('notepad', 'chrome', 'spotify', 'League of Legends'), or a file or
+        folder, which opens in whatever program normally handles it.
         Needs desktop actions switched on.
 
         Args:
@@ -631,7 +673,10 @@ class Desktop:
         app = _resolve_app_by_name(target)
         if app is not None:
             try:
-                subprocess.Popen([app])
+                if app.lower().endswith(".lnk"):
+                    os.startfile(app)
+                else:
+                    subprocess.Popen([app])
                 return f"Opening '{target}'."
             except Exception as e:
                 return f"Error opening '{target}': {e}"

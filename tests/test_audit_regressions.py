@@ -87,6 +87,16 @@ class TestBackgroundJobSuspend(unittest.TestCase):
         self.assertEqual(self.jobs.resume_suspended(), ["poller"])
         self.assertTrue(ran.wait(2.0))
 
+    def test_stopping_tasks_leaves_the_services_running(self) -> None:
+        """'Stop background jobs' used to end Telegram, the watchers and the
+        learner until the next restart."""
+        self.jobs.start("telegram", lambda: None, interval=60)
+        self.jobs.start("browse", lambda: None, interval=60, user_task=True)
+
+        self.assertEqual(self.jobs.list_jobs(tasks_only=True), ["browse"])
+        self.assertEqual(self.jobs.stop_tasks(), ["browse"])
+        self.assertEqual(self.jobs.list_jobs(), ["telegram"])
+
     def test_stop_all_is_permanent(self) -> None:
         self.jobs.start("poller", lambda: None, interval=60)
         self.jobs.stop_all()
@@ -418,8 +428,8 @@ class TestScreenTextSentinel(unittest.TestCase):
     def test_not_found_sentinel_is_not_a_box(self) -> None:
         """The model is told to answer [0, 0, 0, 0] when the text is not on
         screen. A non-empty list is truthy, so the sentinel used to be scaled
-        into a box at the origin: league's auto-accept moved to (0, 0), clicked
-        whatever was there, and announced "Game accepted.\""""
+        into a box at the origin: a click-by-text job moved to (0, 0), clicked
+        whatever was there, and announced success.\""""
         from helpers.screenReader import _is_real_box
 
         self.assertFalse(_is_real_box([0, 0, 0, 0]))
@@ -538,10 +548,14 @@ class TestGmailWriteGate(unittest.TestCase):
 
         from modules import gmail
 
-        for name in ("modify_emails", "send_email", "manage_drafts"):
+        # Sending (a new message, a reply, a forward) all end in _deliver.
+        for name in ("modify_emails", "_deliver", "manage_drafts"):
             with self.subTest(job=name):
                 source = inspect.getsource(getattr(gmail.Gmail, name))
                 self.assertIn("_write_allowed", source)
+        for name in ("send_email", "_send_reply", "_forward"):
+            with self.subTest(sends_through_deliver=name):
+                self.assertIn("_deliver", inspect.getsource(getattr(gmail.Gmail, name)))
 
 
 class TestDesktopActionGate(unittest.TestCase):
@@ -1463,6 +1477,7 @@ class TestTriggers(unittest.TestCase):
         triggers._last_any_fire = 0.0
         triggers._mail_seen.forget()
         triggers._events_seen.forget()
+        triggers._soon_seen.forget()
 
     def tearDown(self) -> None:
         import helpers.memory_db as db
@@ -1481,11 +1496,34 @@ class TestTriggers(unittest.TestCase):
 
         with mock.patch.object(triggers, "enabled", return_value=True):
             self.assertFalse(triggers.is_on("new_event"))
-            self.assertTrue(triggers.is_on("battery_low"))
+            self.assertTrue(triggers.is_on("event_soon"))
             with mock.patch.object(triggers, "start"):
                 triggers.set_enabled("new_event", True)
             triggers._last_polled.clear()
         self.assertTrue(triggers.is_on("new_event"))  # survives the switch too
+
+    def test_a_meeting_is_announced_once_however_many_minutes_are_left(self) -> None:
+        """The sentence says 'in about N minutes', so comparing sentences never
+        caught the second and third announcement of the same meeting."""
+        from datetime import timedelta
+        from unittest import mock
+
+        from helpers import triggers
+        from helpers.timeutil import now_local
+
+        start = now_local() + timedelta(minutes=12)
+        cal = mock.Mock()
+        cal.agenda_snapshot.return_value = {"events": [
+            {"id": "e1", "title": "Standup", "start": start.isoformat(), "all_day": False},
+        ]}
+        with mock.patch.object(triggers, "_module_on", return_value=True), \
+                mock.patch("helpers.registry.ServiceRegistry.get_service_instance", return_value=cal), \
+                mock.patch.object(triggers, "_prep_for", return_value=""):
+            self.assertIn("Standup", triggers._event_soon())
+            # Not said yet (a turn was running): still due next poll.
+            self.assertIn("Standup", triggers._event_soon())
+            triggers._soon_seen.commit()
+            self.assertIsNone(triggers._event_soon())
 
     def _inbox(self, unread: list) -> tuple:
         """A Gmail that, like the real one, keeps answering with every unread
@@ -1628,19 +1666,19 @@ class TestTriggers(unittest.TestCase):
         fire.assert_called_once()
 
     def test_the_same_fact_is_not_announced_twice(self) -> None:
-        """A battery sitting at 12% would otherwise re-announce itself every
-        time its cooldown expired."""
+        """An unchanged fact would otherwise re-announce itself every time its
+        cooldown expired."""
         from unittest import mock
 
         from helpers import triggers
 
-        loud = triggers.Trigger("loud", "always", lambda: "battery at 12%", 0.0, 0.0)
+        loud = triggers.Trigger("loud", "always", lambda: "same thing", 0.0, 0.0)
         with mock.patch.object(triggers, "enabled", return_value=True), \
                 mock.patch.object(triggers, "_TRIGGERS", [loud]), \
                 mock.patch.object(triggers, "_MIN_GAP_SECONDS", 0.0), \
                 mock.patch.object(triggers, "_fire") as fire:
             triggers._tick()
-            triggers._last_fact["loud"] = "battery at 12%"
+            triggers._last_fact["loud"] = "same thing"
             triggers._tick()
         fire.assert_called_once()
 
@@ -1885,10 +1923,10 @@ class TestUntrustedTriggerFacts(unittest.TestCase):
         from helpers import triggers
         from helpers.turn import TurnResult
 
-        disk = triggers.Trigger("disk_low", "", lambda: None, 0.0, 0.0)
+        quiet = triggers.Trigger("quiet", "", lambda: None, 0.0, 0.0)
         with mock.patch("helpers.turn.run_turn") as run,                 mock.patch("helpers.notify.notify"):
             run.return_value = TurnResult("ok", [], False, None)
-            triggers._fire(disk, "Drive C: is nearly full.")
+            triggers._fire(quiet, "Something happened.")
         self.assertNotIn("third party", run.call_args[0][0])
 
     def test_email_subjects_are_treated_as_untrusted(self) -> None:
@@ -1897,7 +1935,7 @@ class TestUntrustedTriggerFacts(unittest.TestCase):
 
         by_name = {t.name: t for t in triggers._TRIGGERS}
         self.assertFalse(by_name["new_email"].trusted)
-        self.assertTrue(by_name["disk_low"].trusted)
+        self.assertFalse(by_name["event_soon"].trusted)
 
 
 class TestClearChatPersists(unittest.TestCase):

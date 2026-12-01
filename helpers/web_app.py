@@ -75,6 +75,8 @@ class InvokeRequest(BaseModel):
 
 class ChatRequest(BaseModel):
     message: str
+    # Pictures and documents handed over with it: {"name", "mime", "data": base64}.
+    attachments: typing.List[typing.Dict[str, str]] = []
 
 
 class DeviceControlRequest(BaseModel):
@@ -633,20 +635,26 @@ def build_app() -> FastAPI:
 
     @app.post("/api/chat")
     def chat(req: ChatRequest) -> typing.Dict[str, typing.Any]:
+        from helpers import attachments
         from helpers.conversation import Conversation, sanitize_calls
         from helpers.logger import logger
         from helpers.turn import run_turn
 
-        if not req.message or not req.message.strip():
+        files, problem = attachments.decode(req.attachments)
+        if problem:
+            raise HTTPException(status_code=400, detail=problem)
+        if not files and (not req.message or not req.message.strip()):
             raise HTTPException(status_code=400, detail="Message cannot be empty.")
 
-        result = run_turn(req.message, think=True)
+        result = run_turn(req.message, think=True, attachments=files)
         if result.error is not None:
             logger.log_error(result.error, "web_chat")
             raise HTTPException(status_code=503, detail=result.error)
 
         safe_calls = sanitize_calls(result.calls)
-        turn_id = Conversation.record_turn(req.message, result.text, calls=safe_calls)
+        turn_id = Conversation.record_turn(
+            req.message + attachments.tag([f.name for f in files]), result.text, calls=safe_calls
+        )
         return {"id": turn_id, "text": result.text, "calls": safe_calls}
 
 
@@ -744,10 +752,19 @@ def build_app() -> FastAPI:
         import threading as _threading
         from datetime import datetime as _dt
 
+        from helpers import attachments
+
         message = (data.get("message") or "").strip()
         session_id = str(data.get("session_id") or "")
+        files, problem = attachments.decode(data.get("attachments"))
+        if problem:
+            try:
+                await ws.send_json({"type": "error", "session_id": session_id, "data": problem})
+            except Exception:
+                pass
+            return
 
-        if not message:
+        if not message and not files:
             try:
                 await ws.send_json({"type": "error", "session_id": session_id, "data": "Message cannot be empty."})
             except Exception:
@@ -763,18 +780,19 @@ def build_app() -> FastAPI:
             from helpers.turn import run_turn
 
             try:
-                result = run_turn(message, on_text=lambda c: q.put(("delta", c)), think=True)
+                result = run_turn(message, on_text=lambda c: q.put(("delta", c)), think=True, attachments=files)
                 if result.error:
                     logger.log_error(result.error, "ws_chat")
                     q.put(("error", result.error))
                     return
 
                 safe_calls = sanitize_calls(result.calls)
+                said = message + attachments.tag([f.name for f in files])
                 # emit=False: we broadcast ourselves below with session_id included
-                turn_id = Conversation.record_turn(message, result.text, calls=safe_calls, emit=False)
+                turn_id = Conversation.record_turn(said, result.text, calls=safe_calls, emit=False)
                 q.put(("done", {
                     "id": turn_id,
-                    "user": message,
+                    "user": said,
                     "assistant": result.text,
                     "calls": safe_calls,
                     "ts": _dt.now().isoformat(timespec="seconds"),

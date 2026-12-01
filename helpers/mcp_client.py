@@ -46,9 +46,11 @@ def _run_sync(coro: typing.Coroutine, timeout: float = 30.0) -> typing.Any:
 class MCPServerSession:
     """Holds a live MCP ClientSession open in the background loop."""
 
-    def __init__(self, name: str, record: typing.Dict) -> None:
+    def __init__(self, name: str, record: typing.Dict, sign_in: bool = False) -> None:
         self.name = name
         self.record = record
+        # Whether a server that wants the user to sign in may open their browser.
+        self._sign_in = sign_in
         self._session: typing.Any = None
         self._tools: typing.List[typing.Dict] = []
         self._ready = threading.Event()
@@ -97,12 +99,14 @@ class MCPServerSession:
         try:
             if transport == "stdio":
                 await self._run_stdio()
-            elif transport in ("sse", "http"):
+            elif transport == "http":
+                await self._run_http()
+            elif transport == "sse":
                 await self._run_sse()
             else:
                 raise ValueError(f"Unknown MCP transport: '{transport}'")
         except Exception as exc:
-            self._error = exc
+            self._error = _root_error(exc)
             self._ready.set()
         finally:
             self._closed.set()
@@ -121,21 +125,38 @@ class MCPServerSession:
             async with ClientSession(read, write) as session:
                 await self._session_ready(session)
 
+    async def _run_http(self) -> None:
+        """A remote server on the current transport (Streamable HTTP)."""
+        from mcp import ClientSession
+        from mcp.client.streamable_http import create_mcp_http_client, streamable_http_client
+
+        from helpers import mcp_oauth
+
+        url = self.record.get("url") or ""
+        auth, release = mcp_oauth.provider(self.name, url, self._sign_in)
+        try:
+            async with create_mcp_http_client(auth=auth) as http_client:
+                async with streamable_http_client(url, http_client=http_client) as (read, write):
+                    async with ClientSession(read, write) as session:
+                        await self._session_ready(session)
+        finally:
+            release()
+
     async def _run_sse(self) -> None:
+        """A remote server on the older SSE transport."""
         from mcp import ClientSession
         from mcp.client.sse import sse_client
 
-        url = self.record.get("url") or ""
-        headers: typing.Dict[str, str] = {}
-        tokens_raw = self.record.get("oauth_tokens")
-        if tokens_raw:
-            tokens = json.loads(tokens_raw) if isinstance(tokens_raw, str) else tokens_raw
-            if tokens.get("access_token"):
-                headers["Authorization"] = f"Bearer {tokens['access_token']}"
+        from helpers import mcp_oauth
 
-        async with sse_client(url, headers=headers) as (read, write):
-            async with ClientSession(read, write) as session:
-                await self._session_ready(session)
+        url = self.record.get("url") or ""
+        auth, release = mcp_oauth.provider(self.name, url, self._sign_in)
+        try:
+            async with sse_client(url, auth=auth) as (read, write):
+                async with ClientSession(read, write) as session:
+                    await self._session_ready(session)
+        finally:
+            release()
 
     async def _session_ready(self, session: typing.Any) -> None:
         await session.initialize()
@@ -145,11 +166,11 @@ class MCPServerSession:
                 "name": t.name,
                 "description": t.description or t.name,
                 "inputSchema": (
-                    t.inputSchema.model_dump()
-                    if hasattr(t.inputSchema, "model_dump")
-                    else dict(t.inputSchema)
-                ) if t.inputSchema else {"type": "object", "properties": {}},
-                "read_only": bool(getattr(t.annotations, "readOnlyHint", False)),
+                    t.input_schema.model_dump()
+                    if hasattr(t.input_schema, "model_dump")
+                    else dict(t.input_schema)
+                ) if t.input_schema else {"type": "object", "properties": {}},
+                "read_only": bool(getattr(t.annotations, "read_only_hint", False)),
             }
             for t in result.tools
         ]
@@ -168,7 +189,8 @@ class MCPServerSession:
                 parts.append(block.text)
             else:
                 parts.append(str(block))
-        return "\n".join(parts) if parts else "Done."
+        text = "\n".join(parts) if parts else "Done."
+        return f"The tool reported an error: {text}" if result.is_error else text
 
 
 # ------------------------------------------------------------------ manager
@@ -177,8 +199,34 @@ _sessions: typing.Dict[str, MCPServerSession] = {}
 _sessions_lock = threading.Lock()
 
 
-def connect_server(record: typing.Dict) -> MCPServerSession:
-    """Connect to an MCP server and register its tools. Returns the session."""
+def _root_error(exc: BaseException) -> Exception:
+    """The error that matters inside the groups the transport's tasks wrap it in:
+    a sign-in the user has to do, else the first thing that went wrong."""
+    from helpers.mcp_oauth import SignInRequired
+
+    leaves: typing.List[BaseException] = []
+
+    def walk(error: BaseException) -> None:
+        inner = getattr(error, "exceptions", None)
+        if inner:
+            for child in inner:
+                walk(child)
+        else:
+            leaves.append(error)
+
+    walk(exc)
+    chosen = next((e for e in leaves if isinstance(e, SignInRequired)), leaves[0] if leaves else exc)
+    return chosen if isinstance(chosen, Exception) else RuntimeError(str(chosen))
+
+
+def connect_server(record: typing.Dict, sign_in: bool = False) -> MCPServerSession:
+    """Connect to an MCP server and register its tools. Returns the session.
+
+    With sign_in, a remote server that wants the user to sign in gets their
+    browser opened and this waits for them. Without it, such a server raises
+    SignInRequired, which is what start-up and reconnects want: nothing opens
+    unless the user asked.
+    """
     name = record["name"]
     with _sessions_lock:
         existing = _sessions.get(name)
@@ -189,8 +237,10 @@ def connect_server(record: typing.Dict) -> MCPServerSession:
             # report success and then raise "is not connected" on every call.
             _sessions.pop(name, None)
 
-    session = MCPServerSession(name, record)
-    session.connect()
+    session = MCPServerSession(name, record, sign_in)
+    from helpers.mcp_oauth import SIGN_IN_SECONDS
+
+    session.connect(timeout=SIGN_IN_SECONDS + 30 if sign_in else 20.0)
 
     with _sessions_lock:
         _sessions[name] = session

@@ -64,9 +64,8 @@ def _manage_triggers_needs_confirm(args: typing.Dict[str, typing.Any]) -> bool:
 @capture_response
 def manage_triggers(action: typing.Literal["list", "off", "on"] = "list", name: str = "") -> str:
     """
-    [SYSTEM INFORMATION JOB] Lists the things Wony watches for on its own — a low
-    battery, a full disk, a meeting about to start, new mail, new calendar events
-    — and turns one on or off. New mail covers only important mail until "watch
+    [SYSTEM INFORMATION JOB] Lists the things Wony watches for on its own — a
+    meeting about to start, new mail, new calendar events — and turns one on or off. New mail covers only important mail until "watch
     my inbox", which turns on new_email for all of it; "stop watching my inbox"
     silences it. "Watch my calendar" is new_event. The choice is remembered.
 

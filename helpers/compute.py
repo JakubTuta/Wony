@@ -7,7 +7,7 @@ import typing
 
 _GPU_FIX_HINT = (
     "GPU not in use. If you have an NVIDIA GPU: "
-    "pip install -r requirements/voice.txt, update your GPU driver, "
+    "pip install -r requirements/voice-gpu.txt, update your GPU driver, "
     "and ensure nvidia-cudnn-cu12 + nvidia-cublas-cu12 are installed. "
     "CPU is a fully supported fallback but is slower."
 )

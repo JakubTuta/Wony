@@ -152,6 +152,10 @@ class Contacts:
         names = sorted({_person(m).name for m in matches})
         if len(names) > 1:
             return f"Which {name}: {', '.join(names)}?"
+        if len({m.get("resourceName") for m in matches}) > 1:
+            # Two people called the same: picking the first would put the number
+            # on whichever one Google listed first.
+            return f"You have {len(matches)} contacts called {names[0] or name}. Give me more of the name to tell them apart."
 
         new_phone = {"value": number, "type": label}
         if not matches:
