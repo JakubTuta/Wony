@@ -18,7 +18,6 @@ from helpers.requirements import Requirement
 # back. The disk and temperature triggers fire on the same figures
 # (helpers/triggers.py), so the watcher and the report never disagree.
 LOW_BATTERY_PERCENT = 20
-LOW_DISK_PERCENT = 10
 
 # A Pi 4 starts throttling itself at 80 °C and is already struggling before
 # that; 70 is the point where saying something is still useful.

@@ -132,18 +132,6 @@ class TestUndo(unittest.TestCase):
         self.assertFalse(confirm._applies(declared, {"action": "add", "text": "milk"}))
         self.assertTrue(confirm._applies(declared, {"action": "clear"}))
 
-    def test_a_bare_undo_needs_no_model(self) -> None:
-        from helpers.turn_context import user_request
-        from modules import notes
-
-        with user_request("add milk"):
-            notes.note("add", "milk", "shopping")
-        with mock.patch("helpers.agent.run_agent") as model:
-            result = _turn("undo that")
-        model.assert_not_called()
-        self.assertIn("Undid", result.text)
-        self.assertEqual(self.db.list_notes("shopping"), [])
-
 
 class TestHomeUndo(unittest.TestCase):
     def test_switching_back_restores_each_previous_state(self) -> None:

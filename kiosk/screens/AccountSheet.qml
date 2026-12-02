@@ -3,7 +3,7 @@ import "../theme"
 import "../state"
 import "../components"
 
-// Rename, re-authorize, make default or remove one Google account.
+// Rename, re-authorize, make default or remove one account.
 BottomSheet {
     id: root
 
@@ -26,7 +26,7 @@ BottomSheet {
     function run(kind, args, thenClose) {
         busy = kind
         result = null
-        Api.invokeJob("manage_google_accounts", args, function (response) {
+        Api.invokeJob("manage_accounts", args, function (response) {
             root.busy = ""
             root.modified = true
             if (response.ok && thenClose) {
@@ -98,7 +98,9 @@ BottomSheet {
     Txt {
         visible: root.account.needs_sign_in
         width: parent.width
-        text: "Google signed Wony out of this account. Mail and calendar for it pause until you sign in again."
+        text: root.account.provider === "microsoft"
+            ? "Microsoft signed Wony out of this account. Mail and calendar for it pause until you sign in again."
+            : "Google signed Wony out of this account. Mail and calendar for it pause until you sign in again."
         color: Theme.warn
         font.pixelSize: 15
         font.weight: Font.DemiBold

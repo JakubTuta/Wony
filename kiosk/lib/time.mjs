@@ -50,3 +50,21 @@ export function shiftClock(time, minutes) {
     const total = (((h * 60 + m + minutes) % 1440) + 1440) % 1440
     return pad(Math.floor(total / 60)) + ":" + pad(total % 60)
 }
+
+// "now", "5m", "3h", "2d": how long ago something arrived, for the inbox.
+export function ago(iso, now = Date.now()) {
+    const minutes = Math.floor((now - new Date(iso).getTime()) / 60000)
+    if (Number.isNaN(minutes) || minutes < 1) return "now"
+    if (minutes < 60) return minutes + "m"
+    if (minutes < 1440) return Math.floor(minutes / 60) + "h"
+    return Math.floor(minutes / 1440) + "d"
+}
+
+// "Today", "Tomorrow" or the weekday, for a forecast row. `today` is the date
+// where the forecast is for, which is not always the date at this desk.
+export function forecastDay(day, today) {
+    if (day.date === today) return "Today"
+    const next = new Date(today + "T00:00:00Z")
+    next.setUTCDate(next.getUTCDate() + 1)
+    return day.date === next.toISOString().slice(0, 10) ? "Tomorrow" : day.label
+}

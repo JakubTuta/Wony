@@ -2,7 +2,9 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 
 import { rowHeight, gridHeight } from "../lib/layout.mjs"
-import { clock, clockFromMs, dayName, secondsUntil, shiftClock, upcomingTime } from "../lib/time.mjs"
+import {
+    ago, clock, clockFromMs, dayName, forecastDay, secondsUntil, shiftClock, upcomingTime,
+} from "../lib/time.mjs"
 
 test("clock is English 12-hour", () => {
     assert.equal(clock(new Date(2026, 9, 16, 20, 5)), "08:05 PM")
@@ -45,4 +47,24 @@ test("grid rows share the height until they would be too small", () => {
     assert.equal(rowHeight(0, 3, 564, 16, 140), 564)
     assert.equal(gridHeight(6, 3, 274, 16), 564)
     assert.equal(gridHeight(0, 3, 274, 16), 0)
+})
+
+test("ago says how long ago in the biggest whole unit", () => {
+    const now = Date.parse("2026-12-02T12:00:00Z")
+    assert.equal(ago("2026-12-02T11:59:40Z", now), "now")
+    assert.equal(ago("2026-12-02T11:55:00Z", now), "5m")
+    assert.equal(ago("2026-12-02T09:00:00Z", now), "3h")
+    assert.equal(ago("2026-11-30T12:00:00Z", now), "2d")
+    assert.equal(ago("not a date", now), "now")
+})
+
+test("a forecast row says Today and Tomorrow, then the weekday", () => {
+    const days = [
+        { date: "2026-12-02", label: "Wednesday" },
+        { date: "2026-12-03", label: "Thursday" },
+        { date: "2026-12-04", label: "Friday" },
+    ]
+    assert.deepEqual(days.map((d) => forecastDay(d, "2026-12-02")), ["Today", "Tomorrow", "Friday"])
+    // The month turning over is still tomorrow.
+    assert.equal(forecastDay({ date: "2027-01-01", label: "Friday" }, "2026-12-31"), "Tomorrow")
 })

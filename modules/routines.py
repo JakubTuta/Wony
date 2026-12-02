@@ -116,6 +116,15 @@ def routine(
     return instructions(key) or f"There is no '{key}' routine. {_names_hint()}"
 
 
+# How what instructions() returns begins; carries_steps() looks for it.
+_STEPS_OPENING = "The user's saved '"
+
+
+def carries_steps(result: str) -> bool:
+    """Whether a `routine` result is a routine's steps, not a list or an error."""
+    return result.startswith(_STEPS_OPENING)
+
+
 def instructions(name: str) -> typing.Optional[str]:
     """The routine's steps as an instruction for the model, or None if there is
     no such routine. A timer runs a routine by handing this to a turn of its own."""
@@ -131,7 +140,7 @@ def instructions(name: str) -> typing.Optional[str]:
     # Framed as the user's own standing instruction, because that is what it is
     # — and so a routine cannot be mistaken for a fresh request from elsewhere.
     return (
-        f"The user's saved '{found['name']}' routine says: {found['steps']}\n"
+        f"{_STEPS_OPENING}{found['name']}' routine says: {found['steps']}\n"
         "Do that now using your tools, then give one short answer covering all of it."
     )
 

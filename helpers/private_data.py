@@ -1,6 +1,6 @@
 """Email and calendar contents the AI provider never sees.
 
-With `ai.hide_mail_and_calendar` on, the model still picks the Gmail or Calendar
+With `ai.hide_mail_and_calendar` on, the model still picks the mail or calendar
 job and its arguments, but the result goes to the user as it is and the model
 gets note() in its place (helpers/agent.py). The kept turn has those results
 fenced (fence), so history, the summary, recall and learning leave them out
@@ -8,8 +8,6 @@ fenced (fence), so history, the summary, recall and learning leave them out
 """
 import re
 import typing
-
-_MODULES = ("gmail", "calendar")
 
 _OPEN = "[[private]]"
 _CLOSE = "[[/private]]"
@@ -25,7 +23,9 @@ def on() -> bool:
 
 def covers(module: str) -> bool:
     """Whether what `module` reads is kept from the model right now."""
-    return module in _MODULES and on()
+    from helpers import calendar_core, mail_core
+
+    return module in mail_core.MODULES + calendar_core.MODULES and on()
 
 
 def withheld(job_name: str) -> bool:

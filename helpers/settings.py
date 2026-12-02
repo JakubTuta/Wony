@@ -24,11 +24,17 @@ MODULES: typing.List[typing.Tuple[str, str, str]] = [
     ("scheduler", "Timers & reminders", "Timers and alarms that survive a restart."),
     ("notes", "Lists", "Shopping and todo lists you can add to by asking."),
     ("weather", "Weather", "Now and the next few days, here or any city."),
+    ("maps", "Maps & places", "Places near you and how long it takes to get somewhere."),
     ("system", "Device health", "Disk space, memory, processor load and network."),
     ("spotify", "Spotify", "Play, pause, skip, search, volume."),
     ("gmail", "Gmail", "Read, search and watch your inbox."),
     ("calendar", "Google Calendar", "Events, availability and free slots."),
-    ("google_accounts", "Google accounts", "Use more than one Google account."),
+    ("outlook", "Outlook mail", "Read, search and watch your Outlook or Hotmail inbox."),
+    ("outlook_calendar", "Outlook Calendar", "Events, availability and free slots from your Microsoft calendar."),
+    ("drive", "Google Drive", "Find and read your Drive files; create and edit Docs and Sheets."),
+    ("tasks", "Google Tasks", "Your to-do list with due dates, in your Google account."),
+    ("todo", "Microsoft To Do", "Your to-do list with due dates, in your Microsoft account."),
+    ("onedrive", "OneDrive", "Find and read your OneDrive files; create documents and edit Excel sheets."),
     ("home_assistant", "Home Assistant", "Lights, blinds, thermostats, vacuums, scenes."),
     ("telegram", "Telegram", "Message Wony from your phone, and get reminders there too."),
 ]
@@ -63,7 +69,9 @@ class Field(typing.NamedTuple):
     maximum: typing.Optional[float] = None
     step: typing.Optional[float] = None
     restart: bool = False
-    module: str = ""  # only shown when this module is switched on
+    # Only shown when this module is switched on; a tuple when any of several
+    # modules (Google's and Outlook's calendar share one working day) will do.
+    module: typing.Union[str, typing.Tuple[str, ...]] = ""
     # Something the user typed about themselves: the assistant is told whether
     # it is set, never what it says (see explain). The screen still shows it.
     private: bool = False
@@ -95,20 +103,52 @@ _FIELDS: typing.List[typing.Tuple[str, typing.List[Field]]] = [
         Field("ai.history.max_turns", "Conversation memory", "number",
               "How many past exchanges it keeps in mind during a chat.",
               minimum=1, maximum=50, step=1),
+        Field("ai.smarter_answers", "Harder questions", "choice",
+              "When a question needs more than Wony can do well, it can offer to ask "
+              "Claude's Sonnet or Gemini's Pro instead. It always asks you first, and says "
+              "what will be sent. Costs more than everyday answers. Only offered for a "
+              "service whose key is saved.",
+              choices=("myself", "anthropic", "gemini"), restart=True),
         Field("ai.hide_mail_and_calendar", "Keep my email and calendar from the AI", "toggle",
               "On: Wony still finds your mail and events, but shows them to you exactly as "
               "they are, and your AI provider never sees what is in them. It can't "
-              "summarise them, answer questions about them or turn an email into an event. "
-              "Not needed with Ollama, which runs on this computer."),
+              "summarise them, answer questions about them, turn an email into an event or "
+              "send them to a smarter AI. With Ollama they stay on your own server anyway."),
     ]),
     ("What Wony may do on its own", [
         Field("modules.gmail.allow_write", "Change my mailbox", "toggle",
               "Send, reply, delete, and mark mail as read. "
               "Off: emails are saved as drafts for you to send yourself.",
               module="gmail"),
-        Field("modules.calendar.allow_write", "Change my calendar", "toggle",
+        Field("modules.calendar.allow_write", "Change my calendar and send invitations", "toggle",
+              "Create, change and delete events, and invite people to them. "
               "Off: it tells you what to add instead of adding it.",
               module="calendar"),
+        Field("modules.outlook.allow_write", "Change my Outlook mailbox", "toggle",
+              "Send, reply, delete, and mark Outlook mail as read. Off: emails are saved as "
+              "drafts for you to send yourself. Microsoft cannot take a permission back once "
+              "given, so this switch is what keeps Wony from changing your mail.",
+              module="outlook"),
+        Field("modules.outlook_calendar.allow_write", "Change my Outlook calendar and send invitations", "toggle",
+              "Create, change and delete Outlook events, and invite people to them. Off: it tells "
+              "you what to add instead of adding it. Turning it on asks Microsoft once more.",
+              module="outlook_calendar"),
+        Field("modules.drive.allow_write", "Change my Drive files", "toggle",
+              "Create Google Docs and add to Docs and Sheets. "
+              "Off: it can find and read your files only. Turning it on asks Google once more.",
+              module="drive"),
+        Field("modules.onedrive.allow_write", "Change my OneDrive files", "toggle",
+              "Create documents and add to Excel sheets. Off: it can find and read "
+              "your files only. Turning it on asks Microsoft once more.",
+              module="onedrive"),
+        Field("modules.todo.allow_write", "Change my To Do tasks", "toggle",
+              "Add, tick off, change and delete tasks in Microsoft To Do. Off: it can read your "
+              "tasks and tells you what to add. Turning it on asks Microsoft once more.",
+              module="todo"),
+        Field("modules.tasks.allow_write", "Change my tasks", "toggle",
+              "Add, tick off, change and delete tasks in Google Tasks. "
+              "Off: it can read your tasks and tells you what to add. Turning it on asks Google once more.",
+              module="tasks"),
         Field("modules.home_assistant.allow_locks", "Unlock doors and open the garage", "toggle",
               "Off: lights and blinds still work, locks and alarms do not.",
               module="home_assistant"),
@@ -140,10 +180,14 @@ _FIELDS: typing.List[typing.Tuple[str, typing.List[Field]]] = [
     ("This device", [
         Field("modules.home_assistant.base_url", "Home Assistant address", "text",
               "The same address you open in a browser.", module="home_assistant"),
+        Field("modules.maps.travel_mode", "How you usually get around", "choice",
+              "Used when you ask how long it takes to get somewhere.",
+              choices=("car", "public transport", "walking", "cycling"), module="maps"),
         Field("modules.calendar.work_start_hour", "Working day starts", "number",
-              "Used when finding free time.", minimum=0, maximum=23, step=1, module="calendar"),
+              "Used when finding free time.", minimum=0, maximum=23, step=1,
+              module=("calendar", "outlook_calendar")),
         Field("modules.calendar.work_end_hour", "Working day ends", "number",
-              minimum=1, maximum=24, step=1, module="calendar"),
+              minimum=1, maximum=24, step=1, module=("calendar", "outlook_calendar")),
         Field("kiosk.idle_minutes", "Go to the clock after", "number",
               "Minutes of nobody touching the screen before it shows the clock.",
               minimum=1, maximum=240, step=1),
@@ -160,11 +204,41 @@ _FIELDS: typing.List[typing.Tuple[str, typing.List[Field]]] = [
 
 _BY_KEY = {field.key: field for section in _FIELDS for field in section[1]}
 
+# Choice fields where null in config.yaml means "decide for me", and the word
+# the screen shows for it.
+_NULL_CHOICE = {"ai.provider": "auto", "ai.smarter_answers": "myself"}
+
+
+def _smarter_services() -> typing.List[str]:
+    from helpers.model import smarter_services
+
+    return smarter_services()
+
+
+# Fields shown only while this is true: a choice with nothing to choose between
+# (no second key saved) is not shown, so nobody is asked what cannot be done.
+_SHOWN_WHEN: typing.Dict[str, typing.Callable[[], bool]] = {
+    "ai.smarter_answers": lambda: bool(_smarter_services()),
+}
+
+
+def _modules_of(field: Field) -> typing.Tuple[str, ...]:
+    if not field.module:
+        return ()
+    return (field.module,) if isinstance(field.module, str) else tuple(field.module)
+
+
+def _shown(field: Field, enabled: typing.Collection[str]) -> bool:
+    if field.module and not any(m in enabled for m in _modules_of(field)):
+        return False
+    condition = _SHOWN_WHEN.get(field.key)
+    return condition() if condition else True
+
 
 def _current(field: Field) -> typing.Any:
     value = Config.get(field.key)
-    if field.key == "ai.provider" and not value:
-        return "auto"
+    if not value and field.key in _NULL_CHOICE:
+        return _NULL_CHOICE[field.key]
     return value
 
 
@@ -175,6 +249,9 @@ def _choices_for(field: Field, value: typing.Any) -> typing.List[str]:
     of the presets.
     """
     choices = list(field.choices)
+    if field.key == "ai.smarter_answers":
+        # Only what can be done: a service without a key is not offered.
+        choices = ["myself"] + _smarter_services()
     current = "" if value is None else str(value)
     if current and current not in choices:
         choices.append(current)
@@ -246,9 +323,9 @@ def _setting_line(title: str, field: Field, enabled: typing.Set[str]) -> str:
         parts.append(field.help if field.help.endswith((".", "!", "?")) else field.help + ".")
     parts.append(f"Under Settings → {title}.")
     parts.append("Needs a restart of Wony to apply." if field.restart else "Applies right away.")
-    if field.module and field.module not in enabled:
-        label = next((label for key, label, _ in MODULES if key == field.module), field.module)
-        parts.append(f"Only shown once {label} is switched on.")
+    if field.module and not any(m in enabled for m in _modules_of(field)):
+        names = [next((label for key, label, _ in MODULES if key == m), m) for m in _modules_of(field)]
+        parts.append(f"Only shown once {' or '.join(names)} is switched on.")
     return " ".join(parts)
 
 
@@ -297,7 +374,7 @@ def overview() -> str:
     enabled = Config.enabled_modules()
     lines = ["Settings, by section of the Settings screen:"]
     for title, fields in _FIELDS:
-        shown = [field.label for field in fields if not field.module or field.module in enabled]
+        shown = [field.label for field in fields if _shown(field, enabled)]
         if shown:
             lines.append(f"- {title}: {', '.join(shown)}")
     lines.append(
@@ -314,8 +391,11 @@ def _live_note(field: Field) -> str:
         return ""
     from helpers.registry import ServiceRegistry
 
-    note = getattr(ServiceRegistry.get_service_instance(field.module), "setting_note", None)
-    return note(field.key) if note else ""
+    for module in _modules_of(field):
+        note = getattr(ServiceRegistry.get_service_instance(module), "setting_note", None)
+        if note:
+            return note(field.key)
+    return ""
 
 
 def _describe_field(field: Field) -> typing.Dict[str, typing.Any]:
@@ -330,6 +410,7 @@ def _describe_field(field: Field) -> typing.Dict[str, typing.Any]:
         "max": field.maximum,
         "step": field.step,
         "restart": field.restart,
+        "modules": list(_modules_of(field)),
         "value": value,
     }
 
@@ -348,16 +429,15 @@ def describe() -> typing.Dict[str, typing.Any]:
     enabled = Config.enabled_modules()
     sections = []
     for title, fields in _FIELDS:
-        shown = [
-            _describe_field(field)
-            for field in fields
-            if not field.module or field.module in enabled
-        ]
+        shown = [_describe_field(field) for field in fields if _shown(field, enabled)]
         if shown:
             sections.append({"title": title, "fields": shown})
 
+    from helpers import usage
+
     return {
         "sections": sections,
+        "usage": usage.describe(),
         "modules": [
             {"key": key, "label": label, "help": help_text, "enabled": key in enabled}
             for key, label, help_text in MODULES
@@ -411,7 +491,7 @@ def _coerce(field: Field, value: typing.Any) -> typing.Any:
     if field.kind == "choice":
         if text not in _choices_for(field, _current(field)):
             raise SettingsError(f"{field.label} must be one of: {', '.join(field.choices)}.")
-        if field.key == "ai.provider" and text == "auto":
+        if text == _NULL_CHOICE.get(field.key):
             return None
         # Home screen columns is a choice of numbers and must stay one in the file.
         return int(text) if text.isdigit() else text

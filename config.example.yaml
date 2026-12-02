@@ -26,15 +26,22 @@ ai:
   # Which service answers: anthropic, gemini, ollama, or null to use whichever
   # key is in .env (Anthropic first). Claude and Gemini always use their fastest
   # model. Claude isn't used to train Anthropic's models; Gemini's free tier is
-  # reviewed and used to train Google's (a paid key isn't); Ollama is a server
-  # you run yourself, so nothing goes to a cloud.
+  # reviewed and used to train Google's (a paid key isn't); Ollama runs on this
+  # Pi or on another machine of yours, so nothing goes to a cloud. For Ollama on
+  # another machine, OLLAMA_HOST in .env is its address (setup asks).
   provider: null
-  ollama_model: "llama3.1"  # only used with ollama
+  ollama_model: "llama3.1"  # only used with ollama; pick a model that supports tools
   history:
     max_turns: 5   # how many past exchanges Wony keeps in mind during a chat
+  # When a question needs more than Wony can do well (a small model on this
+  # device especially), offer to ask Claude's Sonnet ("anthropic") or Gemini's
+  # Pro ("gemini") instead. Needs that service's key in .env. It always asks first,
+  # says what will be sent, and costs more than everyday answers. null: never.
+  smarter_answers: null
   # Show your email and calendar to you exactly as they are, so your AI provider
-  # never sees what is in them. Wony then can't summarise them or answer
-  # questions about them. Not needed with Ollama, which runs on this computer.
+  # never sees what is in them. Wony then can't summarise them, answer questions
+  # about them or send them to a smarter AI. With Ollama they stay on your own
+  # network anyway.
   hide_mail_and_calendar: false
 
 # Which features are on. A feature that is missing a key or a sign-in tells you
@@ -45,11 +52,17 @@ enabled_modules:
   - scheduler      # timers, alarms and reminders
   - notes          # shopping and todo lists
   - weather        # weather now and the next few days
+  # - maps           # places near you and travel times
   # - system         # disk space, memory, processor load, temperature
   # - spotify        # play, pause, skip, search, volume
   # - gmail          # read, search and write email
   # - calendar       # your Google Calendar
-  # - google_accounts  # add and sign in to Google accounts from the screen
+  # - drive          # find and read your Google Drive files, edit Docs and Sheets
+  # - tasks          # your Google Tasks to-do list
+  # - outlook        # read, search and write Outlook / Hotmail email
+  # - outlook_calendar # your Microsoft calendar
+  # - todo           # your Microsoft To Do list
+  # - onedrive       # find and read your OneDrive files, edit Excel sheets
   # - home_assistant # lights, blinds, heating and more through Home Assistant
   # - telegram       # message Wony from your phone
 
@@ -70,9 +83,36 @@ modules:
   calendar:
     work_start_hour: 9        # your working day, used when finding free time
     work_end_hour: 18
-    # Let Wony create, change and delete events. While off it tells you what
-    # to add instead.
+    # Let Wony create, change and delete events, and send invitations to the
+    # people on them. While off it tells you what to add instead.
     allow_write: false
+  drive:
+    # Let Wony create Google Docs and add to Docs and Sheets. While off it can
+    # find and read your files, and tells you what it would write.
+    allow_write: false
+  tasks:
+    # Let Wony add, tick off, change and delete tasks. While off it can read
+    # them, and tells you what to add instead.
+    allow_write: false
+  outlook:
+    # Let Wony send, reply, delete and mark Outlook mail as read. While off it
+    # saves emails as drafts for you to send yourself.
+    allow_write: false
+  outlook_calendar:
+    # Let Wony create, change and delete Outlook events, and invite people.
+    # While off it tells you what to add instead.
+    allow_write: false
+  todo:
+    # Let Wony add, tick off, change and delete tasks in Microsoft To Do. While
+    # off it can read them, and tells you what to add instead.
+    allow_write: false
+  onedrive:
+    # Let Wony create documents and add to Excel sheets. While off it can find
+    # and read your files, and tells you what it would write.
+    allow_write: false
+  maps:
+    # How you usually get around: car, public transport, walking or cycling.
+    travel_mode: "car"
   telegram:
     # The chat Wony answers. Leave empty: Settings shows a code, and the first
     # chat to send it to your bot is paired. Clear it to pair again.

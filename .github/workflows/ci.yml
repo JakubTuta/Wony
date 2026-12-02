@@ -18,7 +18,7 @@ jobs:
           cache-dependency-path: requirements/*.txt
 
       # Core plus what the tests import directly: the web server and the Google
-      # libraries. The other optional modules gate themselves off when their
+      # and Microsoft libraries. The other optional modules gate themselves off when their
       # dependencies are absent, which is the path CI should exercise.
       - name: Install core dependencies
         run: |
@@ -26,6 +26,7 @@ jobs:
           pip install -r requirements/core.txt
           pip install -r requirements/server.txt
           pip install -r requirements/google.txt
+          pip install -r requirements/microsoft.txt
 
       - name: Byte-compile
         run: python -m compileall -q helpers modules tests wony.py setup.py kiosk/tools

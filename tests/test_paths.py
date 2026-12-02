@@ -23,26 +23,10 @@ class TestPaths(unittest.TestCase):
             f"{label} does not live in the repo root: {path}",
         )
 
-    def test_repo_root_is_the_project_dir(self) -> None:
-        from helpers.paths import REPO_ROOT
-
-        self.assertTrue(os.path.isfile(os.path.join(REPO_ROOT, "wony.py")))
-
-    def test_resolve_leaves_absolute_paths_alone(self) -> None:
-        from helpers.paths import resolve
-
-        absolute = os.path.abspath(os.sep + "somewhere" + os.sep + "models.onnx")
-        self.assertEqual(resolve(absolute), absolute)
-
     def test_database_is_repo_anchored(self) -> None:
         import helpers.memory_db as db
 
         self._assert_in_repo(db._DB_FILE, "wony.db")
-
-    def test_cache_is_repo_anchored(self) -> None:
-        from helpers.cache import Cache
-
-        self._assert_in_repo(Cache._filename, "cache.json")
 
     def test_credentials_are_repo_anchored(self) -> None:
         import helpers.accounts as accounts

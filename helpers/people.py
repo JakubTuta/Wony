@@ -1,14 +1,13 @@
 """Everything Wony can find about one person, gathered when asked.
 
 Nothing new is stored: the facts the user told Wony, the latest mail and
-meetings with them, and past conversations that name them are already there — "what's going on with Anna" just has to look in all of them.
-Each part is allowed to come back empty; one service being down must not lose
+meetings with them, and past conversations that name them are already there —
+"what's going on with Anna" just has to look in all of them. Each part is allowed to come back empty; one service being down must not lose
 the rest.
 """
 import typing
 
 from helpers.logger import logger
-from helpers.registry import ServiceRegistry
 from helpers.untrusted import wrap
 
 _MAIL_DAYS = 30
@@ -45,17 +44,13 @@ def recent_mail(people: typing.List[str], days: int = _MAIL_DAYS, limit: int = _
     """Subjects of the latest mail to or from any of `people`, one line. Not
     fenced: the caller does that, once (the meeting prep in helpers/triggers.py
     fences its whole announcement)."""
-    from helpers.config import Config
+    from helpers import mail_core
 
-    gmail = ServiceRegistry.get_service_instance("gmail")
-    if gmail is None or not people or not Config.is_module_enabled("gmail"):
+    if not people:
         return ""
-    # Gmail's own OR syntax in one query: one round trip for everyone.
-    who = " OR ".join(f"from:{person} OR to:{person}" for person in people)
-    try:
-        messages = gmail.search_messages(f"({who}) newer_than:{days}d", max_results=limit, folder="anywhere")
-    except Exception:
-        return ""
+    messages = mail_core.search_all(
+        mail_core.MailQuery(participants=people, days=days, folder="anywhere"), max_results=limit,
+    )
     if not messages:
         return ""
     subjects = ", ".join(f"'{m.subject.strip() or '(no subject)'}'" for m in messages)
@@ -73,32 +68,35 @@ def _facts(name: str) -> str:
 
 
 def _mail(name: str) -> str:
-    from helpers import private_data
+    from helpers import mail_core, private_data
     from helpers.config import Config
 
-    if private_data.covers("gmail") and Config.is_module_enabled("gmail"):
+    if any(Config.is_module_enabled(m) and private_data.covers(m) for m in mail_core.MODULES):
         return _KEPT_FROM_AI.format(what="Mail with them", ask="their emails")
     line = recent_mail([name])
     return wrap(line, "email subjects") if line else ""
 
 
 def _meetings(name: str) -> str:
-    from helpers import private_data
-    from helpers.config import Config
+    from helpers import calendar_core, private_data
 
-    calendar = ServiceRegistry.get_service_instance("calendar")
-    if calendar is None or not Config.is_module_enabled("calendar"):
+    cores = calendar_core.services()
+    if not cores:
         return ""
-    if private_data.covers("calendar"):
+    if any(private_data.covers(m) for m in calendar_core.MODULES):
         return _KEPT_FROM_AI.format(what="Meetings with them", ask="events with them")
-    events = calendar.events_with(name, days=_MEETING_DAYS)
+    events = []
+    for core in cores:
+        # One calendar being down must not lose the other's meetings.
+        try:
+            events.extend(core.events_with(name, days=_MEETING_DAYS))
+        except Exception as e:
+            logger.log_error(str(e), "people.meetings")
     if not events:
         return ""
     lines = []
-    for event in events:
-        start = event.get("start", {})
-        when = (start.get("dateTime") or start.get("date") or "")[:16].replace("T", " ")
-        lines.append(f"- {when} {event.get('summary', 'Untitled event')}")
+    for event in sorted(events, key=lambda e: e.start):
+        lines.append(f"- {event.start[:16].replace('T', ' ')} {event.title}")
     return "Meetings with them (a month either side): " + wrap("\n".join(lines), "calendar")
 
 

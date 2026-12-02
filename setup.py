@@ -9,7 +9,7 @@ environment, installs only the dependencies for the features you choose,
 writes .env / config.yaml and the required folders, installs the touch panel's
 system packages with apt, then asks for every API key, credentials file, permission and
 preference those features need — checking each key against the service and
-running the Spotify and Google sign-ins right here. The preferences are the
+running the Spotify, Google and Microsoft sign-ins right here. The preferences are the
 same ones the Settings screen offers, asked in the screen's own words.
 
 Re-run any time to add/remove modules: it reuses an existing venv, keeps your
@@ -22,10 +22,10 @@ Just the keys, sign-ins and preferences, for finishing a service you skipped
 or signing in again later. Nothing is installed.
 
 The installer itself is stdlib only; the configure step runs after the install
-and may use what it put there (the app's own config reader, the Spotify and
-Google sign-in paths). The feature menu is a scrollable arrow-key checklist
-(space to toggle, enter to confirm); on a non-interactive terminal it falls
-back to a numeric toggle prompt.
+and may use what it put there (the app's own config reader, the Spotify, Google
+and Microsoft sign-in paths). The feature menu is a scrollable arrow-key
+checklist (space to toggle, enter to confirm); on a non-interactive terminal it
+falls back to a numeric toggle prompt.
 """
 
 import io
@@ -177,13 +177,68 @@ FEATURES = [
         "you in. Writing stays off until you allow it.",
     },
     {
-        "key": "google_accounts",
-        "label": "Google account manager",
-        "reqs": [],
-        "module": "google_accounts",
+        "key": "outlook",
+        "label": "Outlook mail",
+        "reqs": ["microsoft.txt"],
+        "module": "outlook",
         "default": False,
-        "desc": "Add, sign in to and switch Google accounts from the screen.",
-        "needs": "Builds on Gmail/Calendar — enable one of those too.",
+        "desc": "Read, search and watch your Outlook or Hotmail inbox.",
+        "needs": "A Microsoft account — setup signs you in. Sending stays off until you allow it.",
+    },
+    {
+        "key": "outlook_calendar",
+        "label": "Outlook Calendar",
+        "reqs": ["microsoft.txt"],
+        "module": "outlook_calendar",
+        "default": False,
+        "desc": "Read events, check availability, find free slots on your Microsoft calendar.",
+        "needs": "A Microsoft account — setup signs you in. Writing stays off until you allow it.",
+    },
+    {
+        "key": "drive",
+        "label": "Google Drive, Docs & Sheets",
+        "reqs": ["google.txt"],
+        "module": "drive",
+        "default": False,
+        "desc": "Find and read your Drive files; create and edit Docs and Sheets.",
+        "needs": "The same Google OAuth client file as Gmail. Read only until you allow changes.",
+    },
+    {
+        "key": "tasks",
+        "label": "Google Tasks",
+        "reqs": ["google.txt"],
+        "module": "tasks",
+        "default": False,
+        "desc": "Your to-do list with due dates, in your Google account.",
+        "needs": "The same Google OAuth client file as Gmail. Changing tasks stays off until you allow it.",
+    },
+    {
+        "key": "todo",
+        "label": "Microsoft To Do",
+        "reqs": ["microsoft.txt"],
+        "module": "todo",
+        "default": False,
+        "desc": "Your to-do list with due dates, in your Microsoft account.",
+        "needs": "A Microsoft account. Changing tasks stays off until you allow it.",
+    },
+    {
+        "key": "onedrive",
+        "label": "OneDrive",
+        "reqs": ["microsoft.txt"],
+        "module": "onedrive",
+        "default": False,
+        "desc": "Find and read your OneDrive files; create documents and edit Excel sheets.",
+        "needs": "A Microsoft account. Read only until you allow changes.",
+    },
+    {
+        "key": "maps",
+        "label": "Maps & places",
+        "reqs": [],
+        "module": "maps",
+        "default": True,
+        "desc": "Places near you and travel times. Free through OpenStreetMap.",
+        "needs": "Nothing for the basics. A Google Maps key (needs a billing account) adds "
+        "ratings, open-now, live traffic and public transport — setup explains.",
     },
     {
         "key": "home_assistant",
@@ -209,12 +264,12 @@ FEATURES = [
     },
     {
         "key": "semantic",
-        "label": "Semantic memory (RAG recall)",
+        "label": "Better memory (find things by meaning)",
         "reqs": ["semantic.txt"],
         "module": None,
         "default": False,
-        "desc": "Smarter long-term memory recall using embeddings (fastembed).",
-        "needs": "",
+        "desc": "Finds past conversations by what they mean, not only by exact words.",
+        "needs": "Downloads a small model the first time it is used.",
     },
 ]
 
@@ -224,6 +279,12 @@ PROBE = {
     "scheduler": "apscheduler",
     "gmail": "googleapiclient",
     "calendar": "googleapiclient",
+    "drive": "googleapiclient",
+    "tasks": "googleapiclient",
+    "outlook": "msal",
+    "outlook_calendar": "msal",
+    "todo": "msal",
+    "onedrive": "msal",
     "semantic": "fastembed",
     "system": "psutil",
 }
@@ -776,12 +837,16 @@ def configure(chosen):
     step_ai(env, pending)
     if "weather" in keys:
         step_weather(env, pending)
+    if "maps" in keys:
+        step_maps(env)
     if "spotify" in keys:
         step_spotify(env, pending)
-    if "calendar" in keys:
+    if keys & {"calendar", "outlook_calendar"}:
         step_working_day()
-    if keys & {"gmail", "calendar"}:
+    if keys & GOOGLE_FEATURES:
         step_google(keys, pending)
+    if keys & MICROSOFT_FEATURES:
+        step_microsoft(keys, pending)
     if "home_assistant" in keys:
         step_home_assistant(env, pending)
     if "telegram" in keys:
@@ -812,7 +877,7 @@ def step_assistant():
 
 # ── AI provider ───────────────────────────────────────────────────────────────
 
-_OLLAMA_TAGS = "http://127.0.0.1:11434/api/tags"
+_OLLAMA_PORT = "11434"
 
 
 def check_anthropic(key):
@@ -839,6 +904,16 @@ def step_ai(env, pending):
     section("AI provider — Wony cannot answer anything without one")
     _choose_provider(env, pending)
     ask_setting("ai.history.max_turns")
+    _offer_smarter_answers()
+
+
+def _offer_smarter_answers():
+    """Only when it can be done: it needs a saved key to ask."""
+    repo_on_path()
+    from helpers.model import smarter_services
+
+    if smarter_services():
+        ask_setting("ai.smarter_answers")
 
 
 def _choose_provider(env, pending):
@@ -847,7 +922,7 @@ def _choose_provider(env, pending):
         [
             ("Anthropic (Claude) — paid, best answers, not used to train their models", "anthropic"),
             ("Google Gemini — free tier reviewed and used to train Google's models; a paid key isn't", "gemini"),
-            ("Ollama — a server you run yourself, no key, nothing goes to a cloud", "ollama"),
+            ("Ollama — runs on this Pi or another machine of yours, no key, nothing goes to a cloud", "ollama"),
             ("Decide later", ""),
         ],
         default=_ai_default(env),
@@ -856,7 +931,7 @@ def _choose_provider(env, pending):
         pending.append("AI provider: none chosen — Wony cannot answer until one is set.")
         return
     if provider == "ollama":
-        _setup_ollama(pending)
+        _setup_ollama(env, pending)
         return
 
     variable, where, check = _AI_PROVIDERS[provider]
@@ -877,11 +952,23 @@ def _ai_default(env):
     return {"anthropic": 1, "gemini": 2, "ollama": 3}.get(provider, 1)
 
 
-def _ollama_models():
-    """Model names Ollama holds locally, or None when it is not running."""
+def _ollama_url(address):
+    """The server's address as the Ollama client will call it: "" is this device,
+    a bare "192.168.1.20" gets Ollama's port, and an address with a scheme is
+    taken as typed (https://host means port 443)."""
+    address = address.strip().rstrip("/")
+    if not address:
+        return f"http://127.0.0.1:{_OLLAMA_PORT}"
+    if "://" in address:
+        return address
+    return f"http://{address}" if ":" in address.rsplit("]", 1)[-1] else f"http://{address}:{_OLLAMA_PORT}"
+
+
+def _ollama_models(url):
+    """Model names the server at `url` holds, or None when it does not answer."""
     import json
 
-    status, body = http_request(_OLLAMA_TAGS, timeout=5)
+    status, body = http_request(url + "/api/tags", timeout=5)
     if status != 200:
         return None
     try:
@@ -890,15 +977,28 @@ def _ollama_models():
         return []
 
 
-def _setup_ollama(pending):
-    models = _ollama_models()
-    if models is None:
-        warn("Ollama is not answering on this machine.")
-        note("A Pi is slow at this — a server on the network is the usual answer.")
-        pending.append("Ollama: not running — start it, then: ollama pull llama3.1")
+def _setup_ollama(env, pending):
+    note("Ollama can run on this Pi (small models only: a 3 billion parameter model such as")
+    note("llama3.2:3b is the realistic size) or on another machine on your network.")
+    note("Pick a model that supports tools — Wony needs them to run its jobs.")
+    address = ask(
+        "Where does Ollama run? Enter for this Pi, or an address like 192.168.1.20",
+        env.get("OLLAMA_HOST", ""),
+    )
+    url = _ollama_url(address)
+    models = _ollama_models(url)
+    if models is None and not address:
+        warn("Ollama is not answering on this Pi.")
+        note("Install it with:  curl -fsSL https://ollama.com/install.sh | sh")
+        pending.append("Ollama: not running — install it, then: ollama pull llama3.2:3b")
+    elif models is None:
+        warn(f"Nothing answers at {url}.")
+        note("On that machine Ollama must listen on the network: OLLAMA_HOST=0.0.0.0 ollama serve")
+        pending.append(f"Ollama: {url} is not answering — start it there, then run setup configure again.")
     elif not models:
         warn("Ollama is running but has no models downloaded.")
-        pending.append("Ollama: no model downloaded — run: ollama pull llama3.1")
+        pending.append("Ollama: no model downloaded — run: ollama pull llama3.2:3b")
+    env_set({"OLLAMA_HOST": address})
 
     if models:
         model = choose(
@@ -1004,7 +1104,16 @@ def _spotify_sign_in(pending):
         pending.append("Spotify: sign-in unfinished — run './wony.sh setup configure'.")
 
 
-# ── Google (Gmail and Calendar) ───────────────────────────────────────────────
+# ── Google (Gmail, Calendar, Drive and Tasks) ─────────────────────────────────
+
+# The Google APIs each module talks to, as named in the Cloud Console library.
+_GOOGLE_APIS = {
+    "gmail": ["Gmail API"],
+    "calendar": ["Google Calendar API"],
+    "drive": ["Google Drive API", "Google Docs API", "Google Sheets API"],
+    "tasks": ["Google Tasks API"],
+}
+GOOGLE_FEATURES = set(_GOOGLE_APIS)
 
 _GOOGLE_SIGN_IN_NOTES = (
     "Google will say it 'hasn't verified this app'. It is your own app: click",
@@ -1012,24 +1121,27 @@ _GOOGLE_SIGN_IN_NOTES = (
     "per account; the browser opens on the panel with a keyboard and closes itself.",
 )
 
-_GOOGLE_STEPS = (
-    "1. Open console.cloud.google.com and pick (or create) a project.",
-    "2. APIs & Services → Library: enable 'Gmail API' and 'Google Calendar API'.",
-    "3. OAuth consent screen: choose 'External', then press 'Publish app' so it is",
-    "   In production. It stays unverified, which is fine for your own account —",
-    "   in Testing, Google would sign Wony out every 7 days.",
-    "4. Credentials → Create credentials → OAuth client ID → Desktop app → Download JSON.",
-)
+def _google_steps(keys):
+    apis = [api for module in sorted(keys & GOOGLE_FEATURES) for api in _GOOGLE_APIS[module]]
+    return (
+        "1. Open console.cloud.google.com and pick (or create) a project.",
+        f"2. APIs & Services → Library: enable {', '.join(repr(a) for a in apis)}.",
+        "3. OAuth consent screen: choose 'External', then press 'Publish app' so it is",
+        "   In production. It stays unverified, which is fine for your own account —",
+        "   in Testing, Google would sign Wony out every 7 days.",
+        "4. Credentials → Create credentials → OAuth client ID → Desktop app → Download JSON.",
+    )
 
 
 def step_google(keys, pending):
-    section("Google — Gmail and Calendar")
-    ask_setting("ai.hide_mail_and_calendar")
-    if not os.path.exists(GOOGLE_CREDENTIALS) and not _install_google_credentials():
+    wants = keys & GOOGLE_FEATURES
+    section("Google — " + ", ".join(sorted(w.capitalize() for w in wants)))
+    if wants & {"gmail", "calendar"}:
+        ask_setting("ai.hide_mail_and_calendar")
+    if not os.path.exists(GOOGLE_CREDENTIALS) and not _install_google_credentials(keys):
         pending.append("Google: credentials/google_credentials.json is still missing.")
         return
 
-    wants = keys & {"gmail", "calendar"}
     # Before signing in: the switches decide what Google is asked for, and
     # switching one on afterwards would mean a second consent screen.
     if "gmail" in wants:
@@ -1039,8 +1151,18 @@ def step_google(keys, pending):
         )
     if "calendar" in wants:
         gate(
-            "May Wony create, change and delete calendar events?",
+            "May Wony create, change and delete calendar events, and send invitations?",
             "modules.calendar.allow_write",
+        )
+    if "drive" in wants:
+        gate(
+            "May Wony create and change files in your Google Drive? (off: read only)",
+            "modules.drive.allow_write",
+        )
+    if "tasks" in wants:
+        gate(
+            "May Wony add, tick off and delete tasks in your Google Tasks? (off: read only)",
+            "modules.tasks.allow_write",
         )
 
     for line in _GOOGLE_SIGN_IN_NOTES:
@@ -1051,11 +1173,11 @@ def step_google(keys, pending):
         pending.append("Google: not signed in — run './wony.sh setup configure'.")
 
 
-def _install_google_credentials():
+def _install_google_credentials(keys):
     """Put the downloaded OAuth client file where the app looks for it."""
     import shutil
 
-    for line in _GOOGLE_STEPS:
+    for line in _google_steps(keys):
         print("  " + line)
 
     found = _downloaded_google_json()
@@ -1114,17 +1236,81 @@ def _google_sign_in(pending):
     repo_on_path()
     try:
         from helpers import google_auth
-        from helpers.accounts import GoogleAccounts
+        from helpers.accounts import Accounts
         from helpers.config import Config
 
         Config.load()  # the switches just answered decide what is asked for
-        name = GoogleAccounts.get_primary() or GoogleAccounts.add_account("primary")
+        name = Accounts.primary("google") or Accounts.add_account("primary", "google")
         email = google_auth.sign_in(name)
     except Exception as e:
         warn(f"Google sign-in did not finish: {e}")
         pending.append(f"Google: sign-in failed — {e}")
         return
     ok(f"Signed in as {email}." if email else "Signed in to Google.")
+
+
+# ── Microsoft (Outlook, To Do and OneDrive) ───────────────────────────────────
+
+MICROSOFT_FEATURES = {"outlook", "outlook_calendar", "todo", "onedrive"}
+
+
+def step_microsoft(keys, pending):
+    wants = keys & MICROSOFT_FEATURES
+    section("Microsoft — " + ", ".join(sorted(w.replace("_", " ").title() for w in wants)))
+    if wants & {"outlook", "outlook_calendar"} and not keys & {"gmail", "calendar"}:
+        ask_setting("ai.hide_mail_and_calendar")
+
+    # Before signing in: the switches decide what Microsoft is asked for, and
+    # switching one on afterwards would mean a second consent screen.
+    if "outlook" in wants:
+        gate(
+            "May Wony send and delete Outlook email? (off: it saves drafts for you)",
+            "modules.outlook.allow_write",
+        )
+    if "outlook_calendar" in wants:
+        gate(
+            "May Wony create, change and delete Outlook events, and send invitations?",
+            "modules.outlook_calendar.allow_write",
+        )
+    if "todo" in wants:
+        gate(
+            "May Wony add, tick off and delete tasks in Microsoft To Do? (off: read only)",
+            "modules.todo.allow_write",
+        )
+    if "onedrive" in wants:
+        gate(
+            "May Wony create and change files in your OneDrive? (off: read only)",
+            "modules.onedrive.allow_write",
+        )
+
+    note("Microsoft cannot take a permission back once you give it, so these answers are")
+    note("what keeps Wony from changing things. Remove Wony later at account.microsoft.com.")
+    if confirm("Sign in to your Microsoft account now? This opens a browser.", default=True):
+        _microsoft_sign_in(pending)
+    else:
+        pending.append("Microsoft: not signed in — run './wony.sh setup configure'.")
+
+
+def _microsoft_sign_in(pending):
+    """One consent for every Microsoft feature, through the same call the
+    'authorize' job and the Sign in again button make."""
+    repo_on_path()
+    try:
+        from helpers import microsoft_auth
+        from helpers.accounts import Accounts
+        from helpers.config import Config
+
+        Config.load()  # the switches just answered decide what is asked for
+        problem = microsoft_auth.unavailable()
+        if problem:
+            raise RuntimeError(problem)
+        name = Accounts.primary("microsoft") or Accounts.add_account("microsoft", "microsoft")
+        email = microsoft_auth.sign_in(name)
+    except Exception as e:
+        warn(f"Microsoft sign-in did not finish: {e}")
+        pending.append(f"Microsoft: sign-in failed — {e}")
+        return
+    ok(f"Signed in as {email}." if email else "Signed in to Microsoft.")
 
 
 # ── Home Assistant and starting at boot ───────────────────────────────────────
@@ -1188,6 +1374,45 @@ def step_working_day():
     section("Your working day")
     ask_setting("modules.calendar.work_start_hour")
     ask_setting("modules.calendar.work_end_hour")
+
+
+def check_google_maps(key):
+    """The "IDs only" Text Search field mask is free, so checking costs nothing."""
+    return http_request(
+        "https://places.googleapis.com/v1/places:searchText",
+        {"X-Goog-Api-Key": key, "X-Goog-FieldMask": "places.id"},
+        payload={"textQuery": "pharmacy", "pageSize": 1},
+    )[0]
+
+
+_MAPS_KEY_STEPS = (
+    "1. console.cloud.google.com -> Billing: add a billing account (a card is required).",
+    "   Google gives a free monthly allowance; Wony counts its requests and goes back",
+    "   to OpenStreetMap before the allowance runs out.",
+    "2. APIs & Services -> Library: enable 'Places API (New)' and 'Routes API'.",
+    "3. Credentials -> Create credentials -> API key. Restrict it to those two APIs.",
+    "4. Optional: Quotas -> set a daily cap, so nothing can ever cost money.",
+)
+
+
+def step_maps(env):
+    section("Maps & places")
+    note("Works now, free, through OpenStreetMap: places near you, addresses, travel")
+    note("time by car, bike or on foot, and map links. OpenStreetMap has no ratings,")
+    note("no live traffic and no public transport, and opening hours are often missing.")
+    print("\n  A Google Maps key adds ratings, open-now, live traffic and public transport:")
+    for line in _MAPS_KEY_STEPS:
+        print("  " + line)
+    key = ask_key(
+        "GOOGLE_MAPS_API_KEY",
+        "console.cloud.google.com (optional — Enter keeps OpenStreetMap)",
+        env.get("GOOGLE_MAPS_API_KEY", ""),
+        check_google_maps,
+        rejected_note="A new key can take a few minutes to start working. Check both APIs are enabled.",
+    )
+    if key:
+        env_set({"GOOGLE_MAPS_API_KEY": key})
+    ask_setting("modules.maps.travel_mode")
 
 
 def step_device(keys):

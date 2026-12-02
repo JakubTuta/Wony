@@ -12,7 +12,7 @@ _MISSING = object()
 # enabled_modules and never appear on the settings page — before this they only
 # stayed on because their jobs passed module_name=None, which left them with a
 # blank badge in the UI and in `what can you do`.
-ALWAYS_ON = ("ai", "status", "employer")
+ALWAYS_ON = ("ai", "status", "employer", "accounts")
 
 
 class ProactiveSettings(BaseModel):
@@ -63,6 +63,9 @@ class AiSettings(BaseModel):
     # Gmail and Calendar results go to the user as they are and never to the
     # model (helpers/private_data.py). Off by default: it costs summaries.
     hide_mail_and_calendar: bool = False
+    # Which service a hard question may be handed to, after the user says yes each
+    # time (modules/ai.py). Null: Wony answers everything itself.
+    smarter_answers: typing.Optional[str] = None
 
 
 class ServerSettings(BaseModel):
@@ -92,6 +95,35 @@ class CalendarSettings(BaseModel):
     allow_write: bool = False
 
 
+class OutlookSettings(BaseModel):
+    allow_write: bool = False
+
+
+class OutlookCalendarSettings(BaseModel):
+    allow_write: bool = False
+
+
+class DriveSettings(BaseModel):
+    allow_write: bool = False
+
+
+class TasksSettings(BaseModel):
+    allow_write: bool = False
+
+
+class TodoSettings(BaseModel):
+    allow_write: bool = False
+
+
+class OnedriveSettings(BaseModel):
+    allow_write: bool = False
+
+
+class MapsSettings(BaseModel):
+    # car | public transport | walking | cycling (modules/maps.py reads aliases).
+    travel_mode: str = "car"
+
+
 class TelegramSettings(BaseModel):
     # The one Telegram chat Wony answers, filled in when pairing succeeds. A
     # hand-typed YAML number would otherwise be rejected as not-a-string.
@@ -109,6 +141,13 @@ class ModulesSettings(BaseModel):
     home_assistant: HomeAssistantSettings = Field(default_factory=HomeAssistantSettings)
     gmail: GmailSettings = Field(default_factory=GmailSettings)
     calendar: CalendarSettings = Field(default_factory=CalendarSettings)
+    outlook: OutlookSettings = Field(default_factory=OutlookSettings)
+    outlook_calendar: OutlookCalendarSettings = Field(default_factory=OutlookCalendarSettings)
+    drive: DriveSettings = Field(default_factory=DriveSettings)
+    tasks: TasksSettings = Field(default_factory=TasksSettings)
+    todo: TodoSettings = Field(default_factory=TodoSettings)
+    onedrive: OnedriveSettings = Field(default_factory=OnedriveSettings)
+    maps: MapsSettings = Field(default_factory=MapsSettings)
     telegram: TelegramSettings = Field(default_factory=TelegramSettings)
 
 
@@ -156,8 +195,8 @@ class AppSettings(BaseSettings):
         settings_cls: type[BaseSettings],
         init_settings: PydanticBaseSettingsSource,
         env_settings: PydanticBaseSettingsSource,
-        dotenv_settings: PydanticBaseSettingsSource,  # noqa: ARG003
-        file_secret_settings: PydanticBaseSettingsSource,  # noqa: ARG003
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
     ) -> tuple[PydanticBaseSettingsSource, ...]:
         sources: list[PydanticBaseSettingsSource] = [init_settings, env_settings]
         if cls._yaml_file:

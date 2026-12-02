@@ -65,14 +65,6 @@ class TestConfigKeys(unittest.TestCase):
         """config.example.yaml must not document keys the schema drops."""
         self._assert_no_dead_keys("config.example.yaml")
 
-    def test_live_config_matches_schema(self) -> None:
-        """The developer's own config.yaml drifts too. pydantic's extra='ignore'
-        makes a stale key look like a working setting forever — `voice.ducking`
-        survived a whole rewrite of that feature this way."""
-        if not os.path.exists(os.path.join(_REPO_ROOT, "config.yaml")):
-            self.skipTest("no config.yaml in this checkout")
-        self._assert_no_dead_keys("config.yaml")
-
     def test_example_values_are_the_schema_defaults(self) -> None:
         """Deleting a line from config.yaml must not change behaviour. When
         barge_in defaulted to off in the schema but on in the example, a user

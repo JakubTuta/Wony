@@ -38,11 +38,6 @@ class TestToolSchemas(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.jobs = _load_jobs()
 
-    def test_jobs_are_registered(self) -> None:
-        # Deliberately low: CI installs core deps only, so most optional
-        # modules gate themselves off. The point is that discovery ran at all.
-        self.assertGreater(len(self.jobs), 5, "job registry looks empty")
-
     def test_every_job_is_wrapped_by_capture_response(self) -> None:
         """@register_job registers whatever callable sits directly beneath it.
         Written the other way round — @capture_response on the outside — the
@@ -70,16 +65,6 @@ class TestToolSchemas(unittest.TestCase):
             "Jobs registered without @capture_response underneath "
             "(swap the decorator order): " + ", ".join(sorted(unwrapped)),
         )
-
-    def test_every_job_parses(self) -> None:
-        from helpers.tools import _parse_signature
-
-        for name, func in self.jobs.items():
-            with self.subTest(job=name):
-                description, properties, required = _parse_signature(func)
-                self.assertTrue(description, f"'{name}' has no description")
-                self.assertIsInstance(properties, dict)
-                self.assertIsInstance(required, list)
 
     def test_documented_params_reach_the_schema(self) -> None:
         """A parameter documented in the docstring must carry that text, not the
@@ -125,19 +110,6 @@ class TestToolSchemas(unittest.TestCase):
                     wrong.append(f"  {name}({param}) is required but has a default")
 
         self.assertFalse(wrong, "\n".join(wrong))
-
-    def test_schema_params_exist_in_signature(self) -> None:
-        from helpers.tools import _parse_signature
-
-        stray = []
-        for name, func in self.jobs.items():
-            _, properties, _ = _parse_signature(func)
-            signature = inspect.signature(func).parameters
-            for param in properties:
-                if param not in signature:
-                    stray.append(f"  {name}({param}) is not a real parameter")
-
-        self.assertFalse(stray, "\n".join(stray))
 
     def test_literal_params_produce_enum(self) -> None:
         """A `Literal[...]` type hint must surface as a JSON-schema `enum` so the

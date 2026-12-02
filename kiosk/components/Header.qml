@@ -14,6 +14,8 @@ Item {
     signal toggleEdit()
     signal openNotifications()
     signal openSystem()
+    signal openInbox()
+    signal openForecast()
 
     height: 96
 
@@ -66,6 +68,16 @@ Item {
         }
     }
 
+    // Tap the date and weather for the next few days.
+    MouseArea {
+        objectName: "forecastTap"
+        x: 32 + clockText.width + 28
+        width: root.width - 32 - 28 - clockText.width - actions.width - 24 - 32
+        height: parent.height
+        enabled: Live.weather.data !== null
+        onClicked: root.openForecast()
+    }
+
     Row {
         id: actions
         anchors.right: parent.right
@@ -95,6 +107,38 @@ Item {
                 anchors.centerIn: parent
                 text: root.editing ? "Done" : "Edit"
                 font.weight: Font.DemiBold
+            }
+        }
+
+        // Only while a mail module answers: with none switched on there is no inbox.
+        Pressable {
+            id: mailButton
+            readonly property var inbox: Live.inbox.data
+            readonly property int unread: inbox ? inbox.unread_total : 0
+            objectName: "mailButton"
+            visible: inbox !== null
+            width: Math.max(64, mailRow.implicitWidth + 44)
+            height: 64
+            radius: 32
+            color: unread > 0 ? Theme.surface2 : Theme.surface
+            onClicked: root.openInbox()
+
+            Row {
+                id: mailRow
+                anchors.centerIn: parent
+                spacing: 8
+
+                Icon {
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: "mail"
+                    size: 22
+                    color: mailButton.unread > 0 ? Theme.text : Theme.muted
+                }
+                Txt {
+                    visible: mailButton.unread > 0
+                    text: mailButton.unread > 99 ? "99+" : mailButton.unread
+                    font.weight: Font.Bold
+                }
             }
         }
 

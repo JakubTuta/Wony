@@ -949,7 +949,7 @@ class Spotify:
 
         httpd = socketserver.TCPServer(("127.0.0.1", self.PORT), AuthHandler)
         httpd.timeout = 1.0  # bounds each handle_request() call so the deadline loop below is enforced
-        logger.log_system_event("spotify_auth", f"Opening browser for authorization.")
+        logger.log_system_event("spotify_auth", "Opening browser for authorization.")
         try:
             # The sign-in browser (and its keyboard) shows over the panel and
             # closes when this block ends.
@@ -1020,8 +1020,9 @@ class Spotify:
         if content_type in TYPE_MAP:
             api_type, search_order = TYPE_MAP[content_type]
         else:
-            api_type = "album,track,artist"
-            search_order = ["albums", "tracks", "artists"]
+            # "Play <title>" means the song: an album of the same name came first.
+            api_type = "track,album,artist"
+            search_order = ["tracks", "albums", "artists"]
 
         url = f"https://api.spotify.com/v1/search?q={urllib.parse.quote(final_query)}&limit=10&type={urllib.parse.quote(api_type)}"
         response = self._make_spotify_request("get", url)

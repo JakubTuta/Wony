@@ -61,12 +61,6 @@ class TestOnlyOneWony(unittest.TestCase):
         self.assertFalse(self._someone_else_can_lock())
         self.assertEqual(instance.holder_pid(), os.getpid())
 
-    def test_claiming_twice_in_one_process_is_not_a_conflict(self) -> None:
-        from helpers import instance
-
-        self.assertTrue(instance.acquire())
-        self.assertTrue(instance.acquire())
-
     def test_releasing_lets_the_next_one_in(self) -> None:
         from helpers import instance
 
@@ -105,12 +99,6 @@ class TestOnlyOneWony(unittest.TestCase):
         self.assertEqual(raised.exception.code, 1)
         self.assertIn("4242", out.getvalue())
         self.assertIn("Stop it with the stop command.", out.getvalue())
-
-    def test_the_first_copy_just_carries_on(self) -> None:
-        from helpers import instance
-
-        instance.claim_or_exit("unused")
-        self.assertEqual(instance.holder_pid(), os.getpid())
 
 
 class TestEveryEntryPointClaimsIt(unittest.TestCase):

@@ -230,6 +230,23 @@ def build_fixture_app(origin: str = "") -> FastAPI:
         "weather": {"city": "Kraków", "description": "Light rain", "temperature": 14.2, "feels_like": 12.0,
                     "unit": "C", "humidity": 80, "wind": 3.1, "wind_unit": "m/s", "icon": "10d",
                     "condition": 500, "sunrise": None, "sunset": None, "error": None},
+        "forecast": {"city": "Kraków", "today": datetime.date.today().isoformat(), "unit": "°C", "error": None, "days": [
+            {"date": (datetime.date.today() + datetime.timedelta(days=i)).isoformat(),
+             "label": (datetime.date.today() + datetime.timedelta(days=i)).strftime("%A"),
+             "low": low, "high": high, "description": description}
+            for i, (low, high, description) in enumerate([
+                (6, 14, "light rain"), (4, 11, "overcast clouds"), (2, 8, "broken clouds"),
+                (1, 6, "light snow"), (-1, 4, "clear sky"),
+            ])
+        ]},
+        "inbox": {"unread_total": 3, "error": None, "messages": [
+            {"id": "m1", "sender": "Anna Nowak", "subject": "Dinner on Friday?",
+             "snippet": "Are you free around seven? I booked a table at the place by the river.", "date": _soon(-20)},
+            {"id": "m2", "sender": "Your bank", "subject": "Your statement is ready",
+             "snippet": "", "date": _soon(-300)},
+            {"id": "m3", "sender": "Tom", "subject": "Re: Parcel",
+             "snippet": "It came this morning.", "date": _soon(-3000)},
+        ]},
         "agenda": {"events": [
             {"id": "e1", "title": "Dentist", "start": _soon(95), "end": _soon(125), "all_day": False,
              "location": "Main St", "account": "personal"},
@@ -255,11 +272,14 @@ def build_fixture_app(origin: str = "") -> FastAPI:
                           "playlists": [{"name": "Morning"}, {"name": "Focus"}, {"name": "Dinner"},
                                         {"name": "Roadtrip"}]},
         "accounts": {"accounts": [
-            {"name": "personal", "email": "me@example.com", "primary": True, "signed_in": True,
-             "needs_sign_in": False, "modules": {"gmail": True, "calendar": True}},
-            {"name": "work", "email": "", "primary": False, "signed_in": False, "needs_sign_in": True,
-             "modules": {"gmail": False, "calendar": False}},
-        ], "primary": "personal", "services": {"gmail": True, "calendar": True}, "credentials_ready": True},
+            {"name": "personal", "provider": "google", "email": "me@example.com", "primary": True,
+             "signed_in": True, "needs_sign_in": False, "modules": {"gmail": True, "calendar": True}},
+            {"name": "work", "provider": "microsoft", "email": "", "primary": True, "signed_in": False,
+             "needs_sign_in": True, "modules": {"outlook": False, "outlook_calendar": False}},
+        ], "providers": {
+            "google": {"label": "Google", "modules": {"gmail": True, "calendar": True}, "problem": ""},
+            "microsoft": {"label": "Microsoft", "modules": {"outlook": True, "outlook_calendar": True}, "problem": ""},
+        }},
     }
 
     @app.get("/art.png")

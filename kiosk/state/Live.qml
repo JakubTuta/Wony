@@ -11,6 +11,7 @@ QtObject {
 
     readonly property Panel weather: Panel { key: "weather"; interval: 10 * 60000; active: live.polling }
     readonly property Panel agenda: Panel { key: "agenda"; interval: 5 * 60000; active: live.polling }
+    readonly property Panel inbox: Panel { key: "inbox"; interval: 5 * 60000; active: live.polling }
     readonly property Panel reminders: Panel { key: "reminders"; interval: 30000; active: live.polling }
     readonly property Panel devices: Panel { key: "devices"; interval: 30000; active: live.polling }
     readonly property Panel music: Panel { key: "music"; interval: 5000; active: live.polling }

@@ -38,8 +38,19 @@ def _weather() -> typing.Dict[str, typing.Any]:
     return weather.snapshot()
 
 
+def _forecast() -> typing.Dict[str, typing.Any]:
+    from modules import weather
+
+    return weather.forecast()
+
+
 def _agenda() -> typing.Dict[str, typing.Any]:
-    return _service("calendar").agenda_snapshot()
+    from helpers import calendar_core
+
+    if not calendar_core.services():
+        # The registry knows why the module did not start; say that.
+        _service(next(m for m in calendar_core.MODULES if Config.is_module_enabled(m)))
+    return calendar_core.agenda_all()
 
 
 def _devices() -> typing.Dict[str, typing.Any]:
@@ -57,7 +68,15 @@ def _music_library() -> typing.Dict[str, typing.Any]:
 
 
 def _accounts() -> typing.Dict[str, typing.Any]:
-    return _service("google_accounts").accounts_snapshot()
+    return _service("accounts").accounts_snapshot()
+
+
+def _inbox() -> typing.Dict[str, typing.Any]:
+    from helpers import mail_core
+
+    if not mail_core.services():
+        _service(next(m for m in mail_core.MODULES if Config.is_module_enabled(m)))
+    return mail_core.inbox_all()
 
 
 def _reminders() -> typing.Dict[str, typing.Any]:
@@ -77,31 +96,36 @@ def _routines() -> typing.Dict[str, typing.Any]:
 
 
 class _Panel(typing.NamedTuple):
-    module: str  # must be enabled for this panel to exist
+    modules: typing.Tuple[str, ...]  # at least one must be enabled for this panel to exist
     label: str
     load: typing.Callable[[], dict]
 
 
 _PANELS: typing.Dict[str, _Panel] = {
-    "weather": _Panel("weather", "Weather", _weather),
-    "agenda": _Panel("calendar", "Today", _agenda),
-    "reminders": _Panel("scheduler", "Timers", _reminders),
-    "notes": _Panel("notes", "Lists", _notes),
-    "routines": _Panel("routines", "Routines", _routines),
-    "devices": _Panel("home_assistant", "Devices", _devices),
-    "music": _Panel("spotify", "Music", _music),
-    "music_library": _Panel("spotify", "Music library", _music_library),
-    "accounts": _Panel("google_accounts", "Accounts", _accounts),
+    "weather": _Panel(("weather",), "Weather", _weather),
+    "forecast": _Panel(("weather",), "Forecast", _forecast),
+    "agenda": _Panel(("calendar", "outlook_calendar"), "Today", _agenda),
+    "reminders": _Panel(("scheduler",), "Timers", _reminders),
+    "notes": _Panel(("notes",), "Lists", _notes),
+    "routines": _Panel(("routines",), "Routines", _routines),
+    "devices": _Panel(("home_assistant",), "Devices", _devices),
+    "music": _Panel(("spotify",), "Music", _music),
+    "music_library": _Panel(("spotify",), "Music library", _music_library),
+    "accounts": _Panel(("accounts",), "Accounts", _accounts),
+    "inbox": _Panel(("gmail", "outlook"), "Inbox", _inbox),
 }
+
+
+def _enabled(spec: "_Panel") -> typing.List[str]:
+    return [m for m in spec.modules if Config.is_module_enabled(m)]
 
 
 def available() -> typing.List[typing.Dict[str, str]]:
     """Panels whose module is switched on, in declaration order."""
-    enabled = Config.enabled_modules()
     return [
-        {"key": key, "label": spec.label, "module": spec.module}
+        {"key": key, "label": spec.label, "module": _enabled(spec)[0]}
         for key, spec in _PANELS.items()
-        if spec.module in enabled
+        if _enabled(spec)
     ]
 
 
@@ -115,8 +139,8 @@ def panel(key: str) -> typing.Dict[str, typing.Any]:
     if spec is None:
         raise KeyError(key)
 
-    if spec.module not in Config.enabled_modules():
-        raise PanelUnavailable(f"{spec.module} is not enabled.")
+    if not _enabled(spec):
+        raise PanelUnavailable(f"{' or '.join(spec.modules)} is not enabled.")
 
     try:
         return spec.load()

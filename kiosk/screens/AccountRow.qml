@@ -2,13 +2,22 @@ import QtQuick
 import "../theme"
 import "../components"
 
-// One Google account in the list: initial, name, address, and a chip per
+// One account in the list: initial, name, address, and a chip per switched-on
 // service that says whether its sign-in is good.
 Pressable {
     id: root
 
     required property var account
-    required property var services
+    // Which provider's services are switched on, from the accounts panel.
+    required property var providers
+
+    // Mail first, then calendar: the panel's JSON arrives with its keys sorted.
+    readonly property var shownServices: Object.keys(account.modules).filter(function (key) {
+        return root.providers[root.account.provider].modules[key]
+    }).sort(function (a, b) {
+        return (a.indexOf("calendar") === -1 ? 0 : 1) - (b.indexOf("calendar") === -1 ? 0 : 1)
+    })
+    readonly property string providerLabel: root.providers[root.account.provider].label
 
     height: 66
     radius: 12
@@ -64,7 +73,7 @@ Pressable {
             font.weight: Font.DemiBold
             lh: 1.4
             text: root.account.needs_sign_in ? "Needs signing in — tap to sign in again"
-                : root.account.email || "Signed in"
+                : root.providerLabel + " · " + (root.account.email || "signed in")
         }
     }
 
@@ -75,15 +84,14 @@ Pressable {
         anchors.verticalCenter: parent.verticalCenter
         spacing: 6
 
-        ServiceChip {
-            visible: root.services.gmail
-            icon: "mail"
-            ok: !root.account.needs_sign_in && root.account.modules.gmail
-        }
-        ServiceChip {
-            visible: root.services.calendar
-            icon: "calendar"
-            ok: !root.account.needs_sign_in && root.account.modules.calendar
+        Repeater {
+            model: root.shownServices
+
+            ServiceChip {
+                required property string modelData
+                icon: modelData.indexOf("calendar") === -1 ? "mail" : "calendar"
+                ok: !root.account.needs_sign_in && root.account.modules[modelData]
+            }
         }
     }
 }

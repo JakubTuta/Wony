@@ -1,5 +1,4 @@
 import functools
-import sys
 import threading
 import traceback
 import typing
@@ -87,65 +86,6 @@ def capture_response(
     # @register_job registers whatever sits directly beneath it, so a job
     # written the other way round silently loses error capture and logging.
     wrapper._captures_response = True  # type: ignore[attr-defined]
-    return wrapper
-
-
-def capture_exception(
-    func: typing.Callable[..., T],
-) -> typing.Callable[..., typing.Union[T, None]]:
-    """
-    Decorator that captures all exceptions and returns them as error messages.
-    """
-
-    @functools.wraps(func)
-    def wrapper(*args, **kwargs) -> typing.Union[T, None]:
-        try:
-            return func(*args, **kwargs)
-        except Exception as e:
-            class_name = (
-                args[0].__class__.__name__
-                if args and hasattr(args[0], "__class__")
-                else "Unknown"
-            )
-            function_name = func.__name__ if hasattr(func, "__name__") else "Unknown"
-
-            error_message = f"\n[{class_name} - {function_name}]: {e}"
-            print(error_message)
-            try:
-                from helpers.logger import logger
-                logger.log_error(str(e), context=f"{class_name}.{function_name}")
-            except Exception:
-                pass
-
-            return None
-
-    return wrapper
-
-
-def exit_on_exception(func: typing.Callable[..., T]) -> typing.Callable[..., T]:
-    """
-    Decorator that captures all exceptions and exits the program.
-    """
-
-    @functools.wraps(func)
-    def wrapper(*args, **kwargs) -> T:
-        try:
-            return func(*args, **kwargs)
-        except Exception as e:
-            class_name = (
-                args[0].__class__.__name__
-                if args and hasattr(args[0], "__class__")
-                else "Unknown"
-            )
-            function_name = func.__name__ if hasattr(func, "__name__") else "Unknown"
-            print(f"\n[{class_name} - {function_name}]: {e}")
-            try:
-                from helpers.logger import logger
-                logger.log_error(str(e), context=f"{class_name}.{function_name}")
-            except Exception:
-                pass
-            sys.exit(1)
-
     return wrapper
 
 

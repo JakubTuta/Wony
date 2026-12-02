@@ -12,6 +12,7 @@ import uuid
 
 import helpers.model as helpers_model
 from helpers import private_data
+from helpers.errors import explain_api_error
 from helpers.logger import logger
 from helpers.untrusted import unfence
 
@@ -62,6 +63,8 @@ def run_agent(
     cancel_event: typing.Optional[threading.Event] = None,
     think: bool = False,
     more_jobs: typing.Optional[typing.Callable[[str, str], typing.Dict[str, typing.Callable]]] = None,
+    more_steps: typing.Optional[typing.Callable[[str, str], int]] = None,
+    images: typing.Optional[typing.List[typing.Dict[str, str]]] = None,
 ) -> AgentResult:
     """Run the agent loop for one user turn.
 
@@ -83,6 +86,12 @@ def run_agent(
     called with each tool name the model used and its result, and returns jobs
     to add — the one it named but was not sent, or what a routine's steps need.
 
+    more_steps(name, result): the same call, returning how many more steps the
+    turn may take — a routine's steps are many calls, not the turn's usual few.
+
+    images: pictures the user attached, [{"mime", "data" (base64)}], seen with
+    this request only.
+
     A result helpers/private_data.py withholds reaches on_text and the answer as
     it is, and the model a note in its place. A turn that found nothing else
     ends there, without another step.
@@ -103,7 +112,10 @@ def run_agent(
     messages: typing.List[typing.Dict[str, typing.Any]] = []
     for msg in (history or []):
         messages.append({"role": msg["role"], "content": msg["content"]})
-    messages.append({"role": "user", "content": user_input})
+    request: typing.Dict[str, typing.Any] = {"role": "user", "content": user_input}
+    if images:
+        request["images"] = images
+    messages.append(request)
 
     calls_made: typing.List[typing.Dict[str, typing.Any]] = []
     # Results the user got as they are, which the model never saw (helpers/private_data.py).
@@ -128,7 +140,9 @@ def run_agent(
     def _reply(text: str) -> AgentResult:
         return AgentResult(text="\n\n".join((shown + [text]) if text else shown), calls=calls_made)
 
-    for step in range(max_steps):
+    budget, step = max_steps, 0
+    while step < budget:
+        step += 1
         if cancel_event is not None and cancel_event.is_set():
             return AgentResult(text="", calls=calls_made)
 
@@ -172,7 +186,7 @@ def run_agent(
                 )
             except Exception as e:
                 logger.log_error(str(e), "agent_loop.send")
-                error_text = f"Error communicating with AI: {e}"
+                error_text = explain_api_error(e) or f"Error communicating with AI: {e}"
                 _emit(error_text)
                 return _reply(error_text)
             tool_calls = _extract_all_tool_calls(response)
@@ -219,6 +233,8 @@ def run_agent(
             tc, result_str = plan["tc"], plan["result"]
             if plan["func"] is not None:
                 _widen(plan["exec_name"], result_str)
+                if more_steps is not None:
+                    budget += more_steps(plan["exec_name"], result_str)
             logger.log_function_response(tc["name"], result_str[:200], user_input)
             call = {"name": tc["name"], "args": tc["args"], "result": result_str}
             if plan["needs_confirm"]:
@@ -236,6 +252,13 @@ def run_agent(
                 "name": tc["name"],
                 "content": content,
             })
+
+        answered = next((c for c in calls_made if c["name"] in _ANSWERS_ITSELF and "needs_confirm" not in c), None)
+        if answered is not None:
+            # A smarter AI's answer is the reply. A small model asked to put it in
+            # its own words would only make it worse.
+            _emit(answered["result"])
+            return _reply(answered["result"])
 
         if shown and all(call.get("private") for call in calls_made):
             # Everything this turn found is already in front of the user, and
@@ -277,6 +300,10 @@ def run_agent(
         _emit(text)
 
     return _reply(text)
+
+
+# Jobs whose result is the whole answer: shown as it is, and the turn ends there.
+_ANSWERS_ITSELF = {"smarter_answer"}
 
 
 def _plan(

@@ -74,9 +74,11 @@ def save_tiles(tile_ids: typing.List[str]) -> None:
 _AMBIENT_CARDS: typing.List[typing.Dict[str, typing.Any]] = [
     {"key": "agenda", "label": "Coming up", "module": "calendar",
      "job": "find_events", "args": {"hours_ahead": 24, "limit": 3}},
+    {"key": "agenda_outlook", "label": "Coming up in Outlook", "module": "outlook_calendar",
+     "job": "find_outlook_events", "args": {"hours_ahead": 24, "limit": 3}},
 ]
 
-# An ambient screen left on overnight would otherwise poll Google Calendar
+# An ambient screen left on overnight would otherwise poll the calendars
 # every few seconds. Nothing on it changes faster than this.
 _AMBIENT_TTL_SECONDS = 600
 

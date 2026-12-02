@@ -9,6 +9,12 @@ requests
 apscheduler>=3.10
 dateparser>=1.2
 numpy
+# The Smart home map picture (helpers/home_map.py).
+Pillow
+# Reading PDFs handed over in a chat (helpers/text_extract.py).
+pypdf
+# Unit conversion for `calculate` (helpers/calculator.py). Sums need nothing.
+pint
 anthropic
 google-genai
 ollama

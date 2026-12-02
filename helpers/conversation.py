@@ -25,6 +25,10 @@ _UNPROMPTED = "(Nobody asked. You said this on your own: {source}.)"
 # (one model call per batch), so a long chat does not forget how it started.
 _SUMMARIZE_EVERY = 3
 _MAX_SUMMARY_CHARS = 800
+_SUMMARY_KEY = "conversation.summary"
+# Turns waiting for a summary that keeps failing. Past this the oldest go, so a
+# provider that is down for a day does not grow the list without end.
+_MAX_PENDING_TURNS = 30
 _SUMMARY_PROMPT = (
     "You keep a running summary of a conversation between a personal assistant and"
     " its user, for the assistant's own reference. Update it with the exchanges"
@@ -109,6 +113,7 @@ class Conversation:
     _turns: typing.List[typing.Dict[str, typing.Any]] = []
     _dropped: typing.List[typing.Dict[str, typing.Any]] = []
     _summary: str = ""
+    _summary_loaded = False
     # Bumped by clear(), so a summary still being written lands nowhere.
     _generation: int = 0
     _summarizing = threading.Lock()
@@ -213,6 +218,29 @@ class Conversation:
         return turn_id
 
     @classmethod
+    def recent_results(cls, max_chars: int) -> typing.Tuple[str, bool]:
+        """(what the tools returned in the last turns, whether some was left out).
+
+        The material a question may be about. A result the user keeps from the AI
+        (helpers/private_data.py) is never in it; the flag says there was one.
+        The newest is kept when it is cut to `max_chars`.
+        """
+        with cls._lock:
+            turns = list(cls._turns[-_TOOL_RESULT_TURNS:])
+        parts: typing.List[str] = []
+        held_back = False
+        for turn in turns:
+            for call in turn.get("calls") or []:
+                name = call.get("name", "")
+                if call.get("private"):
+                    held_back = True
+                elif name not in _NEVER_REUSED and name != "smarter_answer" and not call.get("needs_confirm"):
+                    result = str(call.get("result") or "").strip()
+                    if result:
+                        parts.append(f"{name}: {result}")
+        return "\n\n".join(parts)[-max_chars:], held_back
+
+    @classmethod
     def recent_job_names(cls) -> typing.List[str]:
         """Jobs called in the turns whose results the model still sees — a
         follow-up ("read it", "yes") is usually about one of them."""
@@ -249,14 +277,36 @@ class Conversation:
 
     @classmethod
     def summary(cls) -> str:
-        """What happened earlier in this chat than the turns still in the window."""
+        """What happened earlier in this chat than the turns still in the window.
+        Kept across restarts: the turns are not, and without it a restarted
+        Wony has no idea what the conversation was about."""
+        if not cls._summary_loaded:
+            cls._summary_loaded = True
+            try:
+                from helpers.memory_db import get_kv
+
+                cls._summary = cls._summary or get_kv(_SUMMARY_KEY, "")
+            except Exception:
+                pass
         return cls._summary
+
+    @classmethod
+    def _keep_summary(cls, text: str) -> None:
+        cls._summary = text
+        cls._summary_loaded = True
+        try:
+            from helpers.memory_db import set_kv
+
+            set_kv(_SUMMARY_KEY, text)
+        except Exception:
+            pass
 
     @classmethod
     def _fold(cls) -> None:
         """Fold the trimmed turns into the summary. Runs off the reply path."""
         if not cls._summarizing.acquire(blocking=False):
             return  # the running fold picks these up next time
+        pending: typing.List[typing.Dict[str, typing.Any]] = []
         try:
             generation = cls._generation
             with cls._lock:
@@ -274,13 +324,22 @@ class Conversation:
             turns = "\n".join(exchange(t) for t in pending)
             from helpers.model import ask_plain
 
-            folded = ask_plain(_SUMMARY_PROMPT.format(previous=cls._summary or "(nothing yet)", turns=turns)).strip()
-            if folded and generation == cls._generation:
-                cls._summary = folded[:_MAX_SUMMARY_CHARS]
+            folded = ask_plain(
+                _SUMMARY_PROMPT.format(previous=cls.summary() or "(nothing yet)", turns=turns)
+            ).strip()
+            if not folded:
+                raise ValueError("the summary came back empty")
+            if generation == cls._generation:
+                cls._keep_summary(folded[:_MAX_SUMMARY_CHARS])
         except Exception as e:
             from helpers.logger import logger
 
             logger.log_error(str(e), "conversation.summary")
+            # The turns were taken off the list before the call; a failed call
+            # must not lose them, or that part of the chat is never summarised.
+            with cls._lock:
+                if generation == cls._generation:
+                    cls._dropped = (pending + cls._dropped)[-_MAX_PENDING_TURNS:]
         finally:
             cls._summarizing.release()
 
@@ -289,5 +348,5 @@ class Conversation:
         with cls._lock:
             cls._turns = []
             cls._dropped = []
-        cls._summary = ""
+        cls._keep_summary("")
         cls._generation += 1

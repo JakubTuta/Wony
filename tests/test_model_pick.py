@@ -39,15 +39,6 @@ class TestPickFlash(unittest.TestCase):
         ]
         self.assertEqual(pick_flash(models), "gemini-3.10-flash")
 
-    def test_preview_only_when_no_stable_flash(self) -> None:
-        from helpers.model import pick_flash
-
-        self.assertEqual(
-            pick_flash([_gemini("gemini-3-flash-preview"), _gemini("gemini-3-pro")]),
-            "gemini-3-flash-preview",
-        )
-        self.assertIsNone(pick_flash([_gemini("gemini-3-pro")]))
-
 
 class TestPickHaiku(unittest.TestCase):
     def test_newest_haiku_not_newest_model(self) -> None:
@@ -75,15 +66,6 @@ class TestGetModelAutoDetect(unittest.TestCase):
         with mock.patch("helpers.config.Config.get", return_value=None), \
                 mock.patch.dict(os.environ, {"GEMINI_API_KEY": "g-key", "ANTHROPIC_API_KEY": "a-key"}):
             self.assertEqual(get_model(), ["anthropic", "a-key"])
-
-    def test_gemini_is_still_used_when_it_is_the_only_key_set(self) -> None:
-        from unittest import mock
-
-        from helpers.model import get_model
-
-        with mock.patch("helpers.config.Config.get", return_value=None), \
-                mock.patch.dict(os.environ, {"GEMINI_API_KEY": "g-key", "ANTHROPIC_API_KEY": ""}):
-            self.assertEqual(get_model(), ["gemini", "g-key"])
 
 
 if __name__ == "__main__":

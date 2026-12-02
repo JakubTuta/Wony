@@ -31,7 +31,17 @@ def pick(text: str, recent_jobs: typing.Iterable[str] = ()) -> typing.Dict[str, 
     wanted = set(_ALWAYS) | {modules.get(name, "") for name in recent_jobs}
     candidates = sorted(set(modules.values()) - wanted)
     wanted |= set(_rank(text, candidates, jobs, modules)[:_TOP_FEATURES])
+    wanted |= _siblings(wanted)
     return {name: func for name, func in jobs.items() if modules.get(name, "") in wanted}
+
+
+def _siblings(wanted: typing.Set[str]) -> typing.Set[str]:
+    """The other providers of a feature picked: "check my email" is about Gmail and
+    Outlook alike, and sending one without the other would answer for half the inbox."""
+    from helpers import calendar_core, files_core, mail_core, tasks_core
+
+    groups = (mail_core.MODULES, calendar_core.MODULES, tasks_core.MODULES, files_core.MODULES)
+    return {module for group in groups if wanted & set(group) for module in group}
 
 
 def _describe(module: str, jobs: typing.Dict[str, typing.Callable], modules: typing.Dict[str, str]) -> typing.Tuple[str, str]:

@@ -30,6 +30,9 @@ HAVE_QT = importlib.util.find_spec("PySide6") is not None
 NAV = {"home": (150, 740), "smarthome": (450, 740), "music": (750, 740), "macros": (1050, 740)}
 GEAR = (1126, 48)
 BELL = (1208, 48)
+MAIL = (1039, 48)
+WEATHER = (450, 48)
+ABOVE_A_SHEET = (640, 160)
 SETTINGS_ACCOUNTS = (240, 132)
 SETTINGS_SLEEP = (386, 132)
 ADD_ACCOUNT = (640, 624)
@@ -40,7 +43,7 @@ LOCK_TILE = (730, 240)
 ROUTINE_TILE = (160, 560)
 CONFIRM_YES = (796, 474)
 SLEEP_NOW = (640, 627)
-EDIT = (1037, 48)
+EDIT = (940, 48)
 ADD_TILE = (170, 560)
 # Smart home. The map picture is 800x600, so it sits in the middle of the panel
 # with room beside it: 645 wide on the map, 485 high.
@@ -142,6 +145,34 @@ class TestPanel(unittest.TestCase):
     def qml_problems(self) -> list:
         return [m for m in self.messages if not any(ok in m for ok in _HARMLESS)]
 
+    def find_item(self, name: str):
+        """The item with this objectName, or None: a sheet is only there while open."""
+        stack = [self.window.contentItem()]
+        while stack:
+            item = stack.pop()
+            if item.objectName() == name:
+                return item
+            stack.extend(item.childItems())
+        return None
+
+    def test_the_mail_button_opens_the_inbox_and_a_tap_outside_closes_it(self) -> None:
+        self.assertIsNotNone(self.find_item("mailButton"), "no mail button while a mail module answers")
+        self.assertIsNone(self.find_item("inboxSheet"))
+        self.tap(MAIL, 900)
+        self.assertIsNotNone(self.find_item("inboxSheet"))
+        self.tap(ABOVE_A_SHEET, 700)
+        self.assertIsNone(self.find_item("inboxSheet"))
+        self.assertEqual(self.qml_problems(), [])
+
+    def test_the_weather_opens_the_forecast_and_reads_it_only_then(self) -> None:
+        self.assertNotIn("/api/panel/forecast", self.state["seen"])
+        self.tap(WEATHER, 1000)
+        self.assertIsNotNone(self.find_item("forecastSheet"))
+        self.pump_until(lambda: "/api/panel/forecast" in self.state["seen"], "the forecast was never read")
+        self.tap(ABOVE_A_SHEET, 700)
+        self.assertIsNone(self.find_item("forecastSheet"))
+        self.assertEqual(self.qml_problems(), [])
+
     def test_the_panel_draws_instead_of_staying_blank(self) -> None:
         image = self.window.grabWindow()
         self.assertEqual((image.width(), image.height()), (1280, 800))
@@ -211,7 +242,7 @@ class TestPanel(unittest.TestCase):
         self.pump_until(lambda: self.state["posted"], "the account was never added")
         self.assertEqual(
             self.state["posted"][0],
-            ("invoke", {"name": "manage_google_accounts", "args": {"action": "add", "name": "qwe"}}),
+            ("invoke", {"name": "manage_accounts", "args": {"action": "add", "name": "qwe", "provider": "google"}}),
         )
 
     def test_sleep_goes_through_the_api_and_remembers_the_wake_time(self) -> None:

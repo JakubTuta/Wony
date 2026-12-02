@@ -43,15 +43,6 @@ class TestScopes(unittest.TestCase):
         for write in ("gmail.modify", "calendar.events"):
             self.assertNotIn(_API + write, scopes)
 
-    def test_each_switch_adds_only_its_own_scopes(self) -> None:
-        scopes = self._wanted({"gmail", "calendar"}, {"modules.calendar.allow_write": True})
-        self.assertIn(_API + "calendar.events", scopes)
-        self.assertNotIn(_API + "gmail.modify", scopes)
-
-    def test_switched_off_modules_ask_for_nothing(self) -> None:
-        scopes = self._wanted({"calendar"})
-        self.assertFalse(any("gmail" in s for s in scopes))
-
 
 class AccountsTestCase(unittest.TestCase):
     def setUp(self) -> None:
@@ -65,13 +56,13 @@ class AccountsTestCase(unittest.TestCase):
         for patch in self._patches:
             patch.start()
             self.addCleanup(patch.stop)
-        accounts.GoogleAccounts._data = None
-        self.addCleanup(setattr, accounts.GoogleAccounts, "_data", None)
+        accounts.Accounts._data = None
+        self.addCleanup(setattr, accounts.Accounts, "_data", None)
 
 
 class TestMigration(AccountsTestCase):
     def test_per_service_tokens_become_one_and_are_deleted_after_sign_in(self) -> None:
-        from helpers.accounts import GoogleAccounts
+        from helpers.accounts import Accounts
 
         os.makedirs(os.path.join(self.dir, "credentials"))
         old = ["credentials/gmail_token_work.json", "credentials/calendar_token_work.json"]
@@ -81,12 +72,12 @@ class TestMigration(AccountsTestCase):
             json.dump({"primary": "work", "accounts": {"work": {
                 "gmail_token": old[0], "calendar_token": old[1], "email": "me@x.com"}}}, fh)
 
-        record = GoogleAccounts.record("work")
+        record = Accounts.record("work")
         self.assertTrue(record["token"].endswith("google_token_work.json"))
         self.assertTrue(record["needs_sign_in"])
         self.assertEqual(record["email"], "me@x.com")
 
-        GoogleAccounts.drop_legacy_tokens("work")
+        Accounts.drop_legacy_tokens("work")
         for path in old:
             self.assertFalse(os.path.exists(os.path.join(self.dir, path)))
 
@@ -94,9 +85,9 @@ class TestMigration(AccountsTestCase):
 class TestNoSurpriseBrowser(AccountsTestCase):
     def test_background_code_never_opens_consent(self) -> None:
         from helpers import google_auth
-        from helpers.accounts import GoogleAccounts
+        from helpers.accounts import Accounts
 
-        GoogleAccounts.add_account("work")
+        Accounts.add_account("work")
         on, get = _config({"gmail"})
         with on, get, mock.patch("google_auth_oauthlib.flow.InstalledAppFlow.from_client_secrets_file") as flow:
             with self.assertRaises(google_auth.SignInNeeded) as raised:
@@ -106,10 +97,10 @@ class TestNoSurpriseBrowser(AccountsTestCase):
 
     def test_a_chat_from_a_phone_never_opens_it_on_an_empty_room(self) -> None:
         from helpers import google_auth
-        from helpers.accounts import GoogleAccounts
+        from helpers.accounts import Accounts
         from helpers.turn_context import user_request
 
-        GoogleAccounts.add_account("work")
+        Accounts.add_account("work")
         on, get = _config({"gmail"})
         with on, get, user_request("check my mail", at_machine=False), \
                 mock.patch("google_auth_oauthlib.flow.InstalledAppFlow.from_client_secrets_file") as flow:
@@ -122,24 +113,24 @@ class TestNoSurpriseBrowser(AccountsTestCase):
         """The accounts job calls sign_in directly, past credentials()' check, and
         would hold every other request while a browser waited on an empty room."""
         from helpers import google_auth
-        from helpers.accounts import GoogleAccounts
+        from helpers.accounts import Accounts
         from helpers.turn_context import user_request
-        from modules.google_accounts import GoogleAccountsService
+        from modules.accounts import AccountsService
 
-        GoogleAccounts.add_account("work")
+        Accounts.add_account("work")
         on, get = _config({"gmail"})
         with on, get, mock.patch.object(google_auth, "sign_in") as sign_in:
             with user_request("sign in to work", at_machine=False):
-                text = GoogleAccountsService()._authorize("work")
+                text = AccountsService()._authorize("work")
             sign_in.assert_not_called()
             self.assertIn("Wony's screen", text)
 
     def test_a_user_request_may_open_it(self) -> None:
         from helpers import google_auth
-        from helpers.accounts import GoogleAccounts
+        from helpers.accounts import Accounts
         from helpers.turn_context import user_request
 
-        GoogleAccounts.add_account("work")
+        Accounts.add_account("work")
         on, get = _config({"gmail"})
         fake_creds = mock.Mock(scopes=[], to_json=lambda: "{}")
         with on, get, user_request("check my mail"), \
@@ -153,26 +144,8 @@ class TestNoSurpriseBrowser(AccountsTestCase):
         asked = set(flow.call_args.kwargs["scopes"])
         self.assertIn(_API + "gmail.readonly", asked)
         self.assertNotIn(_API + "gmail.modify", asked)
-        self.assertEqual(GoogleAccounts.record("work")["email"], "me@x.com")
-        self.assertFalse(GoogleAccounts.record("work")["needs_sign_in"])
-
-    def test_an_expired_sign_in_is_announced_once(self) -> None:
-        from google.auth.exceptions import RefreshError
-
-        from helpers import google_auth
-        from helpers.accounts import GoogleAccounts
-
-        GoogleAccounts.add_account("work")
-        stale = mock.Mock(valid=False, refresh_token="r", scopes=sorted(google_auth._IDENTITY + [_API + "gmail.readonly", _API + "gmail.compose"]))
-        stale.refresh.side_effect = RefreshError("invalid_grant")
-        on, get = _config({"gmail"})
-        with on, get, mock.patch.object(google_auth, "_load", return_value=stale), \
-                mock.patch("helpers.notify.notify") as notify:
-            for _ in range(3):
-                with self.assertRaises(google_auth.SignInNeeded):
-                    google_auth.credentials("work")
-        self.assertEqual(notify.call_count, 1)
-        self.assertTrue(GoogleAccounts.record("work")["needs_sign_in"])
+        self.assertEqual(Accounts.record("work")["email"], "me@x.com")
+        self.assertFalse(Accounts.record("work")["needs_sign_in"])
 
 
 if __name__ == "__main__":

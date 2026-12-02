@@ -1,0 +1,33 @@
+"""recall: each scope searches only its own store, and a weak match is no match."""
+import os
+import sys
+import unittest
+from unittest import mock
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+class TestSemanticRecall(unittest.TestCase):
+    def test_conversations_search_turns_only_above_a_score(self) -> None:
+        """It asked for every kind of row, so a document passage came back
+        unfenced, and with no cutoff the keyword search was never reached."""
+        from modules.ai import AI, _MIN_RECALL_SCORE
+
+        with mock.patch("helpers.semantic.is_available", return_value=True), \
+                mock.patch("helpers.semantic.retrieve", return_value=[]) as retrieve:
+            self.assertEqual(AI._semantic_matches("dentist", 5), "")
+        kwargs = retrieve.call_args.kwargs
+        self.assertEqual(kwargs["source_types"], ["turn"])
+        self.assertEqual(kwargs["min_score"], _MIN_RECALL_SCORE)
+
+    def test_an_empty_semantic_search_falls_back_to_the_words(self) -> None:
+        from modules.ai import AI
+
+        turn = {"ts": "2026-01-02T10:00:00", "user_text": "book the dentist", "assistant_text": "Done."}
+        with mock.patch.object(AI, "_semantic_matches", return_value=""), \
+                mock.patch("helpers.memory_db.search_turns", return_value=[turn]):
+            out = AI._conversation_matches("dentist", 5)
+        self.assertIn("book the dentist", out)
+
+if __name__ == "__main__":
+    unittest.main()

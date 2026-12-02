@@ -7,7 +7,7 @@ from helpers.requirements import Requirement, evaluate
 
 _NON_MODULE_CHECKS = [
     (
-        "Semantic memory",
+        "Better memory",
         Requirement(
             pip_modules=["fastembed"],
             setup_hint="pip install -r requirements/semantic.txt",
@@ -64,6 +64,10 @@ def run_doctor() -> str:
     prefix = "✓" if ai_ok else "✗"
     lines.append(f"  {prefix} AI: {ai_msg}")
 
+    ollama_line = _ollama_line()
+    if ollama_line:
+        lines.append(ollama_line)
+
     for label, req in _module_checks():
         ok, reason = evaluate(req)
         if ok:
@@ -84,6 +88,29 @@ def run_doctor() -> str:
     lines.extend(_platform_checks())
 
     return "\n".join(lines)
+
+
+def _ollama_line() -> str:
+    """With Ollama chosen: whether its server answers and has the model asked for.
+    A server that is down looks like the AI failing on every request."""
+    from helpers.config import Config
+
+    if Config.get("ai.provider") != "ollama":
+        return ""
+    import ollama
+
+    model = Config.get("ai.ollama_model") or ""
+    try:
+        held = [m.model for m in ollama.Client(timeout=5).list().models]
+    except Exception:
+        return (
+            "  ✗ Ollama: not answering.\n"
+            "    Fix: start it (ollama serve), or set OLLAMA_HOST in .env to the machine it runs on."
+        )
+    # "llama3.2" is the same model as "llama3.2:latest".
+    if model and model not in held and f"{model}:latest" not in held:
+        return f"  ✗ Ollama: running, but '{model}' is not downloaded.\n    Fix: ollama pull {model}"
+    return f"  ✓ Ollama: answering, {len(held)} model(s) downloaded."
 
 
 def _screen_line() -> str:

@@ -28,6 +28,7 @@ def _registry():
         ("weather", "weather", "Current weather and the forecast for a city."),
         ("play_songs", "spotify", "Plays music: a song, an artist or a playlist."),
         ("find_emails", "gmail", "Finds and reads email in the inbox."),
+        ("find_outlook_emails", "outlook", "Finds and reads Outlook email."),
         ("control_home_device", "home_assistant", "Turns lights and switches on or off."),
     ]:
         jobs[name], modules[name] = _job(name, doc), module
@@ -66,11 +67,13 @@ class TestPick(unittest.TestCase):
         picked = toolset.pick("yes", recent_jobs=["find_emails"])
         self.assertIn("find_emails", picked)
 
-    def test_a_small_install_sends_everything(self) -> None:
+    def test_asking_about_one_mail_provider_sends_the_other_too(self) -> None:
+        """"Check my email" is about the whole inbox: Gmail's job alone would
+        answer for half of it."""
         from helpers import toolset
 
-        with mock.patch.object(toolset, "_SELECT_ABOVE", 1000):
-            self.assertEqual(len(toolset.pick("weather")), 36)
+        picked = toolset.pick("yes", recent_jobs=["find_emails"])
+        self.assertIn("find_outlook_emails", picked)
 
 
 class TestWidening(unittest.TestCase):

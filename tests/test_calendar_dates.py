@@ -19,38 +19,32 @@ _NOW = datetime(2026, 9, 30, 10, 0).astimezone()
 
 class TestCalendarDates(unittest.TestCase):
     def setUp(self) -> None:
-        from modules.calendar import Calendar
+        from helpers import calendar_core
 
-        self.cal = Calendar.__new__(Calendar)
-        patcher = mock.patch("helpers.timeutil.now_local", return_value=_NOW)
-        patcher.start()
-        self.addCleanup(patcher.stop)
-        patcher = mock.patch("modules.calendar.now_local", return_value=_NOW)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        self.cal = calendar_core
+        for target in ("helpers.timeutil.now_local", "helpers.calendar_core.now_local"):
+            patcher = mock.patch(target, return_value=_NOW)
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
     def test_weekdays_land_on_the_right_day(self) -> None:
-        self.assertEqual(self.cal._parse_date("friday").date().isoformat(), "2026-10-02")
-        self.assertEqual(self.cal._parse_date("next monday").date().isoformat(), "2026-10-05")
-        self.assertEqual(self.cal._parse_date("tomorrow").date().isoformat(), "2026-10-01")
-        self.assertEqual(self.cal._parse_date("2026-12-24").date().isoformat(), "2026-12-24")
-        self.assertEqual(self.cal._parse_date("").date().isoformat(), "2026-09-30")
+        self.assertEqual(self.cal.parse_date("friday").date().isoformat(), "2026-10-02")
+        self.assertEqual(self.cal.parse_date("next monday").date().isoformat(), "2026-10-05")
+        self.assertEqual(self.cal.parse_date("tomorrow").date().isoformat(), "2026-10-01")
+        self.assertEqual(self.cal.parse_date("2026-12-24").date().isoformat(), "2026-12-24")
+        self.assertEqual(self.cal.parse_date("").date().isoformat(), "2026-09-30")
 
     def test_unreadable_dates_are_refused_not_turned_into_today(self) -> None:
         with self.assertRaises(ValueError):
-            self.cal._parse_date("the day after the meeting with bob")
+            self.cal.parse_date("the day after the meeting with bob")
 
     def test_times_in_common_spellings(self) -> None:
-        base = self.cal._parse_date("friday")
+        base = self.cal.parse_date("friday")
         for spoken, expected in (("14.30", "14:30"), ("2pm", "14:00"), ("9:30am", "09:30"), ("9", "09:00")):
             with self.subTest(spoken=spoken):
-                self.assertEqual(self.cal._parse_time(spoken, base).strftime("%H:%M"), expected)
+                self.assertEqual(self.cal.parse_time(spoken, base).strftime("%H:%M"), expected)
         with self.assertRaises(ValueError):
-            self.cal._parse_time("lunchish", base)
-
-    def test_a_job_says_so_instead_of_raising(self) -> None:
-        out = self.cal.manage_event(action="create", title="Dentist", date="sometime soonish")
-        self.assertIn("couldn't understand the date", out)
+            self.cal.parse_time("lunchish", base)
 
 
 if __name__ == "__main__":

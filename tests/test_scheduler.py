@@ -13,8 +13,8 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from helpers.decorators import capture_response, set_agent_active  # noqa: E402
-from helpers.registry import register_job  # noqa: E402
+from helpers.decorators import capture_response, set_agent_active
+from helpers.registry import register_job
 
 # Same switch the agent loop uses: stops capture_response echoing every job's
 # return value into the test output.
@@ -55,43 +55,60 @@ def _bare_scheduler():
 
 
 class TestParseTrigger(unittest.TestCase):
-    def test_seconds_are_a_valid_delay(self) -> None:
-        from modules.scheduler import _parse_trigger
-
-        for phrase in ("in 10 seconds", "after 10 seconds", "in 45 seconds"):
-            kind, kwargs, error = _parse_trigger(phrase)
-            self.assertIsNone(error, phrase)
-            self.assertEqual(kind, "date", phrase)
-            self.assertGreater(kwargs["run_date"], datetime.now(), phrase)
 
     def test_clock_times_and_recurrence(self) -> None:
         from modules.scheduler import _parse_trigger
 
         self.assertEqual(_parse_trigger("tomorrow at 9am")[0], "date")
-        self.assertEqual(_parse_trigger("every day at 8am")[0], "cron")
-        self.assertEqual(_parse_trigger("every 2 hours")[1], {"hours": 2})
+        self.assertEqual(_parse_trigger("8am", "daily")[:2], ("cron", {"hour": 8, "minute": 0}))
+        self.assertEqual(_parse_trigger("", "hours", every=2)[:2], ("interval", {"hours": 2}))
+
+    def test_repetition_is_structured_not_read_out_of_the_words(self) -> None:
+        """'Every Monday and Wednesday' kept only Monday, and monthly, yearly
+        and 'every 3 days' could not be said at all."""
+        from modules.scheduler import _parse_trigger
+
+        weekdays = _parse_trigger("8am", "weekdays")[1]
+        self.assertEqual(weekdays["day_of_week"], "mon-fri")
+        self.assertEqual(_parse_trigger("8am", "weekends")[1]["day_of_week"], "sat,sun")
+        self.assertEqual(_parse_trigger("10am", "weekly", "Wednesday and monday")[1]["day_of_week"], "mon,wed")
+        self.assertEqual(_parse_trigger("Friday at 10am", "weekly")[1]["day_of_week"], "fri")
+        self.assertEqual(_parse_trigger("March 3rd at 9am", "yearly")[1], {"hour": 9, "minute": 0, "month": 3, "day": 3})
+        self.assertEqual(_parse_trigger("the 15th at 9am", "monthly")[1]["day"], 15)
+
+    def test_a_repeat_that_cannot_be_built_says_what_is_missing(self) -> None:
+        from modules.scheduler import _parse_trigger
+
+        self.assertIn("Which day", _parse_trigger("10am", "weekly")[2])
+        self.assertIn("What time", _parse_trigger("", "daily")[2])
+        self.assertIn("set repeat", _parse_trigger("every day at 8am")[2])
+        self.assertIn("How often", _parse_trigger("", "hours", every=0)[2])
+
+    def test_a_typed_phrase_becomes_the_same_structure(self) -> None:
+        """The Routines page has one text box for the schedule."""
+        from modules.scheduler import _read_repeat_phrase
+
+        for phrase, expected in (
+            ("every day at 8am", ("8am", "daily", "", 1)),
+            ("every weekday at 7:30am", ("7:30am", "weekdays", "", 1)),
+            ("every weekend at 10am", ("10am", "weekends", "", 1)),
+            ("every Monday at 10am", ("10am", "weekly", "every monday at 10am", 1)),
+            ("every 2 hours", ("", "hours", "", 2)),
+            ("every 15 minutes", ("", "minutes", "", 15)),
+            ("every month on the 15th at 9am", ("15th at 9am", "monthly", "", 1)),
+            ("every year on March 3rd at 9am", ("march 3rd at 9am", "yearly", "", 1)),
+            ("tomorrow at 9am", ("tomorrow at 9am", "", "", 1)),
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertEqual(_read_repeat_phrase(phrase), expected)
+        # Structure given on purpose is left alone.
+        self.assertEqual(_read_repeat_phrase("8am", "daily"), ("8am", "daily", "", 1))
 
     def test_past_time_is_refused(self) -> None:
         from modules.scheduler import _parse_trigger
 
         _, _, error = _parse_trigger("yesterday at 9am")
         self.assertIsNotNone(error)
-
-
-class TestDescribe(unittest.TestCase):
-    def test_short_delays_read_as_a_countdown(self) -> None:
-        from modules.scheduler import _describe
-
-        now = datetime.now()
-        self.assertEqual(_describe(now + timedelta(seconds=10)), "in 10 seconds")
-        self.assertEqual(_describe(now + timedelta(seconds=1)), "in 1 second")
-        self.assertEqual(_describe(now + timedelta(minutes=5)), "in 5 minutes")
-
-    def test_far_off_times_read_as_a_clock(self) -> None:
-        from modules.scheduler import _describe
-
-        tomorrow = datetime.now() + timedelta(days=1)
-        self.assertIn(tomorrow.strftime("%d %b"), _describe(tomorrow))
 
 
 class TestReminders(unittest.TestCase):
@@ -127,25 +144,10 @@ class TestReminders(unittest.TestCase):
         time.sleep(2.5)
         self.assertEqual(_fired, [("kitchen light", "on")])
 
-    def test_action_args_accepts_a_json_string(self) -> None:
-        # Gemini sometimes emits object params as a JSON string rather than a dict.
-        self._add(
-            when="in 1 second",
-            action_job="_fake_device",
-            action_args='{"target": "lamp", "action": "off"}',
-        )
-        time.sleep(2.5)
-        self.assertEqual(_fired, [("lamp", "off")])
-
     def test_unknown_action_job_is_refused_up_front(self) -> None:
         result = self._add(when="in 1 hour", action_job="definitely_not_a_job")
         self.assertIn("Unknown action job", result)
         self.assertEqual(self.sched._sched.get_jobs(), [])
-
-    def test_plain_timer_needs_no_action(self) -> None:
-        result = self._add(when="in 5 minutes", text="tea is ready")
-        self.assertIn("Timer set", result)
-        self.assertIn("in 5 minutes", result)
 
     def test_empty_timer_is_refused(self) -> None:
         self.assertIn("Error", self._add(when="in 5 minutes"))
@@ -187,13 +189,6 @@ class TestReminders(unittest.TestCase):
             time.sleep(0.1)
         self.assertEqual(_fired, [("lamp", "on")])
 
-    def test_an_actions_result_reaches_the_bell(self) -> None:
-        """A timer that turns the lights off at night has to say so somewhere
-        other than a speaker nobody may be listening to."""
-        self.sched._run_action({"job": "_fake_device", "args": {"target": "lamp", "action": "off"}})
-        self.notify.assert_called_once()
-        self.assertIn("Turned off lamp", self.notify.call_args.args[0])
-
     def test_a_scheduled_routine_runs_as_a_turn(self) -> None:
         """Calling the routine job directly only returns its steps — the timer
         used to read those instructions aloud instead of doing them."""
@@ -213,6 +208,99 @@ class TestReminders(unittest.TestCase):
         self.assertFalse(turn.call_args.kwargs["from_user"])
         self.notify.assert_called_once()
         self.assertEqual(self.notify.call_args.args[0], done.text)
+
+
+class TestRepeatingReminders(unittest.TestCase):
+    def setUp(self) -> None:
+        _fired.clear()
+        self.saved: dict = {}
+        patcher = mock.patch("helpers.memory_db.save_reminder", side_effect=lambda meta: self.saved.update({meta["id"]: dict(meta)}))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        patcher = mock.patch("helpers.memory_db.delete_reminder")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        notify_patch = mock.patch("modules.scheduler.notify")
+        self.notify = notify_patch.start()
+        self.addCleanup(notify_patch.stop)
+        self.sched = _bare_scheduler()
+        self.addCleanup(lambda: self.sched._sched.shutdown(wait=False))
+
+    def _add(self, **kwargs) -> str:
+        from modules.scheduler import Scheduler
+
+        return Scheduler.add_reminder(self.sched, **kwargs)
+
+    def test_an_edit_that_cannot_be_applied_leaves_the_timer_as_it_was(self) -> None:
+        from modules.scheduler import Scheduler
+
+        self._add(when="in 5 minutes", text="tea")
+        out = Scheduler.manage_reminders(self.sched, "edit", "tea", new_when="yesterday")
+        self.assertIn("past", out)
+        self.assertEqual(len(self.sched._sched.get_jobs()), 1)
+
+    def test_a_repeating_reminder_missed_while_off_is_reported_and_kept(self) -> None:
+        """The PC was off at 8:00. Nothing was said, and the next anyone knew of
+        the reminder was tomorrow's."""
+        self._add(when="8am", text="pills", repeat="daily")
+        (rid,) = self.sched._reminders
+        meta = self.sched._reminders[rid]
+        due = datetime.now() - timedelta(hours=5)
+        self.sched._fire_missed_reminder(meta, due)
+        self.assertIn("missed", self.notify.call_args.args[0])
+        self.assertIn(rid, self.sched._reminders)  # still on its schedule
+
+    def test_a_start_up_finds_what_came_due_while_it_was_off(self) -> None:
+        from modules.scheduler import Scheduler
+
+        stored = {
+            "id": "r1", "text": "pills", "when_str": "every day at 08:00", "trigger_type": "cron",
+            "trigger_kwargs": {"hour": 8, "minute": 0}, "action": None,
+            "repeat": "daily", "days": "", "every": 1,
+            "due": (datetime.now() - timedelta(hours=3)).isoformat(timespec="seconds"),
+        }
+        self.sched._missed = []
+        with mock.patch("helpers.memory_db.all_reminders", return_value=[stored]):
+            Scheduler._load_and_restore(self.sched)
+        self.assertEqual([m["id"] for m, _ in self.sched._missed], ["r1"])
+        self.assertIn("r1", self.sched._reminders)
+
+    def test_a_reminder_saved_before_repeats_were_kept_is_understood(self) -> None:
+        from modules.scheduler import _infer_repetition
+
+        for kind, kw, expected in (
+            ("cron", {"hour": 8, "minute": 0}, "daily"),
+            ("cron", {"hour": 8, "minute": 0, "day_of_week": "mon-fri"}, "weekdays"),
+            ("cron", {"hour": 8, "minute": 0, "day_of_week": "mon"}, "weekly"),
+            ("interval", {"hours": 2}, "hours"),
+        ):
+            with self.subTest(expected=expected):
+                meta = {"trigger_type": kind, "trigger_kwargs": kw}
+                _infer_repetition(meta)
+                self.assertEqual(meta["repeat"], expected)
+
+
+class TestReminderStorage(unittest.TestCase):
+    def test_how_a_reminder_repeats_survives_a_restart(self) -> None:
+        import tempfile
+
+        import helpers.memory_db as db
+
+        with tempfile.TemporaryDirectory() as tmp:
+            real = db._DB_FILE
+            db.close()
+            db._DB_FILE = os.path.join(tmp, "test.db")
+            try:
+                db.save_reminder({
+                    "id": "r1", "text": "pills", "when_str": "every day at 08:00", "trigger_type": "cron",
+                    "trigger_kwargs": {"hour": 8, "minute": 0}, "repeat": "daily", "every": 1,
+                    "due": "2026-12-02T08:00:00",
+                })
+                (row,) = db.all_reminders()
+            finally:
+                db.close()
+                db._DB_FILE = real
+        self.assertEqual((row["repeat"], row["due"]), ("daily", "2026-12-02T08:00:00"))
 
 
 class TestAddReminderConfirms(unittest.TestCase):

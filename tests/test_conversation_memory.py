@@ -11,10 +11,25 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
+def _in_memory_kv(case: unittest.TestCase) -> dict:
+    """The key-value table as a dict, so a test never touches the real wony.db."""
+    store: dict = {}
+    for name, fake in (
+        ("get_kv", lambda key, default="": store.get(key, default)),
+        ("set_kv", lambda key, value: store.__setitem__(key, value)),
+    ):
+        patcher = mock.patch(f"helpers.memory_db.{name}", side_effect=fake)
+        patcher.start()
+        case.addCleanup(patcher.stop)
+    return store
+
+
 class TestRollingSummary(unittest.TestCase):
     def setUp(self) -> None:
+        import modules.ai  # noqa: F401  (first import starts the scheduler's thread; not under the patch below)
         from helpers.conversation import Conversation
 
+        self.kv = _in_memory_kv(self)
         for patcher in (
             mock.patch("helpers.conversation._try_persist", return_value=None),
             mock.patch.object(Conversation, "_max_turns", return_value=2),
@@ -56,6 +71,33 @@ class TestRollingSummary(unittest.TestCase):
         Conversation.clear()
         self.assertEqual(Conversation.summary(), "")
 
+    def test_the_summary_survives_a_restart(self) -> None:
+        """It lived in memory only, so a restarted Wony had lost the whole thread."""
+        from helpers.conversation import Conversation
+
+        with mock.patch("helpers.model.ask_plain", return_value="Planning Oslo."):
+            for i in range(5):
+                Conversation.record_turn(f"q{i}", "a", emit=False)
+        self.assertEqual(self.kv["conversation.summary"], "Planning Oslo.")
+        Conversation._summary, Conversation._summary_loaded = "", False  # a new process
+        self.assertEqual(Conversation.summary(), "Planning Oslo.")
+
+    def test_a_failed_summary_call_loses_none_of_the_turns(self) -> None:
+        """The trimmed turns were taken off the list before the call, so a call
+        that failed meant they were never summarised."""
+        from helpers.conversation import Conversation
+
+        with mock.patch("helpers.model.ask_plain", side_effect=ConnectionError("provider down")):
+            for i in range(5):
+                Conversation.record_turn(f"question {i}", "answer", emit=False)
+        self.assertGreaterEqual(len(Conversation._dropped), 3)
+
+        prompts = []
+        with mock.patch("helpers.model.ask_plain", side_effect=lambda p: prompts.append(p) or "Summed up."):
+            Conversation.record_turn("one more", "ok", emit=False)
+        self.assertIn("question 0", prompts[0])
+        self.assertEqual(Conversation.summary(), "Summed up.")
+
     def test_the_summary_reaches_the_prompt(self) -> None:
         from helpers.conversation import Conversation
         from modules.ai import build_agent_system_prompt
@@ -71,6 +113,7 @@ class TestOldTurnsReadAsHistory(unittest.TestCase):
     def setUp(self) -> None:
         from helpers.conversation import Conversation
 
+        _in_memory_kv(self)
         patcher = mock.patch("helpers.conversation._try_persist", return_value=None)
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -117,7 +160,7 @@ class TestPeople(unittest.TestCase):
         calendar = mock.Mock()
         calendar.events_with.side_effect = RuntimeError("calendar down")
         gmail = mock.Mock()
-        gmail.search_messages.return_value = [mock.Mock(subject="Budget review")]
+        gmail.core.search_messages.return_value = [mock.Mock(subject="Budget review", date="")]
         services = {"calendar": calendar, "gmail": gmail}
 
         with mock.patch.object(ServiceRegistry, "get_service_instance", side_effect=services.get), \
@@ -129,7 +172,7 @@ class TestPeople(unittest.TestCase):
 
         self.assertIn("Anna is my boss", text)
         self.assertIn("Budget review", text)
-        self.assertIn("Anna", gmail.search_messages.call_args.args[0])
+        self.assertIn("Anna", gmail.core.search_messages.call_args.args[0].participants)
         # Subjects are someone else's words.
         self.assertIn("<<<untrusted", text)
 

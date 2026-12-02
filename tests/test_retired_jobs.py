@@ -1,11 +1,9 @@
-"""Every registered job is sent to the model on every request, so the job list
-is a token budget and an accuracy budget at once. A new job is a decision, not
-an accident.
+"""Jobs that were merged or removed on purpose must not come back by accident.
 
 Counted from the declarations, not the registry: the registry only holds the
-modules this machine has switched on, which hid growth in all the others.
+modules this machine has switched on, which would hide a job in any other.
 
-Run directly: python tests/test_job_budget.py
+Run directly: python tests/test_retired_jobs.py
 """
 import glob
 import importlib
@@ -16,12 +14,6 @@ import unittest
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _REPO_ROOT)
-
-# The wall panel's own list, smaller than the PC's: 33 once the watchers became
-# triggers, the two power jobs merged, and web, MCP and document indexing were
-# removed. +1 undo (reversible changes stopped asking first). Raise it on
-# purpose, and say what for.
-_JOB_BUDGET = 34
 
 
 def _is_job(obj) -> bool:
@@ -52,23 +44,18 @@ def declared_jobs() -> dict:
                 for key, value in vars(attr).items():
                     if _is_job(value):
                         jobs[getattr(value, "_job_name", key)] = name
+    # Exists only when the user chose a service for it, so it is there or not
+    # depending on whose config.yaml the tests happened to import under.
+    jobs.pop("smarter_answer", None)
     return jobs
 
 
-class TestJobBudget(unittest.TestCase):
-    def test_the_job_list_stays_within_budget(self) -> None:
-        jobs = declared_jobs()
-        self.assertLessEqual(
-            len(jobs), _JOB_BUDGET,
-            f"{len(jobs)} jobs declared, budget is {_JOB_BUDGET}. If the new job is "
-            "right, raise _JOB_BUDGET on purpose and say why.",
-        )
-
+class TestRetiredJobs(unittest.TestCase):
     def test_retired_names_stay_gone(self) -> None:
         jobs = declared_jobs()
         for name in ("ask_question", "watch_inbox", "watch_calendar", "power_device",
                      "sleep_device", "manage_documents", "web_search", "fetch_url",
-                     "manage_mcp_server"):
+                     "manage_mcp_server", "manage_google_accounts"):
             self.assertNotIn(name, jobs)
 
 

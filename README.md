@@ -2,8 +2,9 @@
 
 Wony runs on a small Linux box with a touch screen — a Raspberry Pi 4B is the
 target. Tap a tile and the answer appears on the display. It can read your
-calendar and mail, control your lights, run your music and set timers. (The
-full assistant, with voice, web browsing, maps and Drive, is the PC version.)
+calendar and mail (Google or Outlook), find your files in Drive or OneDrive, keep your
+to-do lists, control your lights, run your music and set timers. (The full assistant,
+with voice, web browsing and control of the PC itself, is the PC version.)
 
 You only get the parts you set up. Anything you skip is quietly left out.
 
@@ -15,14 +16,14 @@ You only get the parts you set up. Anything you skip is quietly left out.
   it on Telegram or in `./wony.sh text`.
 - Python 3.10 or newer (`./wony.sh` finds `python` or `python3` itself, and tells you
   what to install if there is neither)
-- An API key from Anthropic or Gemini — or your own Ollama server
+- An API key from Anthropic or Gemini — or Ollama, on the Pi itself or on another machine of yours
 - A touch screen, if you want to use it by hand
 
 | AI service         | What happens to your requests                                                |
 | ------------------ | ---------------------------------------------------------------------------- |
 | Anthropic (Claude) | Not used to train Anthropic's models. Paid.                                  |
 | Google Gemini      | Free tier: reviewed and used to train Google's models. A paid key isn't.     |
-| Ollama             | Stays on your own server.                                                    |
+| Ollama             | Stays on your own device or server.                                          |
 
 With both a Claude and a Gemini key set and no provider chosen, Wony answers
 with Claude.
@@ -45,7 +46,7 @@ It will:
    packages with `apt` (it asks for your sudo password first)
 5. Ask for the keys, credentials and permissions those features need — checking
    each key against the service, and opening a browser for the Spotify and
-   Google sign-ins — and how you want Wony to behave: its personality, whether
+   Google and Microsoft sign-ins — and how you want Wony to behave: its personality, whether
    it may speak up on its own or learn about you, and when the screen goes to
    the clock. Every answer can be changed later on the Settings screen.
 
@@ -96,7 +97,10 @@ anything, Home fills itself: a light, blinds, a lock and your first routines if
 the house has them, then timers, volume and Sleep. The first edit saves the
 layout on the device itself.
 Next to the grid, a Now playing card and a Coming up list (your next timers,
-events and reminders) stay visible without a tap.
+events and reminders) stay visible without a tap. In the header, tap the date and
+weather for the next few days, and the **envelope** for your unread mail (it shows
+how many, and only appears while Gmail or Outlook is on). Both are read-only: to
+read or answer a mail, ask Wony on Telegram.
 
 **Smart home** shows your Home Assistant devices two ways, and opens on **Map**:
 a picture of your home with your devices on it, where a tap switches one.
@@ -195,7 +199,8 @@ everything you might want to change is here, except passwords and keys.
 - **Assistant** — its name, what it calls you, its personality, and your home
   address for local weather
 - **AI** — which service answers, the Ollama model, how many past exchanges
-  it keeps in mind, and whether your email and calendar are kept from it
+  it keeps in mind, whether it may offer **Harder questions** to a smarter AI,
+  and whether your email and calendar are kept from it
 - **What Wony may do on its own** — the switches below
 - **Telegram** — the paired chat, and whether reminders also go there
 - **This device** — where Home Assistant lives, your working day, how long the
@@ -208,14 +213,19 @@ everything you might want to change is here, except passwords and keys.
 Passwords and keys are not on the screen. They live in `.env`, are added with
 `./wony.sh setup configure`, and never go anywhere else.
 
-These six start **off**, so nothing surprising can happen by accident. Turn them
+These switches start **off**, so nothing surprising can happen by accident. Turn them
 on under **Settings → What Wony may do on its own**:
 
 | Switch                           | Allows                                                                   |
 | -------------------------------- | ------------------------------------------------------------------------ |
 | Power off this device            | Switching the device off or restarting it from the screen                |
 | Change my mailbox                | Sending, replying to and deleting email. Off, Wony saves a draft instead |
-| Change my calendar               | Creating, changing and deleting events                                   |
+| Change my calendar and send invitations | Creating, changing and deleting events, and inviting people       |
+| Change my Outlook mailbox        | The same for Outlook or Hotmail mail                                     |
+| Change my Outlook calendar and send invitations | The same for your Microsoft calendar                      |
+| Change my Drive files            | Creating Google Docs, adding to Docs and Sheets                          |
+| Change my OneDrive files         | Creating Word documents, adding to Excel sheets                          |
+| Change my tasks, Change my To Do tasks | Adding, ticking off, changing and deleting tasks                   |
 | Unlock doors and open the garage | Unlocking doors, opening the garage, disarming alarms                    |
 | Speak up on its own              | Speaking up about a drive nearly full, the device running hot, a meeting about to start, or important mail |
 | Learn about me on its own        | Keeping facts it works out from your own conversations, and how you write from your sent mail |
@@ -255,14 +265,15 @@ happen; _"undo"_ takes back the last one from the past 15 minutes.
 1. Get a free key at [openweathermap.org/api](https://openweathermap.org/api)
 2. Paste it when setup asks. A brand-new key can take up to two hours to work.
 
-### Gmail and Calendar
+### Gmail, Calendar, Drive and Tasks
 
-Both share **one sign-in per account**, and Wony asks Google only for what your
-switches allow: read-only until "Change my mailbox" or "Change my calendar" is
-on, which then asks Google once more.
+They share **one sign-in per account**, and Wony asks Google only for what your
+switches allow: read-only until "Change my mailbox", "Change my calendar",
+"Change my Drive files" or "Change my tasks" is on, which then asks Google once
+more.
 
-1. In [Google Cloud Console](https://console.cloud.google.com/), enable the Gmail
-   and Calendar APIs, set the OAuth consent screen to **External**, press
+1. In [Google Cloud Console](https://console.cloud.google.com/), enable the APIs
+   for the features you use (Gmail, Calendar, Drive, Docs, Sheets, Tasks), set the OAuth consent screen to **External**, press
    **Publish app** so it is **In production**, and create an OAuth client of
    type **Desktop**. You do not need to get it verified.
 2. Download the JSON. Setup offers the one it finds in your Downloads folder, or
@@ -287,6 +298,47 @@ Google ever signs Wony out (you removed its access in your Google account, say),
 Wony tells you once and the Accounts screen shows **Sign in again**. If you set
 the app up in **Testing** earlier, publish it and sign in once more: a sign-in
 made in Testing still ends after 7 days.
+
+### Outlook, To Do and OneDrive
+
+**Outlook mail**, **Outlook Calendar**, **Microsoft To Do** and **OneDrive** are
+the Microsoft twins of Gmail, Calendar, Tasks and Drive, with one sign-in per
+Microsoft account (a personal Outlook.com, Hotmail
+or Live account, or one from work or school). They find and read, and write only
+behind their own "Change my …" switch. Wony asks Microsoft only for what your
+switches allow. They are new, so expect the odd rough edge; when Microsoft
+refuses something, Wony says what Microsoft answered.
+
+1. Tick them in setup, or switch them on under **Settings → Features**.
+2. Tap the **gear**, then **Accounts**, then **Add account** → **Microsoft**. A
+   browser window opens over the panel, with an on-screen keyboard, for you to
+   sign in. Nothing to create or download first.
+3. Switching on a "Change my …" switch afterwards asks Microsoft once more.
+
+Ask _"any new Outlook mail"_, _"what's on my Outlook calendar tomorrow"_, _"am
+I free at 3"_ (that looks at every calendar you connected, Google and Outlook),
+_"what's on my To Do list"_ or _"find my budget file on OneDrive"_. Wony can
+create a new Word document or add rows to an Excel workbook in OneDrive; it
+cannot change a Word file that already exists. Files are found and read, not
+sent from or saved to the device.
+
+Microsoft cannot take a permission back from an app once you gave it, so the
+**Change my …** switches are what stops Wony writing. To remove Wony's access
+completely, go to account.microsoft.com → Privacy → Apps and services.
+
+A work or school account whose organisation blocks unfamiliar apps needs its
+own app registration: put its ID in `.env` as `MICROSOFT_CLIENT_ID`.
+
+### Maps and places
+
+Works with no setup, free, through OpenStreetMap: places near you, addresses,
+travel times by car, bike or on foot, and map links. "Near me" uses the home
+address in Settings, or a guess from the internet connection. A Google Maps key
+adds ratings, opening hours, live traffic and public transport; it needs a Google
+Cloud billing account, and Wony counts its requests and goes back to
+OpenStreetMap before the free monthly allowance runs out. Setup explains the
+steps and checks the key. **How you usually get around** is under Settings →
+This device.
 
 ### Spotify
 
@@ -352,13 +404,14 @@ same question it would anywhere else — reply _yes_.
 
 What it can't do:
 
-- **Text only.** Voice notes and photos get a reply saying so.
+- **Text, photos and documents.** Send a photo or a PDF and Wony reads it (with
+  a caption as the question). Voice notes get a reply saying they can't be heard.
 - **One bot per Wony.** Already use Telegram with Wony on a PC? Make a second
   bot for the Pi; one bot can only be read by one Wony at a time.
 - Messages sent while Wony is off (a power cut, an update) wait up to a day;
   ones older than 10 minutes when it comes back are not acted on, and Wony
   tells you so — send them again.
-- Google sign-in only works at the screen.
+- Google and Microsoft sign-in only work at the screen.
 - Telegram can read the conversation: bot chats are not end-to-end encrypted.
   Think twice before asking it to read out an email you would not want Telegram
   to see.
@@ -366,15 +419,45 @@ What it can't do:
   miss it. Too many wrong guesses retire it: restart Wony for a new one. To pair
   another chat, clear **Paired chat** in Settings.
 
+### Harder questions
+
+If you have both a Claude and a Gemini key, or just one of them, **Harder
+questions** (Settings → AI) lets Wony offer to ask Claude's Sonnet or Gemini's
+Pro instead of its everyday model — one step up, never beyond that. It always
+asks first, says who it would ask and that your question and what it just looked
+up for it will be sent, and does nothing until you say yes. The answer is shown
+exactly as it came, and it costs more than everyday answers, which is why it
+never happens by itself. Without a key there is nothing to choose and Wony never
+offers it. Email and calendar contents are not sent while **Keep my email and
+calendar from the AI** is on.
+
 ### Ollama, for a local AI
 
+No key, and nothing leaves your own network. Ollama can run **on this Pi** or on
+another machine of yours.
+
+On this Pi:
+
 ```bash
-ollama serve
+curl -fsSL https://ollama.com/install.sh | sh
+ollama pull llama3.2:3b
 ```
 
-Then pick **Ollama** under **Settings → AI** and type the model's name. A Pi with
-2 GB of memory cannot run a useful model itself, so point `OLLAMA_HOST` at
-another machine on your network.
+A Pi can only run small models, so replies are slower and less capable than
+Claude or Gemini. The model has to fit in the Pi's memory beside Wony and the
+panel: a Pi with 2 GB cannot run a useful one, and a 3 billion parameter model is
+the realistic size. Pick one that supports **tools** (the label on
+[ollama.com/library](https://ollama.com/library)); Wony needs them to run its jobs.
+
+On another machine, start it there with `OLLAMA_HOST=0.0.0.0 ollama serve` and
+give its address (like `192.168.1.20`) to `./wony.sh setup configure`, which
+keeps it as `OLLAMA_HOST` in `.env`.
+
+Choose **Ollama** in setup, or under **Settings → AI** and type the model's name.
+`./wony.sh doctor` says whether the server answers and has the model. A small
+model is usually fine at choosing what to do and weaker at a hard question: if you
+also have a Claude or a Gemini key, [Harder questions](#harder-questions) can hand
+those over, only after you say yes.
 
 ### Long-term memory
 
@@ -388,7 +471,7 @@ Conversations, remembered facts, lists, reminders and the Smart home map (the
 picture, shrunk and stripped of its camera data and location, and where your
 devices sit on it) live in `wony.db` in this folder. The panel has no button to clear it. To start clean, stop Wony and delete
 `wony.db`, `cache.json` (the Spotify sign-in) and the files in `logs/`; they are
-made again on the next start. Your API keys and Google sign-ins are separate:
+made again on the next start. Your API keys and Google and Microsoft sign-ins are separate:
 delete those by hand (`.env`, `credentials/`).
 
 What leaves the device, and only when a feature you set up needs it:
@@ -396,9 +479,12 @@ What leaves the device, and only when a feature you set up needs it:
 | Goes to                       | What                                                        |
 | ----------------------------- | ----------------------------------------------------------- |
 | Your AI service               | Your requests, recent turns, remembered facts and whatever it reads to answer (mail, calendar entries). Not mail or calendar contents while **Keep my email and calendar from the AI** is on |
-| OpenWeatherMap, OpenStreetMap | A city name or coordinates for the weather                  |
+| OpenWeatherMap, OpenStreetMap | A city name or coordinates for the weather, and place and route searches |
+| Google Maps (only with a key) | Place and route searches, instead of OpenStreetMap          |
 | ipinfo.io                     | Only to guess your city when no home address is set in Settings |
-| Google (Gmail, Calendar)      | What the feature needs, once signed in                      |
+| Google (Gmail, Calendar, Drive, Tasks) | What the feature needs, once signed in             |
+| Microsoft (Outlook, To Do, OneDrive) | What the feature needs, once signed in               |
+| The AI you picked for Harder questions | Your question and what Wony looked up for it, only after you say yes, each time |
 | Spotify, Home Assistant       | Playback and device commands                                |
 | Telegram                      | Your messages, Wony's replies, and reminders sent to your chat, once you pair one |
 
@@ -415,8 +501,8 @@ for, like _"read my last email from Anna"_.
 What you give up: Wony can't summarise an email, answer questions about one or
 turn it into an event, and _"what's going on with Anna"_ leaves out your mail and
 meetings with them. Mail and events read before you switched it on stay in earlier
-conversations until you delete `wony.db`. With Ollama you don't need it: nothing
-leaves your own server anyway.
+conversations until you delete `wony.db`. With Ollama you don't need it unless you also use
+**Harder questions**: nothing leaves your own network anyway.
 
 ## If something goes wrong
 

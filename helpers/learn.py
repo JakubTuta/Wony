@@ -183,22 +183,16 @@ def learn_style() -> bool:
     """Summarise how the user writes, from their own sent mail. True when updated."""
     import time
 
-    from helpers import private_data
-    from helpers.config import Config
+    from helpers import mail_core, private_data
     from helpers.memory_db import get_kv, set_kv
-    from helpers.registry import ServiceRegistry
 
-    if not Config.is_module_enabled("gmail") or private_data.covers("gmail"):
+    if not mail_core.services() or any(private_data.covers(m) for m in mail_core.MODULES):
         return False
     last = float(get_kv(_STYLE_STAMP_KEY, "0") or 0)
     if time.time() - last < _STYLE_INTERVAL_SECONDS:
         return False
 
-    gmail = ServiceRegistry.get_service_instance("gmail")
-    if gmail is None:
-        return False
-
-    messages = gmail.search_messages("", max_results=_STYLE_SAMPLE, folder="sent")
+    messages = mail_core.search_all(mail_core.MailQuery(folder="sent"), max_results=_STYLE_SAMPLE)
     if not messages:
         return False
 

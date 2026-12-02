@@ -11,7 +11,9 @@ Telegram holds messages for 24 hours, and one older than _STALE_SECONDS gets
 power cut must not run when the device comes back.
 """
 import datetime
+import html
 import os
+import re
 import secrets
 import threading
 import time
@@ -38,6 +40,7 @@ _CODE_KEY = "telegram.pairing_code"
 # the read timeout has to outlast it.
 _POLL_SECONDS = 30
 _POLL_HTTP_TIMEOUT = (3.0, _POLL_SECONDS + 10.0)
+_FILE_HTTP_TIMEOUT = (3.0, 30.0)
 
 # Older than this, a message was sent while Wony was off.
 _STALE_SECONDS = 600
@@ -72,10 +75,45 @@ class _Request(typing.NamedTuple):
     text: str
     # Someone else's words the user forwarded; fenced by run_turn.
     quoted: str = ""
+    # Photos and documents that came with it (helpers/attachments.py).
+    files: typing.Tuple[typing.Any, ...] = ()
 
 
 def _owner() -> str:
     return str(Config.get("modules.telegram.owner", "") or "").strip()
+
+
+_CODE_BLOCK = re.compile(r"```[^\n]*\n?(.*?)```", re.S)
+_INLINE_CODE = re.compile(r"`([^`\n]+)`")
+_LINK = re.compile(r"\[([^\]\n]+)\]\((https?://[^)\s]+)\)")
+_BOLD = re.compile(r"\*\*(.+?)\*\*|__(.+?)__")
+_ITALIC = re.compile(r"(?<![\w*])\*(?!\s)([^*\n]+?)(?<!\s)\*(?![\w*])")
+_HEADING = re.compile(r"^#{1,6}\s+(.+)$", re.M)
+_BULLET = re.compile(r"^(\s*)[-*]\s+", re.M)
+
+
+def _html(text: str) -> str:
+    """The model writes Markdown; Telegram shows HTML. Everything is escaped
+    first, so what the text says can never become a tag, and only the few
+    Markdown forms people actually see are turned into one."""
+    held: typing.List[str] = []
+
+    def keep(markup: str) -> str:
+        held.append(markup)
+        return f"\x00{len(held) - 1}\x00"
+
+    # Code is set aside first: what is inside it is not Markdown.
+    text = _CODE_BLOCK.sub(lambda m: keep(f"<pre>{html.escape(m.group(1).strip())}</pre>"), text)
+    text = _INLINE_CODE.sub(lambda m: keep(f"<code>{html.escape(m.group(1))}</code>"), text)
+    text = _LINK.sub(
+        lambda m: keep(f'<a href="{html.escape(m.group(2), quote=True)}">{html.escape(m.group(1))}</a>'), text
+    )
+    text = html.escape(text, quote=False)
+    text = _HEADING.sub(r"<b>\1</b>", text)
+    text = _BOLD.sub(lambda m: f"<b>{m.group(1) or m.group(2)}</b>", text)
+    text = _ITALIC.sub(r"<i>\1</i>", text)
+    text = _BULLET.sub(r"\1• ", text)
+    return re.sub(r"\x00(\d+)\x00", lambda m: held[int(m.group(1))], text)
 
 
 def _chunks(text: str, limit: int = _MAX_MESSAGE_CHARS) -> typing.List[str]:
@@ -165,14 +203,35 @@ class Telegram:
             )
         return body.get("result")
 
+    def _download(self, file_path: str) -> bytes:
+        try:
+            response = net.get(f"{_API}/file/bot{self._token}/{file_path}", timeout=_FILE_HTTP_TIMEOUT)
+        except requests.RequestException:
+            raise TelegramError(0, "network error") from None
+        if response.status_code != 200:
+            raise TelegramError(response.status_code, "could not download the file")
+        return response.content
+
     def _send(self, chat_id: str, text: str) -> None:
         for piece in _chunks(text):
-            self._call(
-                "sendMessage",
-                chat_id=chat_id,
-                text=piece,
-                link_preview_options={"is_disabled": True},
-            )
+            try:
+                self._call(
+                    "sendMessage",
+                    chat_id=chat_id,
+                    text=_html(piece),
+                    parse_mode="HTML",
+                    link_preview_options={"is_disabled": True},
+                )
+            except TelegramError as exc:
+                # A piece cut mid-formatting is not valid HTML: send it as it is.
+                if exc.code != 400:
+                    raise
+                self._call(
+                    "sendMessage",
+                    chat_id=chat_id,
+                    text=piece,
+                    link_preview_options={"is_disabled": True},
+                )
 
     def push(self, text: str) -> None:
         """Send a proactive message to the paired chat. Never raises."""
@@ -351,14 +410,18 @@ class Telegram:
         except TelegramError:
             pass  # cosmetic
 
-        result = run_turn(request.text, at_machine=False, quoted=request.quoted, think=True)
+        result = run_turn(
+            request.text, at_machine=False, quoted=request.quoted, think=True, attachments=request.files
+        )
         self._send(chat_id, result.text.strip() or "Done.")
         if result.error:
             return
 
         # Kept like any other turn, so the next one — from here or the screen —
         # can refer to it. A forwarded message stays fenced in that history.
-        recorded = request.text
+        from helpers import attachments
+
+        recorded = request.text + attachments.tag([f.name for f in request.files])
         if request.quoted:
             recorded += "\n" + wrap(truncate(request.quoted, 500), "forwarded message")
         Conversation.record_turn(recorded, result.text, calls=sanitize_calls(result.calls))
@@ -377,14 +440,47 @@ class Telegram:
 
     def _read(self, chat_id: str, message: typing.Dict[str, typing.Any]) -> typing.Optional[_Request]:
         """The request in a message, or None once it has been answered here."""
-        text = (message.get("text") or "").strip()
-        if not text:
-            # No speech recognition on this device: a voice note is a file like any other.
-            self._send(chat_id, "I can only read text messages.")
+        files = self._files(chat_id, message)
+        if files is None:
             return None
+        text = (message.get("text") or message.get("caption") or "").strip()
+        if not text and not files:
+            # No speech recognition on this device: a voice note is a file like any other.
+            self._send(chat_id, "I can read text, photos and documents.")
+            return None
+        if files:
+            return _Request(text, files=files)
         if text == "/start":
             self._send(chat_id, "I'm here. Ask me anything.")
             return None
         if message.get("forward_origin"):
             return _Request(_FORWARD_PROMPT, quoted=text)
         return _Request(text)
+
+    def _files(self, chat_id: str, message: typing.Dict[str, typing.Any]) -> typing.Optional[typing.Tuple[typing.Any, ...]]:
+        """The photo or document sent with a message, downloaded: () when there is
+        none, None once the sender has been told why it cannot be used."""
+        from helpers import attachments
+
+        photo = (message.get("photo") or [None])[-1]  # the largest size is the last
+        document = message.get("document")
+        if photo is not None:
+            wanted = {"file_id": photo["file_id"], "name": "photo.jpg", "mime": "image/jpeg", "size": photo.get("file_size", 0)}
+        elif document is not None:
+            wanted = {
+                "file_id": document["file_id"], "name": document.get("file_name") or "document",
+                "mime": document.get("mime_type") or "", "size": document.get("file_size", 0),
+            }
+        else:
+            return ()
+        if wanted["size"] > attachments.MAX_BYTES:
+            self._send(chat_id, f"That file is too big for me ({attachments.MAX_BYTES // (1024 * 1024)} MB at most).")
+            return None
+        try:
+            info = self._call("getFile", file_id=wanted["file_id"])
+            data = self._download(info["file_path"])
+        except Exception as exc:
+            logger.log_error(str(exc), "telegram.file")
+            self._send(chat_id, "I couldn't download that file.")
+            return None
+        return (attachments.Attached(wanted["name"], wanted["mime"], data),)

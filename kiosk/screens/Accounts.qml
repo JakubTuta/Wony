@@ -3,7 +3,7 @@ import "../theme"
 import "../state"
 import "../components"
 
-// Add, rename, re-authorize and remove Google accounts by hand.
+// Add, rename, re-authorize and remove Google and Microsoft accounts by hand.
 //
 // All of this can be said to Wony in a sentence, but signing in cannot: it needs
 // a browser window and a label typed in, and asking for that in prose is a worse
@@ -82,24 +82,13 @@ Item {
         width: parent.width - 64
         sourceComponent: empty
         onLoaded: {
-            item.title = "Accounts are switched off"
-            item.body = root.error || "Add google_accounts to enabled_modules in config.yaml, then restart Wony."
-        }
-    }
-
-    Loader {
-        active: !root.loading && root.snapshot !== null && !root.snapshot.credentials_ready
-        anchors.centerIn: parent
-        width: parent.width - 64
-        sourceComponent: empty
-        onLoaded: {
-            item.title = "Google isn't set up yet"
-            item.body = "Create an OAuth client in Google Cloud Console, download it, and save it as credentials/google_credentials.json. Then come back here."
+            item.title = "Accounts are unavailable"
+            item.body = root.error || "Wony could not read its account list."
         }
     }
 
     Item {
-        visible: !root.loading && root.snapshot !== null && root.snapshot.credentials_ready
+        visible: !root.loading && root.snapshot !== null
         anchors.fill: parent
 
         Loader {
@@ -109,7 +98,7 @@ Item {
             sourceComponent: empty
             onLoaded: {
                 item.title = "No accounts yet"
-                item.body = "Add one to let Wony read your mail and calendar."
+                item.body = "Add a Google or Microsoft account to let Wony read your mail and calendar."
             }
         }
 
@@ -133,7 +122,7 @@ Item {
                         required property var modelData
                         width: rows.width
                         account: modelData
-                        services: root.snapshot.services
+                        providers: root.snapshot.providers
                         onClicked: root.editing = modelData
                     }
                 }
@@ -162,6 +151,7 @@ Item {
     Loader {
         active: root.adding
         sourceComponent: AddAccountSheet {
+            providers: root.snapshot.providers
             onFinished: function (changed) { root.close(changed) }
         }
     }

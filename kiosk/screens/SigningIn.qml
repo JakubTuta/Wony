@@ -22,7 +22,7 @@ Column {
     Txt {
         width: parent.width
         horizontalAlignment: Text.AlignHCenter
-        text: "Pick the Google account you want, then come back here."
+        text: "Pick the account you want, then come back here."
         color: Theme.muted
         font.pixelSize: 15
         font.weight: Font.DemiBold

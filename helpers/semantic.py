@@ -30,12 +30,8 @@ def _get_engine() -> typing.Any:
         with _engine_lock:
             if _engine is None:
                 from fastembed import TextEmbedding
-                # Deliberately CPU: bge-small is ~30MB and embeds in single-digit
-                # ms on CPU, so GPU has no meaningful latency win here — and
-                # fastembed's CUDA provider needs the separate fastembed-gpu
-                # extra, which isn't worth the dependency for this. Pinned
-                # explicitly rather than left to the default: fastembed's device
-                # is AUTO, so it tried CUDA, failed, and warned on every load.
+                # CPU on purpose: bge-small embeds in a few ms, and the CUDA provider needs
+                # fastembed-gpu. Left on AUTO it tried CUDA and warned on every load.
                 _engine = TextEmbedding(
                     model_name="BAAI/bge-small-en-v1.5",
                     providers=["CPUExecutionProvider"],
@@ -84,12 +80,15 @@ def retrieve(
     query: str,
     k: int = 5,
     source_types: typing.Optional[typing.List[str]] = None,
+    min_score: float = 0.0,
 ) -> typing.List[typing.Dict]:
     """
     Return top-k semantically similar items from the embeddings table.
 
     Each result: {"source_type", "ref_id", "ref_key", "text", "score"}.
-    source_types: restrict to specific types ("turn", "fact").
+    source_types: restrict to specific types ("turn", "fact", "doc").
+    min_score: drop anything less similar than this, so "nothing matches" can
+    be an answer.
     """
     from helpers.memory_db import all_embeddings
 
@@ -127,7 +126,7 @@ def retrieve(
         matrix @ query_vec, norms, out=np.zeros(len(usable), dtype=np.float32), where=norms > 0
     )
 
-    top = np.argsort(scores)[::-1][:k]
+    top = [i for i in np.argsort(scores)[::-1][:k] if scores[i] >= min_score]
     return [
         {
             "source_type": usable[i]["source_type"],

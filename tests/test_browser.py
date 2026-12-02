@@ -1,4 +1,4 @@
-"""The browser a Google or Spotify sign-in opens over the touch panel.
+"""The browser a Google, Microsoft or Spotify sign-in opens over the touch panel.
 
 It must appear on the panel with a keyboard, and be gone the moment the sign-in
 ends however it ends: a Chromium left running on a 2 GB Pi is the exact problem
@@ -92,6 +92,20 @@ class TestOnThePanel(unittest.TestCase):
 
         self.processes[0].kill.assert_called_once()
 
+    def test_as_the_default_a_bare_webbrowser_open_reaches_the_window(self) -> None:
+        """MSAL takes no browser name and calls webbrowser.open() itself."""
+        with browser.sign_in(default=True):
+            self.assertTrue(webbrowser.open(_URL))
+            self.assertIn(f"--app={_URL}", self.processes[0].command)
+
+    def test_once_the_sign_in_is_over_it_declines_to_open_anything(self) -> None:
+        with browser.sign_in(default=True) as name:
+            window = webbrowser.get(name)
+        started = len(self.processes)
+
+        self.assertFalse(window.open(_URL))
+        self.assertEqual(len(self.processes), started)
+
     def test_only_one_sign_in_is_on_the_glass_at_a_time(self) -> None:
         second_started = threading.Event()
 
@@ -117,6 +131,17 @@ class TestNotOnThePanel(unittest.TestCase):
 
         default.assert_called_once_with(_URL)
         popen.assert_not_called()
+
+    def test_as_the_default_it_does_not_ask_itself_to_open_the_page(self) -> None:
+        """webbrowser.open() tries the preferred browser first, which is this one:
+        falling back through it again would never end."""
+        with mock.patch("helpers.browser.session_env", return_value=None):
+            with browser.sign_in(default=True) as name:
+                window = webbrowser.get(name)
+                with mock.patch("helpers.browser.webbrowser.open", side_effect=window.open) as default:
+                    self.assertFalse(window.open(_URL))
+
+        self.assertEqual(default.call_count, 1)
 
     def test_with_no_chromium_the_default_browser_is_used(self) -> None:
         with mock.patch("helpers.browser.session_env", return_value={"WAYLAND_DISPLAY": "w"}), mock.patch(

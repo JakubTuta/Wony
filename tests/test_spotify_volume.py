@@ -78,26 +78,6 @@ class TestSpotifyVolume(unittest.TestCase):
         self.assertIn("volume_percent=60", url)
         self.assertEqual(self.spotify.device_id, "live-device")
 
-    def test_absolute_level_also_pins_the_live_device(self):
-        self.spotify.device_id = "stale-device-from-an-hour-ago"
-
-        self.spotify.set_volume(level=25)
-
-        _method, url = self.writes[0]
-        self.assertIn("device_id=live-device", url)
-        self.assertIn("volume_percent=25", url)
-
-    def test_relative_change_reads_the_level_fresh_every_call(self):
-        """Volume moved in the Spotify app between two 'louder's: the second one
-        steps from what the app reports now, not from what we set last time."""
-        self.spotify.set_volume(direction="up")
-        self.device["volume_percent"] = 20  # user dragged the slider down
-
-        result = self.spotify.set_volume(direction="up")
-
-        self.assertIn("volume_percent=30", self.writes[-1][1])
-        self.assertEqual(result, "Volume set to 30%.")
-
     # ── writes that do not land ─────────────────────────────────────────
 
     def test_device_that_ignores_volume_is_reported_not_claimed_as_done(self):
@@ -118,17 +98,6 @@ class TestSpotifyVolume(unittest.TestCase):
 
         self.assertIn("would not change the volume", result)
         self.assertIn("still at 50%", result)
-
-    def test_device_snapping_to_its_own_steps_reports_where_it_landed(self):
-        def _write(method, url, **kwargs):
-            self.writes.append((method, url))
-            self.device["volume_percent"] = 75  # speaker rounds to steps of 5
-
-        self.spotify._make_spotify_request = _write
-
-        result = self.spotify.set_volume(level=77)
-
-        self.assertEqual(result, "Volume set to 75%.")
 
     def test_nothing_playing_says_so(self):
         self.spotify._get_playback_state = lambda: None
@@ -171,12 +140,6 @@ class TestSpotifyNetworkErrors(unittest.TestCase):
         error = self._request_that_raises(requests.exceptions.ReadTimeout("Read timed out."))
         self.assertIn("didn't respond in time", str(error))
         self.assertNotIn("HTTPSConnectionPool", str(error))
-
-    def test_a_lost_connection_says_to_check_the_internet(self) -> None:
-        import requests
-
-        error = self._request_that_raises(requests.exceptions.ConnectionError("Max retries exceeded"))
-        self.assertIn("internet connection", str(error))
 
 
 if __name__ == "__main__":

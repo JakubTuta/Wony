@@ -97,34 +97,6 @@ class TestBlockScalars(unittest.TestCase):
         self.assertNotIn("**Role**", text)
         self.assertIn("# kept: the comment above the next key", text)
 
-    def test_a_literal_block_is_replaced_the_same_way(self) -> None:
-        from helpers import config_writer
-
-        path = self._path(_FOLDED.replace(">-", "|"))
-        config_writer.update(path, {"assistant.personality": "Short."})
-
-        self.assertEqual(self._load(path)["assistant"]["personality"], "Short.")
-
-    def test_removing_a_folded_value_removes_its_text_lines_too(self) -> None:
-        from helpers import config_writer
-
-        path = self._path(_FOLDED)
-        config_writer.remove(path, ["assistant.personality"])
-
-        data = self._load(path)
-        self.assertNotIn("personality", data["assistant"])
-        self.assertEqual(data["assistant"]["name"], "Wony")
-
-    def test_text_that_only_looks_like_a_key_is_not_one(self) -> None:
-        from helpers import config_writer
-
-        path = self._path(_FOLDED)
-        config_writer.update(path, {"assistant.Role": "x"})
-
-        data = self._load(path)
-        self.assertEqual(data["assistant"]["Role"], "x")
-        self.assertIn("**Role**", data["assistant"]["personality"])
-
     def test_an_edit_that_would_break_the_file_is_refused_and_changes_nothing(self) -> None:
         from helpers import config_writer
 

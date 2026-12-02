@@ -108,9 +108,9 @@ class Trigger(typing.NamedTuple):
     # Committed once the fact has actually been announced, so a watcher marks
     # mail as seen only when the user was told about it.
     watermark: typing.Optional[_Watermark] = None
-    # The module whose contents the fact quotes. While the user keeps those from
+    # The modules whose contents the fact quotes. While the user keeps those from
     # the AI (helpers/private_data.py), the fact is said as is, without the model.
-    reads: str = ""
+    reads: typing.Tuple[str, ...] = ()
 
 
 _last_polled: typing.Dict[str, float] = {}
@@ -236,7 +236,7 @@ def _fire(trigger: Trigger, fact: str) -> None:
     logger.log_system_event("trigger", f"{trigger.name}: {fact}")
     # Mail and events the user keeps from the AI are said as they are, and
     # stay out of the history the model reads.
-    private = private_data.covers(trigger.reads)
+    private = any(private_data.covers(module) for module in trigger.reads)
     said = fact if private else _in_own_words(trigger, fact)
     # The trigger prompt stays out of the history; notify() records the reply
     # as something said unprompted, so the user can ask about it.
@@ -317,20 +317,18 @@ def _disk_low() -> typing.Optional[str]:
 
 
 def _event_soon() -> typing.Optional[str]:
-    if not _module_on("calendar"):
-        return None
     from datetime import timedelta
 
-    from helpers.registry import ServiceRegistry
+    from helpers import calendar_core
     from helpers.timeutil import now_local
 
-    cal = ServiceRegistry.get_service_instance("calendar")
-    if cal is None:
+    if not calendar_core.services():
         return None
 
     now = now_local()
     horizon = now + timedelta(minutes=_EVENT_SOON_MINUTES)
-    for event in cal.agenda_snapshot(days=1).get("events", []):
+    announced = _soon_seen.seen() or set()
+    for event in calendar_core.agenda_all(days=1).get("events", []):
         if event.get("all_day"):
             continue
         try:
@@ -341,7 +339,11 @@ def _event_soon() -> typing.Optional[str]:
             continue
         if start.tzinfo is None:
             start = start.replace(tzinfo=now.tzinfo)
-        if now <= start <= horizon:
+        # The sentence carries the minutes left, so it differs on every poll:
+        # the event itself is what must not be announced twice.
+        key = f"{event.get('id') or event['title']}@{start.isoformat()}"
+        if now <= start <= horizon and key not in announced:
+            _soon_seen.hold([key])
             minutes = max(1, round((start - now).total_seconds() / 60))
             line = f"'{event['title']}' starts in about {minutes} minutes."
             prep = _prep_for(event)
@@ -398,24 +400,24 @@ def _notes_mentioning(title: str) -> str:
     return "On your lists: " + ", ".join(hits[:3]) + "."
 
 
+_soon_seen = _Watermark("event_soon")
 _mail_seen = _Watermark("new_email")
 _events_seen = _Watermark("new_event")
 
 
 def _new_email() -> typing.Optional[str]:
-    if not _module_on("gmail"):
-        return None
-    from helpers.registry import ServiceRegistry
+    from helpers import mail_core
 
-    gmail = ServiceRegistry.get_service_instance("gmail")
-    if gmail is None:
+    cores = mail_core.services()
+    if not cores:
         return None
 
     # Said out loud, "watch my inbox" is all of it; left alone the watcher
-    # takes only what Gmail itself marks important. Each mail is announced
-    # once either way — it stays unread in Gmail, but is never read out again.
+    # takes only what the provider itself marks important. Each mail is announced
+    # once either way — it stays unread, but is never read out again.
     seen = _mail_seen.seen()
-    messages = gmail.new_messages(seen or set(), important_only=_said("new_email") != "on")
+    important_only = _said("new_email") != "on"
+    messages = [m for core in cores for m in core.new_messages(seen or set(), important_only=important_only)]
     if seen is None:
         _mail_seen.record(m.id for m in messages)
         return None
@@ -431,31 +433,24 @@ def _new_email() -> typing.Optional[str]:
 
 
 def _new_event() -> typing.Optional[str]:
-    if not _module_on("calendar"):
-        return None
-    from helpers.registry import ServiceRegistry
+    from helpers import calendar_core
 
-    cal = ServiceRegistry.get_service_instance("calendar")
-    if cal is None:
+    cores = calendar_core.services()
+    if not cores:
         return None
 
     seen = _events_seen.seen()
-    events = cal.new_events(seen or set())
+    events = [e for core in cores for e in core.new_events(seen or set())]
     if seen is None:
-        _events_seen.record(e["id"] for e in events)
+        _events_seen.record(e.id for e in events)
         return None
     if not events:
         return None
-    _events_seen.hold([e["id"] for e in events])
+    _events_seen.hold([e.id for e in events])
     titles = ", ".join(
-        f"'{e.get('summary', 'Untitled event')}' ({_starts(cal, e)})" for e in events[:_EMAIL_SCAN]
+        f"'{e.title}' ({calendar_core.format_time(e.start)})" for e in events[:_EMAIL_SCAN]
     )
     return f"New on the calendar: {titles}."
-
-
-def _starts(cal: typing.Any, event: typing.Dict[str, typing.Any]) -> str:
-    start = event.get("start", {})
-    return cal.format_time(start.get("dateTime") or start.get("date") or "")
 
 
 _TRIGGERS: typing.List[Trigger] = [
@@ -482,7 +477,8 @@ _TRIGGERS: typing.List[Trigger] = [
         # Invite titles, attendee names, locations and the subjects of mail
         # with them are all written by other people.
         trusted=False,
-        reads="calendar",
+        watermark=_soon_seen,
+        reads=("calendar", "outlook_calendar"),
     ),
     Trigger(
         "new_email",
@@ -494,7 +490,7 @@ _TRIGGERS: typing.List[Trigger] = [
         # gets to write.
         trusted=False,
         watermark=_mail_seen,
-        reads="gmail",
+        reads=("gmail", "outlook"),
     ),
     Trigger(
         "new_event",
@@ -505,6 +501,6 @@ _TRIGGERS: typing.List[Trigger] = [
         trusted=False,
         default_on=False,
         watermark=_events_seen,
-        reads="calendar",
+        reads=("calendar", "outlook_calendar"),
     ),
 ]

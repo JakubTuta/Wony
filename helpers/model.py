@@ -1,3 +1,4 @@
+import base64
 import os
 import re
 import typing
@@ -9,8 +10,6 @@ from google import genai
 from google.genai import types as genai_types
 
 import helpers.tools as helpers_tools
-
-available_models = ["gemini", "anthropic", "ollama"]
 
 # Callers may pass system instructions as a plain string, or as a list of blocks
 # ordered stable-first (see modules.ai.build_agent_system_prompt). Only Anthropic
@@ -25,11 +24,22 @@ _MIN_CACHEABLE_CHARS = 4096
 # Voice needs the fastest reply, so Wony always runs the newest Flash / Haiku.
 # These are used only when the provider's model list cannot be fetched.
 _FALLBACK_GEMINI_MODEL = "gemini-3.5-flash"
-_FALLBACK_ANTHROPIC_MODEL = "claude-haiku-4-5-20251001"
+_FALLBACK_ANTHROPIC_MODEL = "claude-haiku-5-5"
 
 # "gemini-3.5-flash" or "gemini-3-flash-preview" — and nothing with another
-# suffix (lite, image, tts, live, dated audio previews).
+# suffix (lite, image, tts, live, dated audio previews). Pro is named the same way.
 _FLASH_NAME = re.compile(r"^(?:models/)?gemini-(\d+(?:\.\d+)?)-flash(-preview)?$")
+_PRO_NAME = re.compile(r"^(?:models/)?gemini-(\d+(?:\.\d+)?)-pro(-preview)?$")
+
+# The stronger models a harder question may be handed to, and where each one's
+# key is kept. Only ever one step up from what answers every day: Sonnet from
+# Haiku, Pro from Flash.
+_SMARTER_KEYS = (("anthropic", "ANTHROPIC_API_KEY"), ("gemini", "GEMINI_API_KEY"))
+_FALLBACK_SONNET = "claude-sonnet-5-5"
+_FALLBACK_GEMINI_PRO = "gemini-2.5-pro"
+# Thinking counts towards this, so it is roomier than a spoken answer needs.
+_SMARTER_MAX_TOKENS = 4096
+_SMARTER_TIMEOUT_SECONDS = 90.0
 
 # Ceiling on a single reply. Generous enough that nothing Wony says is ever cut
 # off mid-sentence, and it costs nothing when unused — output is billed on what
@@ -46,12 +56,21 @@ _thinking_unsupported: typing.Set[str] = set()
 
 def pick_flash(models: typing.Iterable[typing.Any]) -> typing.Optional[str]:
     """Newest stable Flash that can chat; a preview only when no stable one exists."""
+    return _pick_gemini(models, _FLASH_NAME)
+
+
+def pick_pro(models: typing.Iterable[typing.Any]) -> typing.Optional[str]:
+    """Newest stable Pro that can chat; a preview only when no stable one exists."""
+    return _pick_gemini(models, _PRO_NAME)
+
+
+def _pick_gemini(models: typing.Iterable[typing.Any], name: "re.Pattern[str]") -> typing.Optional[str]:
     stable: typing.List[typing.Tuple[typing.Tuple[int, ...], str]] = []
     preview: typing.List[typing.Tuple[typing.Tuple[int, ...], str]] = []
     for m in models:
         if "generateContent" not in (getattr(m, "supported_actions", None) or []):
             continue
-        match = _FLASH_NAME.match(m.name)
+        match = name.match(m.name)
         if not match:
             continue
         version = tuple(int(part) for part in match.group(1).split("."))
@@ -65,6 +84,79 @@ def pick_haiku(models: typing.Iterable[typing.Any]) -> typing.Optional[str]:
     """Newest Haiku by release date."""
     haikus = [m for m in models if "haiku" in m.id]
     return max(haikus, key=lambda m: m.created_at).id if haikus else None
+
+
+def pick_sonnet(models: typing.Iterable[typing.Any]) -> typing.Optional[str]:
+    """Newest Sonnet by release date."""
+    sonnets = [m for m in models if "sonnet" in m.id]
+    return max(sonnets, key=lambda m: m.created_at).id if sonnets else None
+
+
+def smarter_services() -> typing.List[str]:
+    """The services a harder question can go to: those whose key is saved."""
+    return [name for name, variable in _SMARTER_KEYS if os.environ.get(variable)]
+
+
+_smarter_clients: typing.Dict[str, typing.Any] = {}
+
+
+def _smarter_client(service: str) -> typing.Any:
+    """The other provider's client, built when first needed. Never the one that
+    answers every day: that one may be local, or the weaker model."""
+    if service not in _smarter_clients:
+        key = os.environ[dict(_SMARTER_KEYS)[service]]
+        if service == "anthropic":
+            _smarter_clients[service] = anthropic.Anthropic(
+                api_key=key, timeout=_SMARTER_TIMEOUT_SECONDS, max_retries=1
+            )
+        else:
+            _smarter_clients[service] = genai.Client(
+                api_key=key,
+                http_options=genai_types.HttpOptions(timeout=int(_SMARTER_TIMEOUT_SECONDS * 1000)),
+            )
+    return _smarter_clients[service]
+
+
+def ask_smarter(service: str, system: str, prompt: str) -> str:
+    """One answer from `service`'s stronger model, with no tools and no history.
+
+    Raises when the provider does; the caller says so. Sonnet answers at medium
+    effort, not its default of high: it is asked because the question is hard, not
+    because it deserves the longest think.
+    """
+    client = _smarter_client(service)
+    if service == "anthropic":
+        model = _resolved_model_cache.get("smarter-anthropic")
+        if model is None:
+            try:
+                model = pick_sonnet(client.models.list()) or _FALLBACK_SONNET
+            except Exception:
+                model = _FALLBACK_SONNET
+            _resolved_model_cache["smarter-anthropic"] = model
+        reply = client.messages.create(
+            model=model,
+            max_tokens=_SMARTER_MAX_TOKENS,
+            output_config={"effort": "medium"},
+            system=system,
+            messages=[{"role": "user", "content": prompt}],
+        )
+        _note_usage(model, reply.usage)
+        return (get_text_from_response(reply) or "").strip()
+
+    model = _resolved_model_cache.get("smarter-gemini")
+    if model is None:
+        try:
+            model = pick_pro(client.models.list()) or _FALLBACK_GEMINI_PRO
+        except Exception:
+            model = _FALLBACK_GEMINI_PRO
+        _resolved_model_cache["smarter-gemini"] = model
+    reply = client.models.generate_content(
+        model=model,
+        contents=prompt,
+        config=genai_types.GenerateContentConfig(system_instruction=system, max_output_tokens=_SMARTER_MAX_TOKENS),
+    )
+    _note_usage(model, reply.usage_metadata)
+    return (reply.text or "").strip()
 
 
 def _get_gemini_model(client: "genai.Client") -> str:
@@ -180,22 +272,16 @@ def _cached_tools(parsed_tools: typing.Optional[typing.List[dict]]) -> typing.An
     return tools
 
 
-# Claude families from before adaptive thinking (4.6). They take a fixed budget
-# instead; claude-3 models other than 3.7 take neither, and the retry drops it.
-_BUDGET_THINKING = ("claude-3", "haiku-4-5", "sonnet-4-5", "opus-4-5", "opus-4-1")
-# Enough to plan a few tool calls; it must stay under _MAX_TOKENS.
-_THINKING_BUDGET_TOKENS = 2048
-
-
-def _should_think(has_tools: bool, think: bool = False) -> bool:
+def _should_think(has_tools: bool, think: bool = False, quick: bool = False) -> bool:
     """Whether the model should think (reason) for this call.
 
-    Always on pure-generation calls (describing a screenshot). In the tool loop
-    only when the caller asks: a spoken turn never does, because thinking delays
-    the first word. Claude's thinking blocks travel back with the tool calls
+    Always on pure-generation calls (describing a screenshot) unless `quick`: a
+    background summary has nothing to reason about. In the tool loop only when
+    the caller asks: a spoken turn never does, because thinking delays the first
+    word. Claude's thinking blocks travel back with the tool calls
     (`_anthropic_content`), as Anthropic requires.
     """
-    return think or not has_tools
+    return not quick and (think or not has_tools)
 
 
 def _gemini_can_disable_thinking(model: str) -> bool:
@@ -211,6 +297,7 @@ def _gemini_config(
     parsed_tools: typing.Optional[typing.List[dict]],
     model: str,
     think: bool = False,
+    quick: bool = False,
 ) -> typing.Optional["genai_types.GenerateContentConfig"]:
     kwargs: typing.Dict[str, typing.Any] = {}
     system_text = _system_text(system_instructions)
@@ -226,31 +313,50 @@ def _gemini_config(
         ]
     # Thinking off unless asked for (see _should_think); the provider default
     # (on) otherwise. Gemini's thought signatures ride in _gemini_content.
-    if not _should_think(bool(parsed_tools), think) and _gemini_can_disable_thinking(model):
+    if not _should_think(bool(parsed_tools), think, quick) and _gemini_can_disable_thinking(model):
         kwargs["thinking_config"] = genai_types.ThinkingConfig(thinking_budget=0)
     return genai_types.GenerateContentConfig(**kwargs) if kwargs else None
 
 
-def _anthropic_thinking(has_tools: bool, model: str, think: bool = False) -> typing.Any:
-    """Return the Anthropic `thinking` arg, or NOT_GIVEN.
+def _anthropic_options(has_tools: bool, think: bool = False, quick: bool = False) -> typing.Dict[str, typing.Any]:
+    """The `thinking` / `output_config` arguments for a Claude call.
 
-    Adaptive on 4.6+; a fixed budget on the families before it (Haiku 4.5 is
-    the one Wony picks today).
+    Haiku 5.5 thinks whenever `thinking` is left out, so a call that should not
+    think asks for low effort instead of disabling thinking: the model then
+    skips it on simple requests and keeps it for hard ones.
     """
-    if not _should_think(has_tools, think):
-        return anthropic.NOT_GIVEN
-    lowered = model.lower()
-    if any(family in lowered for family in _BUDGET_THINKING):
-        return {"type": "enabled", "budget_tokens": _THINKING_BUDGET_TOKENS}
-    return {"type": "adaptive"}
+    if _should_think(has_tools, think, quick):
+        return {"thinking": {"type": "adaptive"}}
+    return {"output_config": {"effort": "low"}}
 
 
-def _ollama_think(has_tools: bool) -> typing.Optional[bool]:
+def _note_usage(model: str, usage: typing.Any) -> None:
+    """Count one call towards this month (helpers/usage.py). Reads the token
+    counts whichever provider named them."""
+    from helpers import usage as meter
+
+    def tokens(*names: str) -> int:
+        for name in names:
+            value = getattr(usage, name, None)
+            if isinstance(value, int):
+                return value
+        return 0
+
+    meter.record(
+        model,
+        tokens("input_tokens", "prompt_token_count", "prompt_eval_count"),
+        tokens("output_tokens", "candidates_token_count", "eval_count"),
+        tokens("cache_read_input_tokens"),
+        tokens("cache_creation_input_tokens"),
+    )
+
+
+def _ollama_think(has_tools: bool, quick: bool = False) -> typing.Optional[bool]:
     """Return True to request Ollama thinking, or None to omit the kwarg.
 
     Only thinking-capable local models accept `think`; callers retry without it
     on error (see _ollama_chat)."""
-    return True if _should_think(has_tools) else None
+    return True if _should_think(has_tools, quick=quick) else None
 
 
 def _ollama_chat(client: "ollama.Client", *, think: typing.Optional[bool], **kwargs: typing.Any) -> typing.Any:
@@ -271,13 +377,23 @@ def _gemini_generate(
 ) -> "genai_types.GenerateContentResponse":
     """generate_content with one retry without thinking_config if the model rejects it."""
     try:
-        return client.models.generate_content(model=model, contents=contents, config=config)
-    except Exception:
-        if config is not None and config.thinking_config is not None:
+        reply = client.models.generate_content(model=model, contents=contents, config=config)
+    except Exception as e:
+        if config is not None and config.thinking_config is not None and _rejects_thinking(e):
             _thinking_unsupported.add(model)
             config.thinking_config = None
-            return client.models.generate_content(model=model, contents=contents, config=config)
-        raise
+            reply = client.models.generate_content(model=model, contents=contents, config=config)
+        else:
+            raise
+    _note_usage(model, reply.usage_metadata)
+    return reply
+
+
+def _rejects_thinking(error: Exception) -> bool:
+    """Whether the provider refused the request over its thinking setting. A
+    rate limit or a timeout says nothing about the model, and treating it as
+    "this model cannot do that" switched thinking on for the whole session."""
+    return getattr(error, "code", None) == 400 and "think" in str(error).lower()
 
 
 def get_model() -> typing.Optional[
@@ -325,9 +441,11 @@ def send_message(
     system_instructions: SystemInstructions = None,
     available_tools: typing.Optional[typing.List[typing.Callable]] = None,
     history: typing.Optional[typing.List[typing.Dict[str, str]]] = None,
+    quick: bool = False,
 ) -> typing.Union[
     genai_types.GenerateContentResponse, anthropic.types.Message, ollama.ChatResponse
 ]:
+    """One model call. `quick`: a background call with nothing to reason about."""
     if client is None:
         raise Exception(
             "AI client not initialized. Add ANTHROPIC_API_KEY or GEMINI_API_KEY to .env, "
@@ -338,7 +456,7 @@ def send_message(
 
     if isinstance(client, genai.Client):
         model = _get_gemini_model(client)
-        config = _gemini_config(system_instructions, parsed_tools, model)
+        config = _gemini_config(system_instructions, parsed_tools, model, quick=quick)
 
         current_parts: typing.List[typing.Any] = [
             genai_types.Part.from_text(text=message)
@@ -367,23 +485,25 @@ def send_message(
         anthropic_messages.append({"role": "user", "content": message})
 
         model = _get_anthropic_model(client)
-        thinking = _anthropic_thinking(bool(parsed_tools), model)
+        options = _anthropic_options(bool(parsed_tools), quick=quick)
 
-        def _create(think: typing.Any) -> typing.Any:
-            return client.messages.create(
+        def _create(extra: typing.Dict[str, typing.Any]) -> typing.Any:
+            reply = client.messages.create(
                 model=model,
                 max_tokens=_MAX_TOKENS,
                 messages=anthropic_messages,
                 system=_anthropic_system(system_instructions),
                 tools=_cached_tools(parsed_tools),  # type: ignore
-                thinking=think,
+                **extra,
             )
+            _note_usage(model, reply.usage)
+            return reply
 
         try:
-            return _create(thinking)
+            return _create(options)
         except Exception:
-            if thinking is not anthropic.NOT_GIVEN:
-                return _create(anthropic.NOT_GIVEN)  # model rejected adaptive thinking
+            if options:
+                return _create({})  # model rejected thinking or effort
             raise
 
     elif isinstance(client, ollama.Client):
@@ -398,13 +518,15 @@ def send_message(
 
         ollama_messages.append({"role": "user", "content": message})
 
-        return _ollama_chat(
+        reply = _ollama_chat(
             client,
-            think=_ollama_think(bool(parsed_tools)),
+            think=_ollama_think(bool(parsed_tools), quick),
             model=_require_ollama_model(),
             messages=ollama_messages,
             stream=False,
         )
+        _note_usage(_require_ollama_model(), reply)
+        return reply
 
     raise Exception(
         "Invalid client type. Expected genai.Client, anthropic.Anthropic or ollama.Client."
@@ -420,10 +542,14 @@ def _to_gemini_contents(
     for msg in messages:
         role = msg["role"]
         if role == "user":
+            seen = [
+                genai_types.Part.from_bytes(data=base64.b64decode(img["data"]), mime_type=img["mime"])
+                for img in msg.get("images") or []
+            ]
             contents.append(
                 genai_types.Content(
                     role="user",
-                    parts=[genai_types.Part.from_text(text=str(msg["content"]))],
+                    parts=seen + [genai_types.Part.from_text(text=str(msg["content"]))],
                 )
             )
         elif role == "assistant":
@@ -467,7 +593,13 @@ def _to_anthropic_messages(
         role = msg["role"]
 
         if role == "user":
-            anthropic_messages.append({"role": "user", "content": str(msg["content"])})
+            content: typing.Any = str(msg["content"])
+            if msg.get("images"):
+                content = [
+                    {"type": "image", "source": {"type": "base64", "media_type": img["mime"], "data": img["data"]}}
+                    for img in msg["images"]
+                ] + [{"type": "text", "text": content}]
+            anthropic_messages.append({"role": "user", "content": content})
         elif role == "assistant":
             anthropic_messages.append({"role": "assistant", "content": str(msg["content"])})
         elif role == "tool_call":
@@ -516,7 +648,10 @@ def _to_ollama_messages(
     for msg in messages:
         role = msg["role"]
         if role in ("user", "assistant"):
-            ollama_messages.append({"role": role, "content": str(msg["content"])})
+            entry: typing.Dict[str, typing.Any] = {"role": role, "content": str(msg["content"])}
+            if msg.get("images"):
+                entry["images"] = [img["data"] for img in msg["images"]]
+            ollama_messages.append(entry)
         elif role == "tool_call":
             ollama_messages.append({
                 "role": "assistant",
@@ -575,38 +710,58 @@ def send_agent_messages(
     elif isinstance(client, anthropic.Anthropic):
 
         model = _get_anthropic_model(client)
-        thinking = _anthropic_thinking(bool(parsed_tools), model, think)
+        options = _anthropic_options(bool(parsed_tools), think)
 
-        def _create(think: typing.Any) -> typing.Any:
-            return client.messages.create(
+        def _create(extra: typing.Dict[str, typing.Any]) -> typing.Any:
+            reply = client.messages.create(
                 model=model,
                 max_tokens=_MAX_TOKENS,
                 messages=_to_anthropic_messages(messages),
                 system=_anthropic_system(system_instructions),
                 tools=_cached_tools(parsed_tools),  # type: ignore
-                thinking=think,
+                **extra,
             )
+            _note_usage(model, reply.usage)
+            return reply
 
         try:
-            return _create(thinking)
+            return _create(options)
         except Exception:
-            if thinking is not anthropic.NOT_GIVEN:
-                return _create(anthropic.NOT_GIVEN)  # model rejected adaptive thinking
+            if options:
+                return _create({})  # model rejected thinking or effort
             raise
 
     elif isinstance(client, ollama.Client):
-        return client.chat(
+        reply = client.chat(
             model=_require_ollama_model(),
             messages=_to_ollama_messages(messages, system_instructions),
             tools=parsed_tools if parsed_tools else None,
             stream=False,
         )
+        _note_usage(_require_ollama_model(), reply)
+        return reply
 
     raise Exception("Invalid client type.")
 
 
+# A reply Claude stopped early: out of room, or declined. Either can come back
+# with little or no text, and a cut-off tool call has incomplete arguments.
+_STOP_NOTES = {
+    "max_tokens": "That answer got cut off.",
+    "refusal": "I can't help with that one.",
+}
+
+
+def _stop_note(stop_reason: typing.Optional[str], said: str) -> str:
+    """What to add to what was said when the reply ended early, else ""."""
+    note = _STOP_NOTES.get(stop_reason or "", "")
+    return f" {note}" if note and said else note
+
+
 def _anthropic_tool_calls(message: "anthropic.types.Message") -> typing.List[typing.Dict[str, typing.Any]]:
     """The tool calls in a Claude reply, the first carrying the whole reply."""
+    if message.stop_reason in _STOP_NOTES:
+        return []
     calls: typing.List[typing.Dict[str, typing.Any]] = [
         {
             "id": getattr(block, "id", str(uuid.uuid4())[:16]),
@@ -651,7 +806,7 @@ def stream_agent_step(
     if isinstance(client, anthropic.Anthropic):
 
         model = _get_anthropic_model(client)
-        thinking = _anthropic_thinking(bool(parsed_tools), model, think)
+        options = _anthropic_options(bool(parsed_tools), think)
         for attempt in range(2):
             text_parts: typing.List[str] = []
             try:
@@ -661,21 +816,26 @@ def stream_agent_step(
                     messages=_to_anthropic_messages(messages),
                     system=_anthropic_system(system_instructions),
                     tools=_cached_tools(parsed_tools),  # type: ignore
-                    thinking=thinking,
+                    **options,
                 ) as stream:
                     for chunk in stream.text_stream:
                         if chunk:
                             text_parts.append(chunk)
                             emit(chunk)
                     final = stream.get_final_message()
+                _note_usage(model, final.usage)
                 break
             except Exception:
-                # The model rejected thinking: retry once without, but only if
-                # nothing was said yet, so no text repeats.
-                if attempt or thinking is anthropic.NOT_GIVEN or text_parts:
+                # The model rejected thinking or effort: retry once without,
+                # but only if nothing was said yet, so no text repeats.
+                if attempt or not options or text_parts:
                     raise
-                thinking = anthropic.NOT_GIVEN
+                options = {}
 
+        note = _stop_note(final.stop_reason, "".join(text_parts))
+        if note:
+            text_parts.append(note)
+            emit(note)
         return "".join(text_parts), _anthropic_tool_calls(final)
 
     elif isinstance(client, genai.Client):
@@ -687,10 +847,12 @@ def stream_agent_step(
             text_parts = []
             raw_parts: typing.List[typing.Any] = []
             tool_calls = []
+            counted: typing.Any = None
             try:
                 for chunk in client.models.generate_content_stream(
                     model=model, contents=contents, config=config
                 ):
+                    counted = getattr(chunk, "usage_metadata", None) or counted
                     try:
                         parts = chunk.candidates[0].content.parts or []
                     except (AttributeError, IndexError, TypeError):
@@ -711,13 +873,14 @@ def stream_agent_step(
                                 "args": dict(fc.args) if fc.args else {},
                             })
                 break
-            except Exception:
+            except Exception as e:
                 # Retry once without thinking_config (model may reject it) —
                 # but only if nothing was emitted yet, so no text repeats.
                 can_retry = (
                     attempt == 0
                     and config is not None
                     and config.thinking_config is not None
+                    and _rejects_thinking(e)
                     and not text_parts
                     and not tool_calls
                 )
@@ -725,6 +888,7 @@ def stream_agent_step(
                     raise
                 _thinking_unsupported.add(model)
                 config.thinking_config = None
+        _note_usage(model, counted)
 
         if tool_calls:
             tool_calls[0]["_gemini_content"] = genai_types.Content(
@@ -735,6 +899,7 @@ def stream_agent_step(
     elif isinstance(client, ollama.Client):
         text_parts = []
         tool_calls = []
+        chunk = None
         for chunk in client.chat(
             model=_require_ollama_model(),
             messages=_to_ollama_messages(messages, system_instructions),
@@ -752,6 +917,7 @@ def stream_agent_step(
                     "name": fn.name.strip(),
                     "args": dict(fn.arguments) if fn.arguments else {},
                 })
+        _note_usage(_require_ollama_model(), chunk)  # the last chunk carries the counts
         return "".join(text_parts), tool_calls
 
     raise Exception("Invalid client type.")
@@ -768,9 +934,10 @@ def get_text_from_response(
         return response.text
 
     elif isinstance(response, anthropic.types.Message):
-        for block in response.content:
-            if getattr(block, "type", None) == "text":
-                return block.text  # type: ignore
+        said = "".join(
+            block.text for block in response.content if getattr(block, "type", None) == "text"
+        )
+        return said + _stop_note(response.stop_reason, said) or None
 
     elif isinstance(response, ollama.ChatResponse):
         return response.message.content
@@ -785,7 +952,7 @@ def ask_plain(prompt: str) -> str:
     """
     from helpers.bootstrap import get_ai_client
 
-    response = send_message(client=get_ai_client(), message=prompt)
+    response = send_message(client=get_ai_client(), message=prompt, quick=True)
     return get_text_from_response(response) or ""
 
 
@@ -807,7 +974,7 @@ def describe_readiness() -> typing.Tuple[bool, str]:
                 "  3. Make sure Ollama is running:  ollama serve\n"
                 "  4. Pull the model if needed:  ollama pull llama3.2"
             )
-        return True, f"Using local Ollama model ({ollama_model}, ai.provider: ollama)."
+        return True, f"Using Ollama model {ollama_model} (ai.provider: ollama)."
     if configured_provider == "gemini" and gemini_key:
         return True, "Gemini AI configured."
     if configured_provider == "anthropic" and anthropic_key:

@@ -46,28 +46,65 @@ class TestRawRepliesReplay(unittest.TestCase):
         self.assertEqual([block.type for block in assistant], ["thinking", "tool_use"])
         self.assertEqual(converted[2]["content"][0]["tool_use_id"], "toolu_1")
 
-    def test_a_call_without_a_raw_reply_is_still_rebuilt(self) -> None:
-        from helpers import model
 
-        converted = model._to_anthropic_messages([
-            {"role": "user", "content": "x"},
-            {"role": "tool_call", "id": "t1", "name": "weather", "args": {}},
-            {"role": "tool_result", "id": "t1", "name": "weather", "content": "ok"},
-        ])
-        self.assertEqual(converted[1]["content"][0]["type"], "tool_use")
+def _message(stop_reason: str, *blocks: dict):
+    import anthropic
+
+    return anthropic.types.Message.model_validate({
+        "id": "msg_2",
+        "type": "message",
+        "role": "assistant",
+        "model": "claude-haiku-5-5",
+        "stop_reason": stop_reason,
+        "stop_sequence": None,
+        "usage": {"input_tokens": 1, "output_tokens": 1},
+        "content": list(blocks),
+    })
 
 
 class TestThinkingChoice(unittest.TestCase):
-    def test_spoken_turns_do_not_think_typed_ones_do(self) -> None:
-        import anthropic
-
+    def test_spoken_turns_ask_for_low_effort_typed_ones_think(self) -> None:
+        """Haiku 5.5 thinks whenever `thinking` is left out, so a spoken turn
+        that sent nothing paid for thinking before its first word."""
         from helpers import model
 
-        self.assertIs(model._anthropic_thinking(True, "claude-haiku-4-5", think=False), anthropic.NOT_GIVEN)
-        budget = model._anthropic_thinking(True, "claude-haiku-4-5", think=True)
-        self.assertEqual(budget["type"], "enabled")
-        self.assertLess(budget["budget_tokens"], model._MAX_TOKENS)
-        self.assertEqual(model._anthropic_thinking(True, "claude-sonnet-5-5", think=True), {"type": "adaptive"})
+        self.assertEqual(model._anthropic_options(True, think=False), {"output_config": {"effort": "low"}})
+        self.assertEqual(model._anthropic_options(True, think=True), {"thinking": {"type": "adaptive"}})
+
+    def test_a_rate_limit_does_not_turn_thinking_on_for_good(self) -> None:
+        """Any Gemini error used to mark the model as unable to turn thinking
+        off, so one 429 made every later spoken turn think."""
+        from helpers import model
+
+        class Rejected(Exception):
+            def __init__(self, code: int, text: str) -> None:
+                super().__init__(text)
+                self.code = code
+
+        self.assertTrue(model._rejects_thinking(Rejected(400, "Thinking budget 0 is invalid for this model")))
+        self.assertFalse(model._rejects_thinking(Rejected(429, "Resource exhausted: thinking quota")))
+        self.assertFalse(model._rejects_thinking(Rejected(400, "Image is too large")))
+        self.assertFalse(model._rejects_thinking(TimeoutError("timed out")))
+
+
+class TestEarlyEndings(unittest.TestCase):
+    def test_a_cut_off_reply_says_so_and_runs_no_half_written_call(self) -> None:
+        from helpers import model
+
+        message = _message(
+            "max_tokens",
+            {"type": "text", "text": "Here is the plan"},
+            {"type": "tool_use", "id": "t1", "name": "note", "input": {"text": "half"}},
+        )
+        self.assertEqual(model._anthropic_tool_calls(message), [])
+        self.assertEqual(
+            model.get_text_from_response(message), "Here is the plan That answer got cut off."
+        )
+
+    def test_a_refusal_with_no_text_still_gets_a_sentence(self) -> None:
+        from helpers import model
+
+        self.assertEqual(model.get_text_from_response(_message("refusal")), "I can't help with that one.")
 
 
 if __name__ == "__main__":

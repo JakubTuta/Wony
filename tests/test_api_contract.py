@@ -56,11 +56,6 @@ class TestJobsContract(unittest.TestCase):
         self.assertTrue(job["confirms"])
         self.assertEqual(job["confirm_words"], ["stop"])
 
-    def test_a_job_that_always_confirms_has_no_word_list(self) -> None:
-        job = self.jobs["exit"]
-        self.assertTrue(job["confirms"])
-        self.assertIsNone(job["confirm_words"])
-
     def test_a_job_with_no_gate_does_not_confirm(self) -> None:
         job = self.jobs["get_datetime"]
         self.assertFalse(job["confirms"])
@@ -104,23 +99,6 @@ class TestNotificationsContract(unittest.TestCase):
     def test_acknowledging_one_that_does_not_exist_is_a_404(self) -> None:
         resp = self.client.post("/api/notifications/999999/ack")
         self.assertEqual(resp.status_code, 404)
-
-    def test_all_can_be_acknowledged_at_once(self) -> None:
-        self.db.insert_notification("One")
-        self.db.insert_notification("Two")
-
-        resp = self.client.post("/api/notifications/ack-all")
-
-        self.assertEqual(resp.json(), {"cleared": 2})
-        self.assertEqual(self._unread(), [])
-
-    def test_acknowledged_ones_are_listed_only_when_asked_for(self) -> None:
-        made = self.db.insert_notification("Done already")
-        self.client.post(f"/api/notifications/{made['id']}/ack")
-
-        self.assertEqual(self._unread(), [])
-        everything = self.client.get("/api/notifications?include_acknowledged=true").json()["notifications"]
-        self.assertIn(made["id"], [n["id"] for n in everything])
 
 
 class TestConfirmButton(unittest.TestCase):

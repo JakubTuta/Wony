@@ -28,14 +28,9 @@ class ServiceRegistry:
     _module_hints: typing.Dict[str, str] = {}
     _job_modules: typing.Dict[str, str] = {}
     _job_summaries: typing.Dict[str, str] = {}
-    # Jobs that change something the user cares about. Declared at the job, not
-    # in a hand-kept list of bare strings somewhere else that nothing validates.
-    # Deliberately absent from the tool schema: it would cost tokens on every
-    # request and models are unreliable at self-restraint. It is read on the
-    # execution side instead — see helpers/confirm.py and helpers/web_app.py.
-    # True for every call, or a collection of `action` argument values that
-    # need confirming — a merged job whose default action only reads must not
-    # make the user confirm a question.
+    # Jobs that change something the user cares about: True for every call, or the
+    # `action` values that need confirming. Read at execution (helpers/confirm.py),
+    # never put in the tool schema, where it costs tokens and a model may ignore it.
     _job_confirms: typing.Dict[str, typing.Any] = {}
     # Declared requirement per module, recorded whatever the outcome — this is
     # what `doctor` reports against, so it must not be a second hand-kept list.
@@ -280,12 +275,8 @@ class ServiceRegistry:
 
             cls.declare_requirement(module_name, requires)
 
-            # On the function, not just in the registry: whether a job needs
-            # confirming is a property of the job, and it has to be readable
-            # even when the module it lives in is switched off — otherwise the
-            # test that every destructive job declares a gate can only see the
-            # modules the developer happens to have enabled. method_job stores
-            # it the same way.
+            # On the function too, so it is readable while the module is switched off
+            # (the every-destructive-job-has-a-gate test needs that).
             func._job_confirms = confirms
 
             enabled, reason = cls._check_module_enabled(module_name)
@@ -441,24 +432,6 @@ class ServiceRegistry:
             return decorator(name_or_method)
 
         return decorator
-
-
-def service_with_env_check(*env_vars: str):
-    """
-    Backward-compat shim. Registers a service with env var requirement checks.
-    Module name is derived from the class name.
-    """
-    from helpers.requirements import Requirement
-
-    def decorator(service_class):
-        req = Requirement(env_vars=list(env_vars)) if env_vars else None
-        return ServiceRegistry.register_service(
-            service_class,
-            module_name=service_class.__name__.lower(),
-            requires=req,
-        )
-
-    return decorator
 
 
 def simple_service(service_class):

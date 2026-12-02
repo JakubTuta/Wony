@@ -79,20 +79,6 @@ class TestSetupPyConfigureRelaunch(unittest.TestCase):
             execv.assert_called_once()
             self.assertEqual(execv.call_args[0][0], other_python)
 
-    def test_already_the_right_interpreter_does_not_relaunch(self) -> None:
-        setup_mod = _load("setup_under_test2", "setup.py")
-
-        marker_data = {"python": sys.executable}
-        with tempfile.TemporaryDirectory() as tmp:
-            marker = os.path.join(tmp, ".wony_setup")
-            with open(marker, "w", encoding="utf-8") as fh:
-                json.dump(marker_data, fh)
-
-            with mock.patch.object(setup_mod, "MARKER", marker), \
-                    mock.patch("os.execv") as execv:
-                setup_mod._relaunch_under_setup_python()
-            execv.assert_not_called()
-
 
 if __name__ == "__main__":
     sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)

@@ -2,7 +2,7 @@ import QtQuick
 import "../theme"
 import "../components"
 
-// A Google service's sign-in at a glance: its icon, then a tick or a warning.
+// An account service's sign-in at a glance: its icon, then a tick or a warning.
 Rectangle {
     id: root
 

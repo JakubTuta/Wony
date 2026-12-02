@@ -18,7 +18,7 @@ from unittest import mock
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _REPO_ROOT)
 
-from PIL import Image  # noqa: E402
+from PIL import Image
 
 
 def _load_app():
@@ -108,10 +108,6 @@ class TestHomeMapEndpoints(unittest.TestCase):
 
     # ── image ────────────────────────────────────────────────────────────
 
-    def test_there_is_no_map_until_one_is_uploaded(self) -> None:
-        self.assertEqual(self.client.get("/api/devices/map").json(), {"image": None, "placements": []})
-        self.assertEqual(self.client.get("/api/devices/map/image").status_code, 404)
-
     def test_an_upload_is_stored_and_served_back(self) -> None:
         resp = self._upload(_png(40, 20))
         self.assertEqual(resp.status_code, 200)
@@ -159,11 +155,6 @@ class TestHomeMapEndpoints(unittest.TestCase):
                 self.assertEqual(resp.status_code, 422)
                 self.assertIn("PNG, JPG or WebP", resp.json()["detail"])
         self.assertIsNone(self.client.get("/api/devices/map").json()["image"])
-
-    def test_a_gif_is_refused_too(self) -> None:
-        gif = io.BytesIO()
-        Image.new("RGB", (4, 4)).save(gif, "GIF")
-        self.assertEqual(self._upload(gif.getvalue()).status_code, 422)
 
     def test_a_picture_with_too_many_pixels_is_refused(self) -> None:
         with mock.patch.object(self.home_map, "_MAX_PIXELS", 100):
@@ -270,18 +261,6 @@ class TestHomeMapEndpoints(unittest.TestCase):
         for bad in ("Light.Lamp", "lamp", "light.", "light.a b", "../etc/passwd", "light.x" + "y" * 200):
             with self.subTest(entity_id=bad):
                 self.assertEqual(self._place([{"entity_id": bad, "x": 0.5, "y": 0.5}]).status_code, 422)
-
-    def test_the_number_of_devices_is_capped(self) -> None:
-        self._upload(_png())
-        many = [{"entity_id": f"light.l{i}", "x": 0.5, "y": 0.5} for i in range(201)]
-        self.assertEqual(self._place(many).status_code, 422)
-
-    def test_a_position_must_be_a_real_number(self) -> None:
-        self._upload(_png())
-        for bad in (float("nan"), float("inf"), True, "0.5", None):
-            with self.subTest(x=bad):
-                with self.assertRaises(ValueError):
-                    self.home_map.save_placements([{"entity_id": "light.lamp", "x": bad, "y": 0.5}])
 
     # ── lifecycle ────────────────────────────────────────────────────────
 

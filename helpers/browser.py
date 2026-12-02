@@ -1,4 +1,4 @@
-"""The browser a Google or Spotify sign-in opens, shown over the touch panel.
+"""The browser a Google, Microsoft or Spotify sign-in opens, shown over the touch panel.
 
 Google blocks sign-in inside embedded webviews (`disallowed_useragent`) and its
 device-code flow does not allow Gmail or Calendar scopes, so a real browser has
@@ -44,12 +44,16 @@ class _SignInBrowser(webbrowser.BaseBrowser):
         super().__init__(NAME)
         self._processes: typing.List[subprocess.Popen] = []
         self._profile = ""
+        self._closed = False
+        self._elsewhere = False
 
     def open(self, url: str, new: int = 0, autoraise: bool = True) -> bool:
+        if self._closed:
+            return False  # a later webbrowser.open() falls through to the next browser
         env = session_env()
         binary = chromium()
         if env is None or binary is None:
-            return webbrowser.open(url)
+            return self._open_elsewhere(url)
 
         # A fresh profile each time: nothing from a sign-in is kept on the Pi.
         self._profile = tempfile.mkdtemp(prefix="wony-sign-in-")
@@ -69,13 +73,24 @@ class _SignInBrowser(webbrowser.BaseBrowser):
                 "--start-maximized",
             ], env))
         except OSError:
-            return webbrowser.open(url)
+            return self._open_elsewhere(url)
 
         keyboard = shutil.which(_KEYBOARD)
         if keyboard:
             with contextlib.suppress(OSError):
                 self._processes.append(self._spawn([keyboard], env))
         return True
+
+    def _open_elsewhere(self, url: str) -> bool:
+        """Whatever browser webbrowser picks next. As the default this one would
+        be picked again, so it declines while it asks."""
+        if self._elsewhere:
+            return False
+        self._elsewhere = True
+        try:
+            return webbrowser.open(url)
+        finally:
+            self._elsewhere = False
 
     @staticmethod
     def _spawn(command: typing.List[str], env: typing.Dict[str, str]) -> subprocess.Popen:
@@ -85,6 +100,7 @@ class _SignInBrowser(webbrowser.BaseBrowser):
         )
 
     def close(self) -> None:
+        self._closed = True
         for process in reversed(self._processes):
             if process.poll() is not None:
                 continue
@@ -100,13 +116,16 @@ class _SignInBrowser(webbrowser.BaseBrowser):
 
 
 @contextlib.contextmanager
-def sign_in() -> typing.Iterator[str]:
+def sign_in(default: bool = False) -> typing.Iterator[str]:
     """The name to give `webbrowser.get()` (or google_auth_oauthlib's `browser=`)
     for the length of one sign-in. The window and keyboard close on the way out,
-    whether the sign-in finished, timed out or failed."""
+    whether the sign-in finished, timed out or failed.
+
+    `default` makes it the browser a bare `webbrowser.open()` picks, for a library
+    (MSAL) that opens the page itself and takes no browser name."""
     with _lock:
         browser = _SignInBrowser()
-        webbrowser.register(NAME, None, instance=browser)
+        webbrowser.register(NAME, None, instance=browser, preferred=default)
         try:
             yield NAME
         finally:

@@ -6,7 +6,7 @@ that first.
 
 This is the wall-panel branch (`raspberry-pi`): a Raspberry Pi with a touch
 screen, no microphone and no keyboard. It shares its agent loop, job registry,
-confirm gate and Google/Spotify/Home Assistant modules with the PC build on
+confirm gate and Google/Microsoft/Spotify/Home Assistant modules with the PC build on
 `main`, and drops everything that needs a PC.
 
 ## Layout
@@ -25,7 +25,7 @@ confirm gate and Google/Spotify/Home Assistant modules with the PC build on
 | `helpers/panels.py`    | Structured data for each screen, read through `/api/panel/{key}`          |
 | `helpers/screen.py`    | What the panel needs from the OS: apt packages, the `qml6` tool, how to launch it |
 | `helpers/session.py`   | Builds labwc's config for the panel session: `kiosk/session` plus the user's touch/input settings |
-| `helpers/browser.py`   | The throwaway Chromium (plus keyboard) a Google or Spotify sign-in opens over the panel |
+| `helpers/browser.py`   | The throwaway Chromium (plus keyboard) a Google, Microsoft or Spotify sign-in opens over the panel |
 | `helpers/autostart.py` | `wony.service` (user unit) and `wony-panel.service` (system unit, the display manager) |
 | `modules/`             | One file per switchable feature; each registers jobs                      |
 | `kiosk/`               | The touch panel: Qt Quick (QML), run by `qml6`; see "The panel app" below |
@@ -96,6 +96,17 @@ other. QML's `XMLHttpRequest` and `WebSocket` send no `Origin`, which the check
 accepts as a non-browser client; `tests/screen_fixture.py` enforces the same
 check, so a change that made the panel send one fails `tests/test_screen.py`.
 
+## Ollama
+
+`ai.provider: ollama` talks to an Ollama server, on this device or another one:
+`modules/ai.py` builds `ollama.Client()`, which reads `OLLAMA_HOST` (from `.env`,
+written by `setup configure`; empty means this device, `127.0.0.1:11434`) when it
+is created. Setup asks where it runs, checks `/api/tags` at that address and says
+how to install it or pull a model; `./wony.sh doctor` does the same check at run
+time (`modules/doctor._ollama_line`). The agent loop needs a model that supports
+tools, so setup and the README say so. Nothing else in the code treats Ollama
+differently: the jobs, the confirm gate and the untrusted fence are the same.
+
 ## Settings and config
 
 `config.yaml` is for the end user: only values a normal person could read and
@@ -121,8 +132,8 @@ is not asked, because pairing fills it in. A new option in
 `config.example.yaml` needs a `Field` too (`tests/test_settings.py` checks it).
 
 `helpers/settings.MODULES` is the one list of features. `working_modules()` says
-which of them are on and actually working; the system prompt only claims Gmail
-and Calendar access when both are.
+which of them are on and actually working; the system prompt only claims email
+and calendar access when a mail module and a calendar module are both working.
 
 Two things are deliberately not settings: the sleep wake time (remembered from
 last night, `helpers/lowpower.py`) and the Home tab's tile layout (arranged by
@@ -144,10 +155,84 @@ so a job that wrote settings would let a page flip a switch that ships off.
 | ----------------------------------- | ------------------------------------ |
 | Power off this device               | `modules.basics.allow_power_off`     |
 | Change my mailbox                   | `modules.gmail.allow_write`          |
-| Change my calendar                  | `modules.calendar.allow_write`       |
+| Change my calendar and send invitations | `modules.calendar.allow_write`   |
+| Change my Outlook mailbox           | `modules.outlook.allow_write`        |
+| Change my Outlook calendar and send invitations | `modules.outlook_calendar.allow_write` |
 | Unlock doors and open the garage    | `modules.home_assistant.allow_locks` |
 | Speak up on its own                 | `assistant.proactive.enabled`        |
 | Learn about me on its own           | `assistant.memory.learn_from_my_data`|
+
+## Providers: Google and Microsoft
+
+Gmail/Outlook, Google Calendar/Outlook Calendar, Google Tasks/To Do and
+Drive/OneDrive are each **one body of logic with two backends**, not two copies. A module's jobs are thin wrappers (their own
+names and wording, which the model sees) that call a provider-neutral core:
+
+| Kind     | Core (all the logic)        | Google backend               | Microsoft backend               | Modules                        |
+| -------- | --------------------------- | ---------------------------- | ------------------------------- | ------------------------------ |
+| Mail     | `helpers/mail_core.py`      | `helpers/mail_google.py`     | `helpers/mail_microsoft.py`     | `gmail`, `outlook`             |
+| Calendar | `helpers/calendar_core.py`  | `helpers/calendar_google.py` | `helpers/calendar_microsoft.py` | `calendar`, `outlook_calendar` |
+| Tasks    | `helpers/tasks_core.py`     | `helpers/tasks_google.py`    | `helpers/tasks_microsoft.py`    | `tasks`, `todo`                |
+| Files    | `helpers/files_core.py`     | `helpers/files_google.py`    | `helpers/files_microsoft.py`    | `drive`, `onedrive`            |
+
+Every core extends `ProviderCore` (`helpers/provider_core.py`), which holds the
+backend, the `allow_write` switch, which accounts a call covers and
+`running_cores()`. A core owns searching, rendering and fencing what other people
+wrote, picking exactly one item to change, the write gate and its preview, and
+undo. A backend takes a neutral query (`MailQuery`, a time window) or a neutral
+change (`Outgoing`, `NewEvent`, `EventChange`) and returns neutral objects
+(`Msg`, `Event`); it never decides policy. Each core module lists its `MODULES`,
+and `services()` returns the cores of the enabled ones — anything that means "the
+user's mail" (the `new_email` trigger, people lookups, writing-style learning)
+loops over `services()` instead of naming Gmail. `helpers/toolset.py` sends the
+modules of one kind together on its own. **Never copy logic into the second
+module.**
+
+**Accounts** (`helpers/accounts.py`) holds both providers in one list: each record
+has a `provider`, each provider has its own default, and a name is unique across
+both. `Accounts.resolve(name, provider)` refuses a name from the other provider
+rather than quietly using the default (a reply would leave from the wrong
+mailbox). `helpers/google_auth.py` and `helpers/microsoft_auth.py` are the two
+sign-in modules (`sign_in`, `sign_out`, `status`, `unavailable`, `forget`);
+`accounts.auth_for(name)` picks the right one, which is how the single
+`manage_accounts` job and the Accounts screen treat both alike. The panel has no
+address book, so a recipient or guest must be an email address
+(`provider_core.resolve_addresses`).
+
+**Microsoft Graph** (`helpers/graph.py`) pitfalls, each of which fails silently:
+
+- Every call sends `Prefer: IdType="ImmutableId"`, or message ids change when mail
+  moves and watermarks and draft ids break.
+- `$search` cannot be combined with `$filter` or `$orderby`, and a sorted `$filter`
+  must start with `receivedDateTime`; a category (lambda) filter cannot be sorted
+  at all. `GraphMail` picks one shape per request and checks the rest in Python.
+- Times come back in UTC with no offset. Read as local they are wrong by the UTC
+  offset with no error; `calendar_microsoft` marks them UTC and converts.
+- `getSchedule` does not work for personal accounts, so free time is computed from
+  events for both providers (`calendar_core.free_time`).
+- `$batch` takes 20 requests; a throttled call (429/503) is retried once after
+  `Retry-After`; an expired token (401) is refreshed once.
+- Microsoft has no revoke call for a desktop app: once a write scope is granted,
+  the `allow_write` code gate is the only control. Never describe an account as
+  read-only from its scopes. `MICROSOFT_CLIENT_ID` in `.env` overrides the shipped
+  app registration (for an organisation that blocks unverified apps).
+
+The app registration (Microsoft Entra, "any organization + personal accounts",
+public client, redirect `http://localhost`) is made once by whoever ships Wony; its
+ID goes in `helpers/microsoft_auth._WONY_CLIENT_ID`. What this branch leaves out
+of main's cloud work: Google Contacts and the Phone module; mail attachments from
+this device's files and saving them to disk; uploading a file from this device to
+Drive or OneDrive; indexing documents and folders (`manage_documents`); MCP servers
+(a remote server's sign-in needs a browser, and the panel keeps browser use to the
+one-time sign-ins). A recipient
+must be an email address. Files in Drive and OneDrive are found and read in the
+cloud, never copied to this device.
+
+**Maps** (`modules/maps.py`) works with no key through OpenStreetMap
+(`helpers/osm.py`); a Google Maps key in `.env` adds ratings and traffic, and Wony
+counts its requests against the free allowance. "Near me" starts from
+`helpers/location.py`: the home address, then a guess from the internet. There is
+no device location service here.
 
 ## Safety model
 
@@ -207,7 +292,7 @@ queue behind a turn. A new entry point must take it too.
   and hand back what they marked (`absorb`), so an email read on a worker still
   gates the rest of the turn.
 - **Email and calendar can stay off the model** (`helpers/private_data.py`,
-  switch `ai.hide_mail_and_calendar`): a Gmail or Calendar job's result goes to
+  switch `ai.hide_mail_and_calendar`): a mail or calendar job's result goes to
   `on_text` and the answer unfenced, the model gets `note()` instead, and a turn
   where every call was withheld ends without another model step. Withheld calls
   carry `private: True`; `Conversation` fences their text in the kept turn
@@ -215,8 +300,8 @@ queue behind a turn. A new entry point must take it too.
   history, the summary, `recall`, `learn` and the semantic index. A new such
   reader must `strip` too. Triggers name the module they quote (`Trigger.reads`)
   and are said as is through `notify(private=True)`; so is a scheduled job or
-  routine that showed any. Covering another module means adding it to
-  `_MODULES` and renaming the switch to say so.
+  routine that showed any. Covering another module means adding it to its
+  core's `MODULES` and renaming the switch to say so.
 - **Thinking:** typed turns think (`run_turn(think=True)`); triggers and
   scheduled routines do not. Claude's reply blocks travel back unchanged
   (`_anthropic_content`, like Gemini's `_gemini_content`), which thinking needs.
@@ -279,7 +364,8 @@ kiosk/state/         singletons: Api (XHR), Wony (config, socket, sleep), Live (
 kiosk/theme/         Theme.qml: palette, type, motion
 kiosk/lib/*.mjs      the logic, no Qt: devices, homemap, tiles, jobs, time, layout (node --test runs them)
 kiosk/components/    Pressable, Txt, Icon, Field, Keyboard, Scrim and the sheets
-kiosk/screens/       Home, Smart home (map and list), Music, Macros, System (Settings, Accounts), Ambient
+kiosk/screens/       Home, Smart home (map and list), Music, Macros, System (Settings, Accounts), Ambient,
+                     the Inbox and Forecast sheets
 kiosk/icons/         Icons.mjs, generated by kiosk/tools/lucide_paths.py
 kiosk/fonts/         Figtree and IBM Plex Mono (SIL OFL)
 kiosk/session/       labwc's config: no frames, no shortcuts, kanshi for the display layout
@@ -299,6 +385,11 @@ kiosk/session/       labwc's config: no frames, no shortcuts, kanshi for the dis
   few folders (`helpers/home_map._places`) and `POST /api/devices/map/import`
   takes an id from that list, never a path. The picture is stored as WebP; Qt
   reads it through `qt6-image-formats-plugins` (in `helpers/screen.APT_PACKAGES`).
+- **Inbox and Forecast** are sheets over whatever screen is up, opened from the
+  header: the envelope (`Live.inbox`, polled; it only exists while a mail module
+  answers) and a tap on the date and weather (`ForecastSheet` reads
+  `/api/panel/forecast` once when it opens, since a forecast is only wanted while
+  someone looks at it). Both are read-only.
 - **Polling** is one `Panel` per live panel in `state/Live.qml` (same intervals as
   before), stopped while asleep or idle and refreshed on wake. A poll whose JSON
   did not change is dropped, so delegates are not rebuilt.
@@ -356,8 +447,11 @@ registers a `webbrowser` browser that starts Chromium (`--app`, a throwaway
 profile, on the panel's Wayland socket) and `wvkbd-mobintl`, and closes both on
 the way out, however the sign-in ended. `google_auth._consent` passes its name to
 `run_local_server(browser=...)` and `spotify._get_auth_code` to `webbrowser.get`.
+MSAL takes no browser name and opens the page with a bare `webbrowser.open()`, so
+`microsoft_auth._consent` uses `sign_in(default=True)`, which makes the window the
+default for that one sign-in; once closed it declines, so nothing opens it again.
 With no Wayland session or no Chromium it opens the default browser instead.
-The OAuth app is published ("In production", unverified), so a sign-in lasts.
+The Google OAuth app is published ("In production", unverified), so a sign-in lasts.
 
 ### Starting with no AI key
 
@@ -385,8 +479,8 @@ start taking the real bot's messages.
   strangers get no reply.
 - **`at_machine` vs `user_present`:** a chat user is present (can confirm) but
   not at the screen. `turn_context.at_machine()` gates anything that opens a
-  window here — Google consent in `google_auth.credentials` and
-  `google_accounts._authorize`. A new job that opens something on screen needs
+  window here — Google and Microsoft consent in `accounts.need_user` and
+  `AccountsService._authorize`. A new job that opens something on screen needs
   the same check.
 - **Forwarded text** is someone else's words: pass it as `run_turn(quoted=...)`,
   never inside `user_input`, so it is fenced and not counted as the user's.
@@ -394,8 +488,10 @@ start taking the real bot's messages.
   `_STALE_SECONDS` gets "I was off" and is not run.
 - **Out:** the module listens on `helpers.events` and copies `notification`
   events to the owner.
-- **Text only:** there is no speech recognition here, so a voice note gets a
-  reply saying so.
+- **Text, photos and documents:** a photo or file is downloaded and handed to
+  `run_turn(attachments=...)` (`helpers/attachments.py`: pictures are seen,
+  documents read here and fenced). There is no speech recognition, so a voice
+  note gets a reply saying so.
 - **Tests:** `tests/test_telegram.py` fakes the Bot API at `net.post`.
 
 ## Adding a job
@@ -413,8 +509,8 @@ requests against.
 ## Keeping in step with main
 
 Both branches carry the same agent loop, registry, confirm gate, `tools.py`,
-`turn.py`, Google auth and the Gmail/Calendar/Spotify/Home Assistant/Weather/
-Telegram modules. A fix to any of them belongs on both: port it when you make
+`turn.py`, Google and Microsoft auth and the Gmail/Calendar/Outlook/Spotify/Home
+Assistant/Weather/Telegram modules. A fix to any of them belongs on both: port it when you make
 it, and say so in the commit. `google_auth.py` and `spotify.py` call
 `helpers/browser.sign_in()`, so `main` needs a `helpers/browser.py` too (there it
 just opens the default browser), and the Google wording ("signed me out", no
