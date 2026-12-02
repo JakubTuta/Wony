@@ -1,5 +1,10 @@
-"""Shared error classification helpers for AI provider errors."""
+"""Turns the failures an AI service raises into a sentence that says what to do."""
 import typing
+
+# Raised when there is no network, or the service cannot be reached at all.
+_CONNECTION_ERRORS = {
+    "APIConnectionError", "APITimeoutError", "ConnectError", "ConnectTimeout", "ReadTimeout", "ConnectionError",
+}
 
 
 def classify_api_error(e: Exception) -> typing.Optional[typing.Tuple[str, str]]:
@@ -25,7 +30,28 @@ def classify_api_error(e: Exception) -> typing.Optional[typing.Tuple[str, str]]:
             "API rate limit reached. Wait a moment and try again.",
             None,
         )
+    if any(s in msg for s in ("authentication_error", "invalid x-api-key", "API_KEY_INVALID", "API key not valid",
+                              "UNAUTHENTICATED", "PERMISSION_DENIED", "Error code: 401", "Error code: 403")):
+        return (
+            "The AI service did not accept your key.",
+            "Check the key under Settings → AI, then restart Wony.",
+        )
+    if any(s in msg for s in ("overloaded_error", "Error code: 529", "Error code: 503", "UNAVAILABLE")):
+        return ("The AI service is busy right now.", "Try again in a moment.")
+    if "Failed to connect to Ollama" in msg:
+        return ("Ollama isn't answering.", "Open the Ollama app, or pick another AI service under Settings → AI.")
+    if type(e).__name__ in _CONNECTION_ERRORS or "getaddrinfo failed" in msg or "Connection error" in msg:
+        return ("I couldn't reach the AI service.", "Check your internet connection and try again.")
     return None
+
+
+def explain_api_error(e: Exception) -> typing.Optional[str]:
+    """What went wrong and what to do about it, for a failure classify_api_error knows; else None."""
+    known = classify_api_error(e)
+    if known is None:
+        return None
+    message, hint = known
+    return f"{message} {hint}" if hint else message
 
 
 def emit_api_diagnostic(user_msg: str, hint: typing.Optional[str]) -> None:

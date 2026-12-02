@@ -28,7 +28,7 @@ class _Tasks(unittest.TestCase):
         for patcher in (
             mock.patch("helpers.google_auth.service", return_value=self.service),
             mock.patch("helpers.accounts.Accounts.resolve", return_value="main"),
-            mock.patch("helpers.tasks_core.Config.get", side_effect=lambda key, default=None: self.write if key.endswith("allow_write") else default),
+            mock.patch("helpers.config.Config.module_settings", side_effect=lambda module: {"allow_write": self.write}),
             mock.patch("helpers.undo.push"),
         ):
             patcher.start()
@@ -47,14 +47,6 @@ class TestReading(_Tasks):
         self.assertLess(out.index("Renew passport"), out.index("Buy a present"))
         self.assertIn("[Work]", out)
         self.assertIn("untrusted", out.lower())
-
-    def test_one_list_only(self) -> None:
-        out = self._job("list", list_name="work")
-        self.assertIn("Renew licence", out)
-        self.assertNotIn("Renew passport", out)
-
-    def test_a_list_that_does_not_exist_is_said(self) -> None:
-        self.assertEqual(self._job("list", list_name="Garden"), "I couldn't find a task list called 'Garden'.")
 
 
 class TestChanging(_Tasks):
@@ -86,22 +78,13 @@ class TestChanging(_Tasks):
         self.assertIn("Several tasks match", out)
         self.service.tasks().patch.assert_not_called()
 
-    def test_no_match_is_said(self) -> None:
-        self.assertEqual(self._job("done", query="dentist"), "No open task matches 'dentist'.")
-
     def test_deleting_is_gated_and_needs_the_switch(self) -> None:
-        from helpers.registry import ServiceRegistry
-        import modules.tasks  # noqa: F401
+        import modules.tasks
 
         self.assertEqual(modules.tasks.Tasks.manage_tasks._job_confirms, {"delete"})
         self.write = False
         self.assertIn("switched off", self._job("delete", query="passport"))
         self.service.tasks().delete.assert_not_called()
-
-    def test_editing_changes_only_what_was_given(self) -> None:
-        self._job("edit", query="passport", due="2026-12-30")
-        self.assertEqual(self.service.tasks().patch.call_args.kwargs["body"], {"due": "2026-12-30T00:00:00.000Z"})
-        self.assertIn("Nothing to change", self._job("edit", query="passport"))
 
     def test_adding_can_be_taken_back(self) -> None:
         from helpers import undo

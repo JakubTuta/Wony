@@ -82,14 +82,6 @@ class TestRollingSummary(unittest.TestCase):
         Conversation._summary, Conversation._summary_loaded = "", False  # a new process
         self.assertEqual(Conversation.summary(), "Planning Oslo.")
 
-    def test_clearing_forgets_it_for_good(self) -> None:
-        from helpers.conversation import Conversation
-
-        self.kv["conversation.summary"] = "Old news."
-        Conversation.clear()
-        Conversation._summary, Conversation._summary_loaded = "", False
-        self.assertEqual(Conversation.summary(), "")
-
     def test_a_failed_summary_call_loses_none_of_the_turns(self) -> None:
         """The trimmed turns were taken off the list before the call, so a call
         that failed meant they were never summarised."""

@@ -55,13 +55,8 @@ class BargeInSettings(BaseModel):
 
 
 class HotkeySettings(BaseModel):
-    # pynput combination string; null/empty disables the hotkey entirely.
-    #
-    # Deliberately NOT "<ctrl>+l". pynput's HotKey matcher only tracks the keys
-    # named in the combination and ignores any others held at the same time, so
-    # a two-key binding also fires on ctrl+shift+l and ctrl+alt+l. Ctrl+L is the
-    # browser address bar, clear-terminal, and VS Code select-line — every one of
-    # those presses was silently opening a listening turn.
+    # pynput combination; null/empty disables it. Three keys on purpose: pynput ignores
+    # extra held keys, so a two-key binding like ctrl+l also fired on ctrl+shift+l.
     push_to_talk: typing.Optional[str] = "<ctrl>+<alt>+w"
 
 
@@ -256,8 +251,8 @@ class AppSettings(BaseSettings):
         settings_cls: type[BaseSettings],
         init_settings: PydanticBaseSettingsSource,
         env_settings: PydanticBaseSettingsSource,
-        dotenv_settings: PydanticBaseSettingsSource,  # noqa: ARG003
-        file_secret_settings: PydanticBaseSettingsSource,  # noqa: ARG003
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
     ) -> tuple[PydanticBaseSettingsSource, ...]:
         sources: list[PydanticBaseSettingsSource] = [init_settings, env_settings]
         if cls._yaml_file:

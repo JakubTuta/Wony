@@ -741,12 +741,8 @@ def upsert_embedding(
 ) -> None:
     conn = _get_conn()
     ts = datetime.now().isoformat(timespec="seconds")
-    # idx_emb_turn / idx_emb_keyed are PARTIAL unique indexes, and SQLite only
-    # matches an ON CONFLICT target to a partial index when the target repeats
-    # the index's WHERE clause. Without it every insert here raised
-    # "ON CONFLICT clause does not match any PRIMARY KEY or UNIQUE constraint"
-    # — swallowed by the fire-and-forget callers, so semantic memory silently
-    # stored nothing at all.
+    # idx_emb_* are partial unique indexes: ON CONFLICT must repeat their WHERE clause, or
+    # every insert fails (and the fire-and-forget callers swallow it).
     if ref_id is not None:
         conflict = "ON CONFLICT(source_type, ref_id) WHERE ref_id IS NOT NULL"
     else:

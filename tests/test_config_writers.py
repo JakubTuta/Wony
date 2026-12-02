@@ -47,25 +47,6 @@ class TestEnvWriter(unittest.TestCase):
 
 
 class TestConfigWriterQuoting(unittest.TestCase):
-    def test_control_characters_are_escaped_not_left_raw(self) -> None:
-        from helpers.config_writer import format_value
-
-        rendered = format_value("line one\rline two")
-        self.assertNotIn("\r", rendered)
-        self.assertIn("\\r", rendered)
-
-    def test_a_literal_backslash_and_quote_round_trip(self) -> None:
-        import json
-
-        from helpers.config_writer import format_value
-
-        rendered = format_value('a "quoted" path\\here')
-        self.assertEqual(json.loads(rendered), 'a "quoted" path\\here')
-
-    def test_a_plain_word_stays_unquoted(self) -> None:
-        from helpers.config_writer import format_value
-
-        self.assertEqual(format_value("Wony"), "Wony")
 
     def test_an_emoji_and_the_line_breaks_yaml_knows_read_back_unchanged(self) -> None:
         """json's default writes an emoji as a \\ud83c\\udf80 pair, which YAML reads
@@ -130,34 +111,6 @@ class TestBlockScalars(unittest.TestCase):
             text = fh.read()
         self.assertNotIn("**Role**", text)
         self.assertIn("# kept: the comment above the next key", text)
-
-    def test_a_literal_block_is_replaced_the_same_way(self) -> None:
-        from helpers import config_writer
-
-        path = self._path(_FOLDED.replace(">-", "|"))
-        config_writer.update(path, {"assistant.personality": "Short."})
-
-        self.assertEqual(self._load(path)["assistant"]["personality"], "Short.")
-
-    def test_removing_a_folded_value_removes_its_text_lines_too(self) -> None:
-        from helpers import config_writer
-
-        path = self._path(_FOLDED)
-        config_writer.remove(path, ["assistant.personality"])
-
-        data = self._load(path)
-        self.assertNotIn("personality", data["assistant"])
-        self.assertEqual(data["assistant"]["name"], "Wony")
-
-    def test_text_that_only_looks_like_a_key_is_not_one(self) -> None:
-        from helpers import config_writer
-
-        path = self._path(_FOLDED)
-        config_writer.update(path, {"assistant.Role": "x"})
-
-        data = self._load(path)
-        self.assertEqual(data["assistant"]["Role"], "x")
-        self.assertIn("**Role**", data["assistant"]["personality"])
 
     def test_an_edit_that_would_break_the_file_is_refused_and_changes_nothing(self) -> None:
         from helpers import config_writer

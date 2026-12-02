@@ -81,20 +81,11 @@ _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _PROBE_SECONDS = 0.35
 _PROBE_DEADLINE = 1.5
 
-# Discard a capture with less than this much *voiced* audio (not capture
-# length — every capture also carries preroll + trailing silence). Guards
-# against a stray VAD blip reaching Whisper, which answers near-silence with
-# fluent filler rather than an empty string. A developer knob, not a user
-# setting: a normal user has no way to judge this number, they just want the
-# assistant to stop inventing sentences out of a door slam.
+# Less voiced audio than this is dropped: Whisper answers near-silence with fluent filler.
 _MIN_SPEECH_MS = 250
 
-# Substrings (lowercase) marking a device that carries system-PLAYBACK audio
-# (loopback / mix). These are the only genuine false-wake risk and the only
-# hard exclusion for capture. NOTE: virtual *microphone* endpoints (Sonar
-# Microphone, VoiceMeeter Out, NVIDIA Broadcast mic) are deliberately NOT here
-# — on those setups they carry the user's real processed mic and are the
-# correct capture device.
+# Lowercase names of devices that carry system playback (loopback): the only hard capture
+# exclusion. Virtual microphones (VoiceMeeter, NVIDIA Broadcast) are deliberately absent.
 _LOOPBACK_PATTERNS: typing.Tuple[str, ...] = (
     "stereo mix",
     "miks stereo",
@@ -632,14 +623,8 @@ def probe_input_device(
     if not np.all(np.isfinite(samples)):
         return False, "non-finite samples (garbage device)"
     rms = float(np.sqrt(np.mean(np.square(samples))))
-    # We deliberately do NOT reject on low RMS. A wireless headset mic
-    # (SteelSeries Arctis) powers down when idle and delivers near-silent
-    # buffers for the first moments after a stream opens; a quiet room reads
-    # near-silent too. Neither is distinguishable from a truly dead endpoint by
-    # amplitude alone — rejecting on it throws away the real mic. The actual
-    # false-wake risk (virtual/system-audio devices) is handled by the
-    # name-exclusion list, so the probe only confirms the device opens and
-    # delivers finite audio. `quiet` is surfaced in the detail for diagnostics.
+    # Never reject on low RMS: a headset mic idles near-silent after opening, and a quiet
+    # room looks the same. Loopback devices are excluded by name instead.
     tag = "ok" if rms >= 1e-4 else "ok, quiet"
     return True, f"{tag} (rms={rms:.6f})"
 
@@ -719,14 +704,9 @@ class _CaptureHub:
         try:
             return self._subscribe_once()
         except Exception:
-            # PortAudio freezes its device list at process init. After the
-            # machine sleeps or an audio driver restarts, every open fails with
-            # paUnanticipatedHostError until that list is re-enumerated — so
-            # re-enumerate and try once more rather than losing a whole voice
-            # turn to a failure that heals in a few hundred ms.
-            # Deliberately outside _lock: the reinit takes the *other* hub's
-            # locks, and doing that under this one would invert the order the
-            # playback hub's recovery uses.
+            # PortAudio freezes its device list at init; after sleep or a driver restart
+            # every open fails until it is re-enumerated, so retry once after that.
+            # Outside _lock: the reinit takes the other hub's locks (lock-order inversion).
             if not reinitialize_portaudio_throttled():
                 raise
         return self._subscribe_once()
@@ -940,10 +920,6 @@ class _PlaybackWriter:
                 return False
         return True
 
-    def drain(self, interrupt_event: typing.Optional[threading.Event] = None) -> None:
-        """Block until everything queued has actually been played."""
-        self._hub._drain(interrupt_event)
-
 
 class _PlaybackHub:
     """The single process-wide output stream, mirroring _CaptureHub.
@@ -975,8 +951,6 @@ class _PlaybackHub:
         self._last_frame: typing.Optional[np.ndarray] = None
         self._linger_timer: typing.Optional[threading.Timer] = None
         self._stale = False
-        # Diagnostics: times the callback ran dry mid-buffer (i.e. a gap).
-        self.starved = 0
 
     @property
     def samplerate(self) -> int:
@@ -1106,8 +1080,6 @@ class _PlaybackHub:
                 filled += take
         if filled < frames:
             outdata[filled:] = 0
-            if filled:
-                self.starved += 1
 
     def _submit(
         self, block: np.ndarray, interrupt_event: typing.Optional[threading.Event]

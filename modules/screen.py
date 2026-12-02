@@ -16,7 +16,7 @@ SCREENSHOTS_DIR = os.path.join(
 
 _SCREEN_REQ = Requirement(
     pip_modules=["mss"],
-    setup_hint="Run install.bat again and tick Screen capture + OCR.",
+    setup_hint="Run install.bat again and tick Screen reading.",
 )
 
 

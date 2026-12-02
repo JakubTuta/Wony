@@ -283,7 +283,7 @@ def describe_failure(exc: Exception) -> str:
     diagnostic so /api/health shows it too."""
     import helpers.diagnostics
     from helpers.bootstrap import BootstrapError
-    from helpers.errors import classify_api_error, emit_api_diagnostic
+    from helpers.errors import classify_api_error, emit_api_diagnostic, explain_api_error
 
     if isinstance(exc, BootstrapError):
         # Not finding an AI key is expected the first time Wony runs, not a
@@ -295,7 +295,7 @@ def describe_failure(exc: Exception) -> str:
     if classified:
         message, hint = classified
         emit_api_diagnostic(message, hint)
-        return message
+        return explain_api_error(exc) or message
 
     message = f"Something went wrong: {exc}"
     helpers.diagnostics.add("error", "AI", message)

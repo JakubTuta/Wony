@@ -50,12 +50,8 @@ def emit_notification(notification: typing.Dict) -> None:
 
 
 # ── Global session cancel ──────────────────────────────────────────────────
-# A single deliberate "stop everything" signal (tray "Stop" / web `stop`),
-# distinct from barge-in interruption (a new utterance stopping playback so
-# the assistant can listen — that stays a private per-stream Event). Cancel
-# aborts capture, in-flight agent turns, and speech all at once; a prior
-# "stop speaking" only touched playback, which is why a stuck capture/agent
-# turn used to survive it.
+# "Stop everything" (tray Stop / web `stop`): aborts capture, agent turns and speech together.
+# Not barge-in, which stays a private per-stream Event.
 session_cancel = threading.Event()
 
 

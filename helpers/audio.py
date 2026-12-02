@@ -532,7 +532,7 @@ def _warn_tts_unavailable(e: Exception) -> None:
         if not _tts_warned:
             helpers.diagnostics.add(
                 "error", "TTS", "kokoro-onnx not installed.",
-                hint="pip install -r requirements/voice.txt",
+                hint="Run install.bat again and tick Voice.",
             )
             _tts_warned = True
         return

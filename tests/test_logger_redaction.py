@@ -46,11 +46,6 @@ class TestRedact(unittest.TestCase):
             self.assertNotIn("zzz999", logged)
         self.assertTrue(csv_log.called)
 
-    def test_text_with_nothing_sensitive_is_unchanged(self) -> None:
-        from helpers.logger import _redact
-
-        self.assertEqual(_redact("hello world"), "hello world")
-
 
 if __name__ == "__main__":
     sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)

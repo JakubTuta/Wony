@@ -519,7 +519,7 @@ class Telegram:
             self._send(
                 chat_id,
                 "Voice isn't installed on this computer, so I can only read text. "
-                "Run install.bat again and tick Voice I/O.",
+                "Run install.bat again and tick Voice.",
             )
             return None
         except Exception as exc:

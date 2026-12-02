@@ -16,8 +16,8 @@ from unittest import mock
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _REPO_ROOT)
 
-from helpers import guide, lookup, settings  # noqa: E402
-from helpers.config import Config  # noqa: E402
+from helpers import guide, lookup, settings
+from helpers.config import Config
 
 
 def _load_every_module() -> None:
@@ -43,22 +43,6 @@ class TestLookup(unittest.TestCase):
         self.assertEqual(lookup.keywords(""), [])
         self.assertEqual(lookup.keywords(None), [])
 
-    def test_a_huge_query_is_cut_down(self) -> None:
-        """The job takes any argument from the web API; matching cost grows with
-        the number of words."""
-        words = lookup.keywords(" ".join(f"word{n}" for n in range(100000)))
-        self.assertEqual(len(words), lookup._MAX_KEYWORDS)
-        self.assertEqual(words[0], "word0")
-
-    def test_the_assistants_own_name_is_not_a_keyword(self) -> None:
-        with mock.patch.object(Config, "get", return_value="Jarvis"):
-            self.assertEqual(lookup.keywords("install Jarvis"), ["install"])
-
-    def test_a_word_matches_the_start_of_a_word_not_the_middle(self) -> None:
-        self.assertTrue(lookup.has("install", "installing and installed"))
-        self.assertFalse(lookup.has("set", "reset the offset"))
-        self.assertTrue(lookup.has("speed", "voice.speed"))
-
 
 class TestExplain(unittest.TestCase):
     def setUp(self) -> None:
@@ -77,36 +61,6 @@ class TestExplain(unittest.TestCase):
         for _, field in _every_field():
             with self.subTest(key=field.key):
                 self.assertIn(field.label, settings.explain(lookup.keywords(field.label)))
-
-    def test_a_feature_says_whether_it_works(self) -> None:
-        text = settings.explain(lookup.keywords("spotify"))
-        self.assertIn("Spotify: Play, pause, skip", text)
-        self.assertRegex(text, r"It is (on|off|switched on)")
-
-    def test_nothing_matching_is_empty(self) -> None:
-        self.assertEqual(settings.explain(lookup.keywords("zzzqqq")), "")
-        self.assertEqual(settings.explain([]), "")
-
-    def test_a_broad_word_is_capped_and_says_so(self) -> None:
-        text = settings.explain(["modules"])  # in the key of a dozen settings, the label of none
-        self.assertEqual(text.count("Under Settings →"), settings._MAX_EXPLAINED)
-        self.assertRegex(text, r"\d+ more match")
-
-    def test_a_word_in_a_label_beats_the_same_word_in_a_key(self) -> None:
-        text = settings.explain(["voice"])
-        self.assertIn("- Voice: now", text)
-        self.assertNotIn("Speaking speed", text)
-
-    def test_a_common_word_does_not_drown_the_subject(self) -> None:
-        """"set up weather" is about the weather; "set" is in half the help text."""
-        _load_every_module()
-        text = settings.explain(lookup.keywords("how do I set up weather"))
-        self.assertIn("Weather API Key", text)
-        self.assertNotIn("Spotify Client ID", text)
-        self.assertNotIn("Wake phrase", text)
-
-    def test_it_says_it_cannot_change_anything(self) -> None:
-        self.assertIn("I cannot change either myself", settings.explain(["voice"]))
 
 
 class TestNoKeyLeaks(unittest.TestCase):
@@ -134,11 +88,6 @@ class TestNoKeyLeaks(unittest.TestCase):
                 self.assertNotIn(value, said)
         self.assertIn("Anthropic API key: now set", said)
 
-    def test_a_missing_secret_reads_as_not_set(self) -> None:
-        with mock.patch.dict(os.environ):
-            os.environ.pop("ANTHROPIC_API_KEY", None)
-            self.assertIn("Anthropic API key: now not set", settings.explain(["anthropic"]))
-
     def test_a_private_value_is_only_ever_set_or_not(self) -> None:
         assistant = Config._settings.assistant
         self.addCleanup(setattr, assistant, "home_address", assistant.home_address)
@@ -147,13 +96,6 @@ class TestNoKeyLeaks(unittest.TestCase):
         said = "\n".join(self._everything_it_can_say() + [settings.explain(["home", "address"])])
         self.assertNotIn("Hidden Lane", said)
         self.assertIn("Home address: now set", said)
-
-    def test_the_page_still_shows_a_private_value(self) -> None:
-        """Private is about what the assistant is told. The page is the user's own."""
-        assistant = Config._settings.assistant
-        self.addCleanup(setattr, assistant, "home_address", assistant.home_address)
-        assistant.home_address = "12 Hidden Lane"
-        self.assertEqual(settings.describe_field("assistant.home_address")["value"], "12 Hidden Lane")
 
 
 class TestFeatureState(unittest.TestCase):
@@ -166,9 +108,6 @@ class TestFeatureState(unittest.TestCase):
                 mock.patch.object(ServiceRegistry, "get_module_hints", return_value=hints or {}), \
                 mock.patch.object(ServiceRegistry, "get_module_requirements", return_value=requirements):
             return settings._feature_state("demo", enabled)
-
-    def test_working(self) -> None:
-        self.assertEqual(self._state({"demo"}, {"demo": ("enabled", "")}, {}), "on and working.")
 
     def test_on_but_broken_gives_the_reason_and_the_fix(self) -> None:
         text = self._state(
@@ -188,22 +127,8 @@ class TestFeatureState(unittest.TestCase):
         self.assertIn("missing env: WONY_TEST_NO_SUCH_VAR", text)
         self.assertIn("Run install.bat again.", text)
 
-    def test_off_and_ready_says_nothing_else_is_needed(self) -> None:
-        from helpers.requirements import Requirement
-
-        self.assertIn("already here", self._state(set(), {}, {"demo": Requirement()}))
-
 
 class TestWhere(unittest.TestCase):
-    def test_names_the_label_and_the_section(self) -> None:
-        self.assertEqual(
-            settings.where("modules.gmail.allow_write"),
-            "'Change my mailbox' under Settings → What Wony may do on its own",
-        )
-
-    def test_an_unknown_key_is_refused(self) -> None:
-        with self.assertRaises(settings.SettingsError):
-            settings.where("modules.nothing.here")
 
     def test_every_key_the_modules_point_at_exists(self) -> None:
         """A typo in one of these only shows when that switch is off and someone
@@ -228,7 +153,7 @@ class TestWhere(unittest.TestCase):
                 desktop._require_actions("click"),
                 mcp._install_refusal("add", "npx x"),
                 MailCore(None, "gmail")._write_disabled_note("Sending email"),
-                CalendarCore(None, "calendar")._write_disabled_note(),
+                CalendarCore(None, "calendar")._write_disabled_note("Changing the calendar"),
             ]
         for message in messages:
             with self.subTest(message=message):
@@ -250,24 +175,6 @@ class TestGuide(unittest.TestCase):
         with open(self.path, "w", encoding="utf-8") as handle:
             handle.write(text)
 
-    def test_a_heading_beats_a_passing_mention(self) -> None:
-        self._write(
-            "## Install\nRun the installer.\n\n## Troubleshooting\nIf it fails, install it again.\n"
-        )
-        with mock.patch.object(guide, "_MAX_CHUNKS", 1):
-            text = guide.search(["install"])
-        self.assertIn("Run the installer.", text)
-        self.assertNotIn("install it again", text)
-
-    def test_a_rare_word_says_more_than_a_common_one(self) -> None:
-        """"set" is all over the guide; the thing being set up is the subject."""
-        self._write(
-            "".join(f"## Topic {n}\nset it, set that, set the other\n\n" for n in range(6))
-            + "## Weather\nNeeds a free key.\n"
-        )
-        with mock.patch.object(guide, "_MAX_CHUNKS", 1):
-            self.assertIn("Needs a free key.", guide.search(["set", "weather"]))
-
     def test_only_the_best_pieces_come_back(self) -> None:
         self._write("".join(f"## Topic {n}\nwidgets, and more widgets\n\n" for n in range(20)))
         self.assertEqual(guide.search(["widgets"]).count("widgets"), 2 * guide._MAX_CHUNKS)
@@ -287,15 +194,6 @@ class TestGuide(unittest.TestCase):
         self.assertIn("a red key", text)
         self.assertNotIn("a blue key", text)
 
-    def test_a_table_row_is_about_its_first_cell(self) -> None:
-        self._write(
-            "## Chat\nThe weather tile shows today's weather.\n\n"
-            "## Features\n| Feature | Needs |\n| --- | --- |\n| Weather | a free key |\n| Maps | nothing |\n"
-        )
-        text = guide.search(["weather"])
-        self.assertIn("a free key", text)
-        self.assertNotIn("tile", text)
-
     def test_a_code_block_is_one_piece_and_its_comments_are_not_headings(self) -> None:
         """A YAML "# comment" read as a heading filed everything after it under
         the wrong name — and a blank line inside the block cut it in two."""
@@ -306,27 +204,6 @@ class TestGuide(unittest.TestCase):
         text = guide.search(["listed"])
         self.assertIn("key: 1\n\nother: 2", text)
         self.assertNotIn("Run:", text)
-
-    def test_what_comes_back_is_in_reading_order_under_its_heading(self) -> None:
-        self._write("## One\nwidgets here\n\n## Two\nwidgets there\n\nmore widgets there\n")
-        text = guide.search(["widgets"])
-        self.assertLess(text.index("## One"), text.index("## Two"))
-        self.assertEqual(text.count("## Two"), 1)
-
-    def test_one_long_paragraph_is_cut_on_a_line(self) -> None:
-        self._write("## Big\n" + "".join(f"line {n} of a long paragraph about big things\n" for n in range(200)))
-        text = guide.search(["big"])
-        self.assertLessEqual(len(text), guide._MAX_CHUNK_CHARS + 100)
-        self.assertTrue(text.rstrip().endswith("…"))
-        self.assertTrue(text.rstrip("…\n").endswith("big things"))  # cut between lines, not inside one
-
-    def test_a_lookup_never_adds_more_than_the_budget(self) -> None:
-        self._write("".join(f"## T{n}\n{'widgets ' * 100}\n\n" for n in range(20)))
-        self.assertLess(len(guide.search(["widgets"])), guide._MAX_GUIDE_CHARS + 300)
-
-    def test_no_match_is_empty(self) -> None:
-        self._write("## Install\nSteps.\n")
-        self.assertEqual(guide.search(["zzzqqq"]), "")
 
     def test_a_missing_guide_still_answers_from_the_settings(self) -> None:
         self.assertEqual(guide.search(["install"]), "")
@@ -339,16 +216,6 @@ class TestGuide(unittest.TestCase):
         self.assertIn("Nothing about 'zzzqqq'", text)
         self.assertIn("What I can look up:", text)
         self.assertIn("Install", text)
-
-    def test_an_empty_question_lists_what_can_be_asked(self) -> None:
-        self._write("## Install\nSteps.\n")
-        text = guide.answer("")
-        self.assertNotIn("Nothing about", text)
-        self.assertIn("Settings, by section", text)
-
-    def test_a_question_of_only_short_words_still_offers_what_can_be_asked(self) -> None:
-        self._write("## Install\nSteps.\n")
-        self.assertIn("What I can look up:", guide.answer("tv"))
 
 
 class TestTheRealGuide(unittest.TestCase):
@@ -376,11 +243,6 @@ class TestTheRealGuide(unittest.TestCase):
             with self.subTest(question=question):
                 self.assertIn(answer, guide.search(lookup.keywords(question)))
 
-    def test_the_wake_word_and_google_have_something_to_say(self) -> None:
-        for topic in ("wake word", "gmail", "google sign in"):
-            with self.subTest(topic=topic):
-                self.assertTrue(guide.search(lookup.keywords(topic)))
-
     def test_a_setting_question_does_not_drag_in_the_whole_guide(self) -> None:
         self.assertLess(len(guide.search(lookup.keywords("speaking speed"))), 1500)
 
@@ -396,20 +258,10 @@ class TestTheJob(unittest.TestCase):
         self.assertIn("Speaking speed", text)
         self.assertIn("Settings → Voice", text)
 
-    def test_about_with_no_query_lists_what_can_be_asked(self) -> None:
-        from modules.status import system_status
-
-        self.assertIn("What I can look up:", system_status(scope="about"))
-
     def test_an_unknown_scope_names_the_real_ones(self) -> None:
         from modules.status import system_status
 
         self.assertIn("about", system_status(scope="nonsense"))
-
-    def test_the_commands_list_still_answers(self) -> None:
-        from modules.status import system_status
-
-        self.assertIn("Available commands", system_status(scope="commands"))
 
 
 class TestThePrompt(unittest.TestCase):

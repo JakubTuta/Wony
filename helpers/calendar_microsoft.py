@@ -178,7 +178,7 @@ class GraphCalendar:
             # A repeating event needs a named time zone: a UTC time alone would
             # put every later occurrence an hour off across a clock change.
             zone = self._mailbox_zone(account)
-            wall = lambda moment: {"dateTime": moment.strftime("%Y-%m-%dT%H:%M:%S"), "timeZone": zone}  # noqa: E731
+            wall = lambda moment: {"dateTime": moment.strftime("%Y-%m-%dT%H:%M:%S"), "timeZone": zone}
             body["start"], body["end"] = wall(new.start), wall(new.end)
             body["recurrence"] = _recurrence(new)
         else:

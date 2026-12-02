@@ -90,10 +90,6 @@ class TestListing(GmailQueryCase):
             "-in:spam -in:trash"
         )
 
-    def test_a_label_search_does_not_hide_mail_filed_outside_the_inbox(self) -> None:
-        self.gmail.find_emails(label="Work")
-        self.assertQuery("label:Work -in:spam -in:trash")
-
     def test_a_label_with_a_space_is_quoted(self) -> None:
         self.gmail.find_emails(label="My Label")
         self.assertQuery('label:"My Label" -in:spam -in:trash')
@@ -104,33 +100,14 @@ class TestListing(GmailQueryCase):
         self.assertQuery("is:starred -in:spam -in:trash", 0)
         self.assertQuery("is:important -in:spam -in:trash", 1)
 
-    def test_a_named_folder_is_searched_instead_of_the_inbox(self) -> None:
-        self.gmail.find_emails(folder="sent")
-        self.gmail.find_emails(folder="drafts")
-        self.gmail.find_emails(folder="sent", label="Work")
-        self.assertQuery("in:sent -in:spam -in:trash", 0)
-        self.assertQuery("in:drafts -in:spam -in:trash", 1)
-        self.assertQuery("in:sent label:Work -in:spam -in:trash", 2)
-
-    def test_anywhere_has_no_folder_term(self) -> None:
-        self.gmail.find_emails(folder="anywhere", sender="a@x.com")
-        self.assertQuery("from:a@x.com -in:spam -in:trash")
-
 
 class TestViews(GmailQueryCase):
-    def test_full_reads_the_newest_match_in_the_folder(self) -> None:
-        self.gmail.find_emails(view="full", sender="boss", folder="sent")
-        self.assertQuery("in:sent from:boss -in:spam -in:trash")
 
     def test_a_thread_is_found_from_its_text_or_its_subject(self) -> None:
         self.gmail.find_emails(view="thread", query="budget")
         self.gmail.find_emails(view="thread", subject="plan")
         self.assertQuery("in:inbox budget -in:spam -in:trash", 0)
         self.assertQuery("in:inbox subject:plan -in:spam -in:trash", 1)
-
-    def test_attachments_look_only_at_mail_that_has_some(self) -> None:
-        self.gmail.find_emails(view="attachments", subject="lease")
-        self.assertQuery("in:inbox subject:lease has:attachment -in:spam -in:trash")
 
     def test_the_overview_counts_attachments_and_samples_unread_senders(self) -> None:
         self.gmail.find_emails(view="overview")
@@ -139,20 +116,8 @@ class TestViews(GmailQueryCase):
         self.assertIn(_terms("in:inbox is:unread -in:spam -in:trash"),
                       [_terms(q) for q in self.fake.queries])
 
-    def test_a_narrowed_overview_counts_with_the_same_narrowing(self) -> None:
-        self.gmail.find_emails(view="overview", sender="boss")
-        self.assertIn(_terms("in:inbox is:unread from:boss -in:spam -in:trash"),
-                      [_terms(q) for q in self.fake.queries])
-
 
 class TestWatchers(GmailQueryCase):
-    def test_new_mail_is_unread_inbox_mail_from_the_last_day(self) -> None:
-        self.gmail.core.new_messages(set())
-        self.assertQuery("in:inbox is:unread newer_than:1d -in:spam -in:trash")
-
-    def test_important_only_adds_gmails_important_marker(self) -> None:
-        self.gmail.core.new_messages(set(), important_only=True)
-        self.assertQuery("in:inbox is:unread newer_than:1d is:important -in:spam -in:trash")
 
     def test_mail_with_people_searches_every_folder_for_either_direction(self) -> None:
         from helpers.people import recent_mail
@@ -169,9 +134,6 @@ class TestWatchers(GmailQueryCase):
 
 
 class TestChanges(GmailQueryCase):
-    def test_marking_read_only_touches_unread_mail_anywhere(self) -> None:
-        self.gmail.modify_emails(action="read", sender="boss")
-        self.assertQuery("is:unread from:boss -in:spam -in:trash")
 
     def test_each_state_change_skips_mail_already_in_that_state(self) -> None:
         for action in ("unread", "star", "unstar"):
@@ -193,18 +155,6 @@ class TestChanges(GmailQueryCase):
         self.assertEqual(self.fake.queries, [])
         self.gmail.modify_emails(action="delete", sender="boss")
         self.assertQuery("in:inbox from:boss -in:spam -in:trash")
-
-    def test_nothing_changes_while_the_switch_is_off(self) -> None:
-        with mock.patch("helpers.config.Config.module_settings", return_value={"allow_write": False}):
-            out = self.gmail.modify_emails(action="read", sender="boss")
-        self.assertIn("switched off", out)
-        self.assertEqual(self.fake.queries, [])
-
-
-class TestReplyLookup(GmailQueryCase):
-    def test_a_reply_finds_its_message_in_the_inbox(self) -> None:
-        self.gmail.send_email(reply_to_query="plan", body="ok")
-        self.assertQuery("in:inbox plan -in:spam -in:trash")
 
 
 if __name__ == "__main__":

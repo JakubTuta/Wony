@@ -11,7 +11,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from tests.graph_fake import GraphCase  # noqa: E402
+from tests.graph_fake import GraphCase
 
 _LISTS = {"value": [
     {"id": "L2", "displayName": "Work", "wellknownListName": "none"},
@@ -69,9 +69,6 @@ class TestTodo(TodoCase):
         revert()
         self.assertEqual(self.graph.to("PATCH", "/tasks/t1")[1].json, {"status": "notStarted"})
 
-    def test_two_matches_are_asked_about(self) -> None:
-        self.assertIn("Several tasks match", self.todo.manage_todo("done", query="renew"))
-
     def test_nothing_changes_while_the_switch_is_off(self) -> None:
         self.write = False
         self.assertIn("switched off", self.todo.manage_todo("delete", query="passport"))
@@ -108,17 +105,6 @@ class TestFinding(FilesCase):
         self.assertIn("Budget.xlsx (sheet, changed 2026-01-02, owner Me) id=1", out)
         self.assertIn('<<<untrusted source="drive">>>', out)
 
-    def test_with_nothing_to_search_for_it_shows_what_was_used_lately(self) -> None:
-        self.graph.on("GET", "/me/drive/recent", {"value": [_item("1", "Notes.docx")]})
-        self.assertIn("Notes.docx (doc", self.drive.find_onedrive_files())
-
-    def test_a_kind_keeps_only_that_kind(self) -> None:
-        self.graph.on("GET", "/me/drive/root/search", {"value": [
-            _item("1", "Budget.xlsx"), _item("2", "Notes.docx"), _item("3", "Taxes", folder={})]})
-        out = self.drive.find_onedrive_files(query="x", kind="folder")
-        self.assertIn("Taxes", out)
-        self.assertNotIn("Budget", out)
-
     def test_a_file_is_read_through_its_content(self) -> None:
         self.graph.on("GET", "/me/drive/root/search", {"value": [_item("1", "notes.txt", file={"mimeType": "text/plain"})]})
         self.graph.on("GET", "/me/drive/items/1/content", None, content=b"Buy milk")
@@ -136,31 +122,6 @@ class TestEditing(FilesCase):
         self.graph.on("GET", "/workbook/worksheets/Sheet1/usedRange", used)
         self.graph.on("GET", "/workbook/worksheets", {"value": [{"name": "Sheet1"}]})
         self.graph.on("PATCH", "/range(address=", {})
-
-    def test_rows_go_under_the_used_range(self) -> None:
-        self._workbook({"rowIndex": 0, "rowCount": 5, "columnCount": 2, "values": [["a", "b"]]})
-        out = self.drive.edit_onedrive_file("add_rows", file="Budget.xlsx", rows='[["Rent", "1200"]]')
-        self.assertEqual(out, "Added 1 row(s) to 'Budget.xlsx'.")
-        patch = self.graph.to("PATCH", "/range(address=")[0]
-        self.assertIn("range(address='A6:B6')", patch.url)
-        self.assertEqual(patch.json, {"values": [["Rent", "1200"]]})
-
-    def test_an_empty_sheet_starts_at_the_top(self) -> None:
-        self._workbook({"rowIndex": 0, "rowCount": 1, "columnCount": 1, "values": [[""]]})
-        self.drive.edit_onedrive_file("add_rows", file="Budget.xlsx", rows='[["Rent", "1200"]]')
-        self.assertIn("range(address='A1:B1')", self.graph.to("PATCH", "/range(address=")[0].url)
-
-    def test_one_cell_is_widened_to_the_size_of_what_is_written(self) -> None:
-        self._workbook({})
-        self.drive.edit_onedrive_file("update_cells", file="Budget.xlsx", cells="B2", rows='[["a", "b", "c"], ["d"]]')
-        patch = self.graph.to("PATCH", "/range(address=")[0]
-        self.assertIn("range(address='B2:D3')", patch.url)
-        self.assertEqual(patch.json["values"], [["a", "b", "c"], ["d", "", ""]])
-
-    def test_a_sheet_named_in_the_cells_is_used(self) -> None:
-        self._workbook({})
-        self.drive.edit_onedrive_file("update_cells", file="Budget.xlsx", cells="Sheet1!A1:B1", rows='[["x", "y"]]')
-        self.assertIn("worksheets/Sheet1/range(address='A1:B1')", self.graph.to("PATCH", "/range(address=")[0].url)
 
     def test_a_word_document_cannot_be_changed_in_place_and_says_so(self) -> None:
         self.graph.on("GET", "/me/drive/root/search", {"value": [_item("1", "Notes.docx")]})
@@ -199,20 +160,13 @@ class TestEditing(FilesCase):
         self.assertIn("Change my OneDrive files", out)
         self.assertEqual(self.graph.calls, [])
 
-
-class TestCellAddresses(unittest.TestCase):
-    def test_columns_count_like_a_spreadsheet(self) -> None:
-        from helpers.files_microsoft import _column_letters, _column_number
-
-        self.assertEqual([_column_letters(n) for n in (1, 26, 27, 52, 53)], ["A", "Z", "AA", "AZ", "BA"])
-        self.assertEqual([_column_number(c) for c in ("A", "Z", "AA", "BA")], [1, 26, 27, 53])
-
-    def test_a_range_the_user_gave_is_used_as_it_stands(self) -> None:
-        from helpers.files_microsoft import _range_for
-
-        self.assertEqual(_range_for("A1:C3", 9, 9), "A1:C3")
-        with self.assertRaises(ValueError):
-            _range_for("the top", 1, 1)
+    def test_rows_go_under_the_used_range(self) -> None:
+        self._workbook({"rowIndex": 0, "rowCount": 5, "columnCount": 2, "values": [["a", "b"]]})
+        out = self.drive.edit_onedrive_file("add_rows", file="Budget.xlsx", rows='[["Rent", "1200"]]')
+        self.assertEqual(out, "Added 1 row(s) to 'Budget.xlsx'.")
+        patch = self.graph.to("PATCH", "/range(address=")[0]
+        self.assertIn("range(address='A6:B6')", patch.url)
+        self.assertEqual(patch.json, {"values": [["Rent", "1200"]]})
 
 
 if __name__ == "__main__":

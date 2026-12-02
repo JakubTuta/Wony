@@ -299,6 +299,6 @@ def _import_smtc() -> "typing.Tuple[typing.Any, typing.Any]":
             helpers.diagnostics.add(
                 "info", "MediaPause",
                 "winrt not installed — media won't be paused automatically while Wony speaks.",
-                hint="pip install -r requirements/voice.txt",
+                hint="Run install.bat again and tick Voice.",
             )
         return None, None

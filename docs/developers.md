@@ -171,6 +171,8 @@ call a provider-neutral core:
 | Tasks    | `helpers/tasks_core.py`     | `helpers/tasks_google.py`    | `helpers/tasks_microsoft.py`      | `tasks`, `todo`    |
 | Files    | `helpers/files_core.py`     | `helpers/files_google.py`    | `helpers/files_microsoft.py`      | `drive`, `onedrive` |
 
+Every core extends `ProviderCore` (`helpers/provider_core.py`), which holds the
+backend, the `allow_write` switch, which accounts a call covers and `running_cores()`.
 A core owns searching, rendering and fencing what other people wrote, picking
 exactly one item to change, the write gate and its preview, and undo. A backend
 takes a neutral query (`MailQuery`, a time window) or a neutral change

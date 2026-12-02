@@ -18,6 +18,7 @@ from helpers import private_data
 from helpers.accounts import Accounts
 from helpers.cache import Cache
 from helpers.config import Config
+from helpers.provider_core import ProviderCore, as_int, running_cores
 from helpers.timeutil import local_tz, now_local, parse_when
 from helpers.untrusted import wrap
 
@@ -153,13 +154,6 @@ class CalendarBackend(typing.Protocol):
 # ---------------------------------------------------------------- small helpers
 
 
-def as_int(value: typing.Any, fallback: int = 0) -> int:
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return fallback
-
-
 def reports_bad_dates(func: typing.Callable) -> typing.Callable:
     """Turn an unreadable date or time into the sentence that says so."""
 
@@ -239,31 +233,9 @@ def _start_key(event: Event) -> datetime:
     return as_datetime(event.start) or datetime.max.replace(tzinfo=local_tz())
 
 
-class CalendarCore:
+class CalendarCore(ProviderCore):
     """All the calendar logic, for one backend. `module` is the switch name
     (calendar, outlook_calendar): it picks the write gate and the privacy setting."""
-
-    def __init__(self, backend: CalendarBackend, module: str) -> None:
-        self.backend = backend
-        self.module = module
-
-    # ------------------------------------------------------------ settings
-
-    def _write_allowed(self) -> bool:
-        return bool(Config.module_settings(self.module).get("allow_write", False))
-
-    def _write_disabled_note(self) -> str:
-        from helpers.settings import where
-
-        return (
-            "Changing the calendar is switched off. Turn on "
-            f"{where(f'modules.{self.module}.allow_write')} to allow it."
-        )
-
-    def _names(self, account: str) -> typing.List[str]:
-        """The named account, else every account of this provider: an
-        unspecified account searches all. Raises when none is configured."""
-        return Accounts.targets(self.backend.provider, account)
 
     def format_time(self, value: str) -> str:
         return format_time(value)
@@ -566,7 +538,7 @@ class CalendarCore:
         backend = self.backend
         if not self._write_allowed():
             lines = [
-                self._write_disabled_note(),
+                self._write_disabled_note("Changing the calendar"),
                 "",
                 f"Event details to create manually in {backend.app_name}:",
                 f"  Title:       {title}",
@@ -677,7 +649,7 @@ class CalendarCore:
 
         if not self._write_allowed():
             lines = [
-                self._write_disabled_note(),
+                self._write_disabled_note("Changing the calendar"),
                 "",
                 f"Changes to apply manually to '{event.title}' in {self.backend.app_name}:",
             ]
@@ -726,7 +698,7 @@ class CalendarCore:
 
         if not self._write_allowed():
             return (
-                f"{self._write_disabled_note()}\n\n"
+                f"{self._write_disabled_note("Changing the calendar")}\n\n"
                 f"Answer to give manually in {self.backend.app_name}:\n  '{event.title}': {status}"
             )
         try:
@@ -746,7 +718,7 @@ class CalendarCore:
 
         if not self._write_allowed():
             return (
-                f"{self._write_disabled_note()}\n\n"
+                f"{self._write_disabled_note("Changing the calendar")}\n\n"
                 f"Event to delete manually in {self.backend.app_name}:\n"
                 f"  Title: {event.title}\n"
                 f"  Start: {format_time(event.start)}"
@@ -763,16 +735,7 @@ class CalendarCore:
 
 def services() -> typing.List[CalendarCore]:
     """The cores of the calendar modules that are switched on and running."""
-    from helpers.registry import ServiceRegistry
-
-    cores = []
-    for module in MODULES:
-        if not Config.is_module_enabled(module):
-            continue
-        service = ServiceRegistry.get_service_instance(module)
-        if service is not None:
-            cores.append(service.core)
-    return cores
+    return running_cores(MODULES)
 
 
 def agenda_all(days: int = 2) -> typing.Dict[str, typing.Any]:

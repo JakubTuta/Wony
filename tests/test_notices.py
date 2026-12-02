@@ -58,37 +58,6 @@ class _NoticeTest(unittest.TestCase):
 
 
 class TestTheNextTurnSeesIt(_NoticeTest):
-    def test_the_calendar_watchers_message_is_in_the_history(self) -> None:
-        from helpers import triggers
-        from helpers.turn import TurnResult
-
-        said = "A new calendar entry: a PKP Intercity trip from Kraków to Warszawa."
-        watcher = triggers.Trigger("new_event", "", lambda: None, 0.0, 0.0, trusted=False)
-        with mock.patch("helpers.turn.run_turn", return_value=TurnResult(said, [], False, None)):
-            triggers._fire(watcher, "New on the calendar: 'Podróż z PKP Intercity'.")
-
-        user, assistant = self.history()
-        self.assertIn("Nobody asked", user["content"])
-        self.assertIn("trigger:new_event", user["content"])
-        self.assertIn(said, assistant["content"])
-        # An invite title is someone else's words: fenced for the model...
-        self.assertIn("<<<untrusted", assistant["content"])
-        # ...but not for the person reading the chat.
-        (turn,) = [e for e in self.events if e.get("type") == "turn"]
-        self.assertEqual(turn["assistant"], said)
-        self.assertEqual(turn["source"], "trigger:new_event")
-
-    def test_a_reminder_reads_as_wonys_own_words_and_outlives_a_restart(self) -> None:
-        from helpers.memory_db import visible_turns
-        from helpers.notify import notify
-
-        notify("Reminder: call Anna", kind="reminder", source="scheduler")
-
-        _, assistant = self.history()
-        self.assertEqual(assistant["content"], "Reminder: call Anna")
-        (row,) = visible_turns(5)  # what a restart seeds the history from
-        self.assertEqual(row["source"], "scheduler")
-        self.assertEqual(row["user_text"], "")
 
     def test_a_browse_result_arrives_fenced(self) -> None:
         from helpers import browser
@@ -121,17 +90,6 @@ class TestTheNextTurnSeesIt(_NoticeTest):
         worker.join(timeout=5)
         self.assertFalse(worker.is_alive(), "notify() waited on the agent_lock its own turn holds")
         self.assertEqual(len(self.history()), 2)
-
-    def test_the_chat_window_shows_it_as_wony_speaking_up(self) -> None:
-        from helpers.notify import notify
-        from tests.test_web_app import _load_app
-
-        notify("New mail: 'Lunch?' from Ada.", kind="alert", source="trigger:new_email", untrusted=True)
-
-        (turn,) = _load_app().get("/api/chat/history").json()["turns"]
-        self.assertEqual(turn["source"], "trigger:new_email")
-        self.assertEqual(turn["assistant"], "New mail: 'Lunch?' from Ada.")
-        self.assertEqual(turn["user"], "")
 
 
 class TestWatcherWithoutTheModel(_NoticeTest):

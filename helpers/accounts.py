@@ -15,6 +15,10 @@ _ACCOUNTS_FILE = repo_path("credentials", "accounts.json")
 # One OAuth client covers every Google account; accounts differ by token, not client.
 CREDENTIALS_FILE = repo_path("credentials", "google_credentials.json")
 
+# Consent happens in a browser at human speed: long enough for a password and a
+# phone code, short enough that an abandoned sign-in does not hang forever.
+CONSENT_TIMEOUT_SECONDS = 180
+
 PROVIDERS = ("google", "microsoft")
 PROVIDER_LABEL = {"google": "Google", "microsoft": "Microsoft"}
 

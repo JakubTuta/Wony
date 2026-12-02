@@ -33,13 +33,6 @@ class Cache:
         Cache._loaded = True
 
     @staticmethod
-    def get_values() -> dict:
-        if not Cache._loaded:
-            Cache.load_values()
-
-        return Cache._values
-
-    @staticmethod
     def set_value(key: str, value: typing.Any) -> None:
         with Cache._lock:
             Cache._values[key] = value

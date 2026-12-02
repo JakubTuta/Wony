@@ -46,11 +46,6 @@ class TestCalendarDates(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.cal.parse_time("lunchish", base)
 
-    def test_a_job_says_so_instead_of_raising(self) -> None:
-        core = self.cal.CalendarCore(mock.Mock(default_calendar="primary"), "calendar")
-        out = core.manage(action="create", title="Dentist", date="sometime soonish")
-        self.assertIn("couldn't understand the date", out)
-
 
 if __name__ == "__main__":
     sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)

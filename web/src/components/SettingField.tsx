@@ -24,6 +24,11 @@ export function SettingRow({
         {field.restart && <span className="ml-1.5 text-[10px] uppercase tracking-wide text-muted">needs restart</span>}
       </span>
       {field.help && <span className="block text-xs text-muted">{field.help}</span>}
+      {field.link && (
+        <a href={field.link.url} target="_blank" rel="noreferrer" className="block text-xs underline">
+          {field.link.text}
+        </a>
+      )}
     </span>
   );
 

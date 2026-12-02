@@ -781,7 +781,7 @@ class Desktop:
         except ImportError:
             return (
                 "I can't see the screen — screen capture isn't installed. "
-                "Run: pip install -r requirements/desktop.txt"
+                "Run install.bat again and tick Desktop control."
             )
 
         matches = ScreenReader.find_text_matches(screenshot, text)

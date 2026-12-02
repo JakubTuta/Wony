@@ -105,12 +105,12 @@ ALWAYS_ON = ["basics"]
 FEATURES = [
     {
         "key": "voice",
-        "label": "Voice I/O (speech recognition + text-to-speech)",
+        "label": "Voice — talk to Wony and hear it answer",
         "reqs": ["voice.txt"],
         "module": None,
         "default": False,
-        "desc": "Talk to Wony and hear replies. Whisper STT + Kokoro TTS.",
-        "needs": "Downloads ~hundreds of MB of models on first run. NVIDIA GPU auto-accelerated; CPU otherwise.",
+        "desc": "Speech in and out, done on this PC: nothing you say is sent anywhere.",
+        "needs": "Downloads speech models now (0.5 to 1.5 GB, a few minutes). Uses an NVIDIA graphics card if you have one, otherwise the processor.",
     },
     {
         "key": "wakeword",
@@ -119,18 +119,16 @@ FEATURES = [
         "module": None,
         "default": False,
         "desc": "Start a conversation by voice with no key press.",
-        "needs": "Requires Voice I/O. Built-in phrase works immediately; for your own "
-        "phrase run: python setup.py wakeword",
+        "needs": "Needs Voice. The built-in phrases work straight away; training your own is for developers (docs/developers.md).",
     },
     {
         "key": "tray",
-        "label": "System tray + web chat UI (recommended run mode)",
+        "label": "Tray icon and chat page (recommended)",
         "reqs": ["tray.txt", "server.txt"],
         "module": None,
         "default": True,
-        "desc": "Run Wony in the background with a tray icon and a browser chat UI.",
-        "needs": "Nothing — setup downloads the web UI for you. "
-        "Start with: python wony.py   (then open the web UI URL it prints).",
+        "desc": "Wony runs in the background with an icon near the clock, and you chat with it in your browser.",
+        "needs": "Nothing — setup downloads the chat page for you. Start Wony by double-clicking Wony.bat.",
     },
     {
         "key": "weather",
@@ -153,7 +151,7 @@ FEATURES = [
     },
     {
         "key": "web",
-        "label": "Web search + URL fetch",
+        "label": "Web search and page reading",
         "reqs": ["web.txt"],
         "module": "web",
         "default": True,
@@ -337,7 +335,7 @@ FEATURES = [
         "module": "screen",
         "default": False,
         "desc": "Answer questions about the front window. Its screenshot goes to your AI provider.",
-        "needs": "easyocr, which finds text to click on this computer, downloads OCR models (~tens of MB) on first use.",
+        "needs": "Downloads a text-reading model (tens of MB) the first time it is used.",
     },
     {
         "key": "desktop",
@@ -372,21 +370,21 @@ FEATURES = [
     },
     {
         "key": "mcp",
-        "label": "MCP client (external tool servers)",
+        "label": "Extra tools from other programs (MCP servers)",
         "reqs": ["mcp.txt"],
         "module": "mcp",
         "default": False,
-        "desc": "Connect external Model Context Protocol tool servers.",
+        "desc": "Plug in tools made by others, such as Notion or GitHub. For people who already know what an MCP server is.",
         "needs": "Add servers by asking Wony, e.g. \"add an MCP server called filesystem\".",
     },
     {
         "key": "semantic",
-        "label": "Semantic memory (RAG recall)",
+        "label": "Better memory (find things by meaning)",
         "reqs": ["semantic.txt"],
         "module": None,
         "default": False,
-        "desc": "Smarter long-term memory recall using embeddings (fastembed).",
-        "needs": "",
+        "desc": "Finds past conversations, your documents and notes by what they mean, not only by exact words. Needed to search documents.",
+        "needs": "Downloads a small model the first time it is used.",
     },
     {
         "key": "shazam",
@@ -671,7 +669,7 @@ def _select_numeric(selected, detected):
 def _finalize(selected):
     keys = {k for k, v in selected.items() if v}
     if "wakeword" in keys and "voice" not in keys:
-        print(c("\n  ! Wake word needs Voice I/O — adding it too.", "33"))
+        print(c("\n  ! Wake word needs Voice — adding it too.", "33"))
         keys.add("voice")
     if "browser" in keys and "web" not in keys:
         print(c("\n  ! Web browsing needs Web search — adding it too.", "33"))
@@ -904,6 +902,8 @@ def gate(question, key, default=None):
 def _show_help(field):
     print()
     print(c(textwrap.fill(field["help"], 76, initial_indent="  . ", subsequent_indent="    "), "90"))
+    if field["link"]:
+        print(c(f"    {field['link']['text']}: {field['link']['url']}", "36"))
 
 
 def _ask_value(field):
@@ -1720,7 +1720,7 @@ def cmd_wakeword():
         importlib.util.find_spec("sounddevice") is None
         or importlib.util.find_spec("openwakeword") is None
     ):
-        print(c("  Voice I/O + Wake word aren't installed yet.", "33"))
+        print(c("  Voice + Wake word aren't installed yet.", "33"))
         print("  Run 'python setup.py', select them, then come back to this command.")
         return
 
@@ -1953,7 +1953,8 @@ def install(chosen, detected):
     else:
         print(c("\n  Installing core...", "1;36"))
         if run_pip(["-r", os.path.join(REQ, "core.txt")]) != 0:
-            print(c("  ✗ core install failed — aborting.", "31"))
+            print(c("  ✗ The basic install failed. Check your internet connection, then double-click install.bat again.", "31"))
+            print(c("    If it keeps failing, the lines above say why.", "90"))
             sys.exit(1)
 
     new = [f for f in chosen if f["key"] not in detected]

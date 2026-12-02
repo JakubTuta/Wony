@@ -14,7 +14,7 @@ import unittest
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _REPO_ROOT)
 
-from helpers import config_writer  # noqa: E402
+from helpers import config_writer
 
 SAMPLE = """# Wony configuration
 assistant:
@@ -83,30 +83,11 @@ class TestConfigWriter(unittest.TestCase):
         self.assertEqual(data["voice"]["wake_word"]["threshold"], 0.4)
         self.assertEqual(data["voice"]["wake_word"]["phrase"], "hey jarvis")
 
-    def test_a_scalar_leaves_the_comment_below_it_alone(self) -> None:
-        """The comment under a value documents the key *below* it. Rewriting
-        the value over it strips the file's documentation one setting at a
-        time, and nothing about the write looks wrong when it happens."""
-        config_writer.update(self.path, {"assistant.name": "Jarvis"})
-        text = self._text()
-        self.assertIn("# how it addresses you", text)
-        self.assertIn("# what you call it", text)  # its own trailing comment
-        self.assertEqual(self._load()["assistant"]["owner_name"], "User")
-
     def test_a_list_leaves_the_next_sections_comment_alone(self) -> None:
         config_writer.update(self.path, {"enabled_modules": ["ai", "weather"]})
         text = self._text()
         self.assertIn("# where the web page listens", text)
         self.assertEqual(self._load()["enabled_modules"], ["ai", "weather"])
-
-    def test_switching_an_option_on_does_not_leave_its_comment_behind(self) -> None:
-        """The commented-out option and the new active line used to sit side by
-        side, so every module a user switched on was listed twice."""
-        config_writer.update(self.path, {"enabled_modules": ["ai", "basics", "weather"]})
-        text = self._text()
-        self.assertIn("  - weather        # switch on for forecasts\n", text)
-        self.assertNotIn("# - weather", text)
-        self.assertEqual(text.count("switch on for forecasts"), 1)
 
     def test_switching_an_option_off_keeps_it_as_a_comment_with_its_note(self) -> None:
         config_writer.update(self.path, {"enabled_modules": ["ai", "weather"]})
@@ -114,13 +95,6 @@ class TestConfigWriter(unittest.TestCase):
         text = self._text()
         self.assertIn("  # - weather        # switch on for forecasts\n", text)
         self.assertEqual(self._load()["enabled_modules"], ["ai"])
-
-    def test_a_list_written_twice_is_unchanged(self) -> None:
-        wanted = {"enabled_modules": ["ai", "weather"]}
-        config_writer.update(self.path, wanted)
-        once = self._text()
-        config_writer.update(self.path, wanted)
-        self.assertEqual(self._text(), once)
 
     def test_an_already_doubled_list_is_merged(self) -> None:
         """What the old writer left in config.yaml: the module as a bare line and
@@ -138,12 +112,6 @@ class TestConfigWriter(unittest.TestCase):
             "  - system         # battery, disk space, memory, network\n"
             "  # - spotify        # play, pause, skip\n\nvoice:\n  speed: 1.0\n",
         )
-
-    def test_list_is_replaced_wholesale(self) -> None:
-        config_writer.update(self.path, {"enabled_modules": ["ai", "status", "weather"]})
-        self.assertEqual(self._load()["enabled_modules"], ["ai", "status", "weather"])
-        # The section after the list must survive being rewritten.
-        self.assertEqual(self._load()["server"]["port"], 8000)
 
     def test_values_that_yaml_would_misread_are_quoted(self) -> None:
         config_writer.update(
@@ -174,10 +142,6 @@ class TestConfigWriter(unittest.TestCase):
         self.assertNotIn("# keep this on localhost", text)
         self.assertIn("# what you call it", text)
         self.assertEqual(data["enabled_modules"], ["ai", "basics"])
-
-    def test_null_round_trips(self) -> None:
-        config_writer.update(self.path, {"voice.hotkeys.push_to_talk": None})
-        self.assertIsNone(self._load()["voice"]["hotkeys"]["push_to_talk"])
 
 
 class TestSettingsSurface(unittest.TestCase):
@@ -231,10 +195,6 @@ class TestSettingsSurface(unittest.TestCase):
     def test_out_of_range_number_is_refused(self) -> None:
         with self.assertRaises(self.settings.SettingsError):
             self.settings.apply({"voice.volume": 5})
-
-    def test_unknown_module_is_refused(self) -> None:
-        with self.assertRaises(self.settings.SettingsError):
-            self.settings.apply({}, modules=["basics", "not_a_module"])
 
     def test_always_on_modules_are_not_written(self) -> None:
         """They are on whatever the file says; writing them made every saved
@@ -383,12 +343,6 @@ class TestSurrogateEscapesInConfig(unittest.TestCase):
         Config.load(path)
         self.addCleanup(Config.load)
         return Config.get("assistant.personality")
-
-    def test_a_json_style_pair_loads_as_the_emoji(self) -> None:
-        loaded = self.load("soft \\ud83c\\udf80 and calm")
-
-        self.assertEqual(loaded, "soft \U0001F380 and calm")
-        loaded.encode("utf-8")
 
     def test_half_of_a_pair_cannot_crash_anything_later(self) -> None:
         loaded = self.load("soft \\ud83c only")

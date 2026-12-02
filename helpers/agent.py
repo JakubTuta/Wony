@@ -13,6 +13,7 @@ import uuid
 import helpers.model as helpers_model
 from helpers import private_data, private_numbers
 from helpers.decorators import record_tool_outcome
+from helpers.errors import explain_api_error
 from helpers.logger import logger
 from helpers.untrusted import unfence
 
@@ -199,7 +200,7 @@ def run_agent(
                 )
             except Exception as e:
                 logger.log_error(str(e), "agent_loop.send")
-                error_text = f"Error communicating with AI: {e}"
+                error_text = explain_api_error(e) or f"Error communicating with AI: {e}"
                 _emit(error_text)
                 return _reply(error_text)
             tool_calls = _extract_all_tool_calls(response)

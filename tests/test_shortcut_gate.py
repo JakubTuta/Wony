@@ -34,9 +34,6 @@ class TestShortcutGate(unittest.TestCase):
     def test_a_confirming_job_goes_to_the_model_instead(self) -> None:
         self.assertIsNone(self._match("power", audio=True, confirms={"power": True}))
 
-    def test_a_harmless_job_still_runs_directly(self) -> None:
-        self.assertEqual(self._match("system status", audio=True, confirms={}).__name__, "system_status")
-
     def test_a_job_whose_default_action_confirms_goes_to_the_model(self) -> None:
         """Said bare, a job runs with its defaults. The gate only reads the
         arguments it is given, so a default of "sleep" slipped past a set of

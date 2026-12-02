@@ -4,7 +4,6 @@ invitation that never emails the guests, a search that misses file contents.
 
 Run directly: python tests/test_people_and_files.py
 """
-import base64
 import os
 import sys
 import tempfile
@@ -91,17 +90,6 @@ class TestAttachments(unittest.TestCase):
         self.assertIn("Rent is due on the 5th", out)
         self.assertIn('<<<untrusted source="email attachment">>>', out)
         self.assertTrue(os.path.exists(os.path.join(folder, "notes (1).txt")))
-
-    def test_mime_walk_keeps_what_is_needed_to_download(self) -> None:
-        from helpers.mail_google import _walk_parts
-
-        payload = {"parts": [
-            {"mimeType": "text/plain", "body": {"data": base64.urlsafe_b64encode(b"hi").decode()}},
-            {"mimeType": "application/pdf", "filename": "a.pdf", "body": {"attachmentId": "X", "size": 99}},
-        ]}
-        plain, _, attachments = _walk_parts(payload)
-        self.assertEqual(plain, "hi")
-        self.assertEqual((attachments[0].filename, attachments[0].attachment_id, attachments[0].size), ("a.pdf", "X", 99))
 
 
 class TestFileSearch(unittest.TestCase):

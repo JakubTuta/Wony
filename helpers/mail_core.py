@@ -15,8 +15,8 @@ from datetime import datetime
 from helpers import private_data
 from helpers.accounts import Accounts
 from helpers.cache import Cache
-from helpers.config import Config
 from helpers.local_files import OutFile, read_many
+from helpers.provider_core import ProviderCore, as_int, running_cores
 from helpers.untrusted import wrap
 
 # The mail modules, one per provider. Anything that reads "all of the user's
@@ -174,13 +174,6 @@ class MailBackend(typing.Protocol):
 # ---------------------------------------------------------------- small helpers
 
 
-def as_int(value: typing.Any, fallback: int = 0) -> int:
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return fallback
-
-
 def strip_html(html_str: str) -> str:
     text = re.sub(r"<[^>]+>", " ", html_str)
     return re.sub(r"\s+", " ", text).strip()
@@ -264,28 +257,9 @@ _STATE_CHANGES: typing.Dict[str, typing.Dict[str, typing.Any]] = {
 }
 
 
-class MailCore:
+class MailCore(ProviderCore):
     """All the mail logic, for one backend. `module` is the switch name
     (gmail, outlook): it picks the write gate, the privacy setting and the words."""
-
-    def __init__(self, backend: MailBackend, module: str) -> None:
-        self.backend = backend
-        self.module = module
-
-    # ------------------------------------------------------------ settings
-
-    def _write_allowed(self) -> bool:
-        return bool(Config.module_settings(self.module).get("allow_write", False))
-
-    def _write_disabled_note(self, what: str) -> str:
-        from helpers.settings import where
-
-        return f"{what} is switched off. Turn on {where(f'modules.{self.module}.allow_write')} to allow it."
-
-    def _names(self, account: str) -> typing.List[str]:
-        """The named account, else every account of this provider: an
-        unspecified account searches all. Raises when none is configured."""
-        return Accounts.targets(self.backend.provider, account)
 
     # ---------------------------------------------------------- formatting
 
@@ -866,16 +840,7 @@ class MailCore:
 
 def services() -> typing.List[MailCore]:
     """The cores of the mail modules that are switched on and running."""
-    from helpers.registry import ServiceRegistry
-
-    cores = []
-    for module in MODULES:
-        if not Config.is_module_enabled(module):
-            continue
-        service = ServiceRegistry.get_service_instance(module)
-        if service is not None:
-            cores.append(service.core)
-    return cores
+    return running_cores(MODULES)
 
 
 def inbox_all() -> typing.Dict[str, typing.Any]:

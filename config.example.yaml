@@ -22,7 +22,8 @@ assistant:
     learn_from_my_data: false
 
 voice:
-  tts_voice: "af_heart"   # the Settings page lists the voices
+  # Hear the voices first: https://huggingface.co/spaces/hexgrad/Kokoro-TTS (the Settings page lists them)
+  tts_voice: "af_heart"
   speed: 1.0              # 0.5 (slow) to 2.0 (fast)
   volume: 0.6             # 0.0 (silent) to 1.0 (loudest)
 

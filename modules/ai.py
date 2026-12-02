@@ -538,7 +538,7 @@ class AI:
         wanted = (action or "list").strip().lower()
 
         if not _sem.is_available():
-            return "Document indexing unavailable — install fastembed: pip install fastembed"
+            return "Searching documents needs Better memory. Run install.bat again and tick Better memory."
 
         if wanted in ("list", "show"):
             files = doc_folders.indexed_files()
@@ -626,7 +626,7 @@ class AI:
             return "" if quiet else "Error: No query provided."
         if not _sem.is_available():
             return "" if quiet else (
-                "Document search unavailable — install fastembed: pip install fastembed"
+                "Searching documents needs Better memory. Run install.bat again and tick Better memory."
             )
 
         AI._refresh_documents()

@@ -37,7 +37,7 @@ class _Listener:
         outer = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
-            def do_GET(self) -> None:  # noqa: N802 (the name http.server looks for)
+            def do_GET(self) -> None:  # the name http.server calls
                 parts = urlsplit(self.path)
                 query = parse_qs(parts.query)
                 local = self.headers.get("Host", "").rsplit(":", 1)[0] in ("127.0.0.1", "localhost")

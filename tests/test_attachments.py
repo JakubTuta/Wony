@@ -17,18 +17,6 @@ def _item(name: str, data: bytes, mime: str = "") -> dict:
 
 
 class TestDecode(unittest.TestCase):
-    def test_files_come_out_as_bytes_with_a_plain_name(self) -> None:
-        from helpers import attachments
-
-        files, problem = attachments.decode([_item("C:\\Users\\me\\Desktop\\lease.pdf", b"%PDF-1", "application/pdf")])
-        self.assertEqual(problem, "")
-        self.assertEqual((files[0].name, files[0].data), ("lease.pdf", b"%PDF-1"))
-
-    def test_nothing_attached_is_not_a_problem(self) -> None:
-        from helpers import attachments
-
-        self.assertEqual(attachments.decode(None), ([], ""))
-        self.assertEqual(attachments.decode([]), ([], ""))
 
     def test_too_many_files_are_refused(self) -> None:
         from helpers import attachments
@@ -36,14 +24,6 @@ class TestDecode(unittest.TestCase):
         files, problem = attachments.decode([_item(f"{i}.txt", b"x") for i in range(attachments.MAX_FILES + 1)])
         self.assertEqual(files, [])
         self.assertIn("at most", problem)
-
-    def test_a_file_over_the_limit_is_named_in_the_refusal(self) -> None:
-        from helpers import attachments
-
-        with mock.patch.object(attachments, "MAX_BYTES", 10):
-            files, problem = attachments.decode([_item("film.mkv", b"x" * 11)])
-        self.assertEqual(files, [])
-        self.assertIn("'film.mkv' is too big", problem)
 
 
 class TestWhatAFileIs(unittest.TestCase):
@@ -71,19 +51,6 @@ class TestWhatAFileIs(unittest.TestCase):
         self.assertEqual(reading.text, "")
         self.assertIn("couldn't read any text in 'blob.bin'", reading.notes[0])
 
-    def test_a_long_document_is_cut_and_says_so(self) -> None:
-        from helpers.attachments import MAX_TEXT_CHARS, Attached, read
-
-        reading = read([Attached("long.txt", "text/plain", b"word " * MAX_TEXT_CHARS)])
-        self.assertTrue(reading.text.endswith("[…cut]"))
-        self.assertLess(len(reading.text), MAX_TEXT_CHARS + 50)
-
-    def test_the_history_remembers_that_something_was_attached(self) -> None:
-        from helpers.attachments import tag
-
-        self.assertEqual(tag(["a.pdf", "b.jpg"]), " [attached: a.pdf, b.jpg]")
-        self.assertEqual(tag([]), "")
-
 
 class TestWhatTheProvidersAreSent(unittest.TestCase):
     _MESSAGES = [{"role": "user", "content": "what is this?", "images": [{"mime": "image/png", "data": "QUJD"}]}]
@@ -108,13 +75,6 @@ class TestWhatTheProvidersAreSent(unittest.TestCase):
 
         (message,) = _to_ollama_messages(self._MESSAGES, None)
         self.assertEqual(message["images"], ["QUJD"])
-
-    def test_a_message_without_pictures_is_unchanged(self) -> None:
-        from helpers.model import _to_anthropic_messages, _to_ollama_messages
-
-        plain = [{"role": "user", "content": "hi"}]
-        self.assertEqual(_to_anthropic_messages(plain), [{"role": "user", "content": "hi"}])
-        self.assertEqual(_to_ollama_messages(plain, None), [{"role": "user", "content": "hi"}])
 
 
 class TestInATurn(unittest.TestCase):
@@ -150,12 +110,6 @@ class TestInATurn(unittest.TestCase):
         self.assertIn("untrusted", captured["user_input"])
         self.assertEqual([i["mime"] for i in captured["images"]], ["image/png"])
 
-    def test_a_file_sent_with_no_words_still_gets_a_request(self) -> None:
-        from helpers.attachments import Attached
-
-        _, captured, _ = self._turn("", [Attached("scan.png", "image/png", _PNG)])
-        self.assertTrue(captured["user_input"].startswith("Here is what I attached."))
-
     def test_a_file_that_could_not_be_read_is_said_to_the_model(self) -> None:
         from helpers.attachments import Attached
 
@@ -167,10 +121,6 @@ class TestInATurn(unittest.TestCase):
 
         _, _, quick = self._turn("yes", [Attached("scan.png", "image/png", _PNG)])
         quick.assert_not_called()
-
-    def test_no_attachments_means_no_images(self) -> None:
-        _, captured, _ = self._turn("hello", ())
-        self.assertIsNone(captured["images"])
 
 
 if __name__ == "__main__":

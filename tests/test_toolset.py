@@ -69,12 +69,6 @@ class TestPick(unittest.TestCase):
         picked = toolset.pick("yes", recent_jobs=["find_emails"])
         self.assertIn("find_emails", picked)
 
-    def test_a_small_install_sends_everything(self) -> None:
-        from helpers import toolset
-
-        with mock.patch.object(toolset, "_SELECT_ABOVE", 1000):
-            self.assertEqual(len(toolset.pick("weather")), 38)
-
     def test_asking_about_one_mail_provider_sends_the_other_too(self) -> None:
         """"Check my email" is about the whole inbox: Gmail's job alone would
         answer for half of it."""

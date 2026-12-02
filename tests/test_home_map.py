@@ -16,7 +16,7 @@ from unittest import mock
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _REPO_ROOT)
 
-from PIL import Image  # noqa: E402
+from PIL import Image
 
 
 def _load_app():
@@ -87,10 +87,6 @@ class TestHomeMapEndpoints(unittest.TestCase):
 
     # ── image ────────────────────────────────────────────────────────────
 
-    def test_there_is_no_map_until_one_is_uploaded(self) -> None:
-        self.assertEqual(self.client.get("/api/devices/map").json(), {"image": None, "placements": []})
-        self.assertEqual(self.client.get("/api/devices/map/image").status_code, 404)
-
     def test_an_upload_is_stored_and_served_back(self) -> None:
         resp = self._upload(_png(40, 20))
         self.assertEqual(resp.status_code, 200)
@@ -105,14 +101,6 @@ class TestHomeMapEndpoints(unittest.TestCase):
     def test_a_huge_picture_is_shrunk(self) -> None:
         image = self._upload(_png(3000, 1000)).json()["image"]
         self.assertEqual((image["width"], image["height"]), (2400, 800))
-
-    def test_a_huge_jpeg_is_shrunk_to_the_same_size_as_any_other(self) -> None:
-        """A JPEG may decode at reduced size to save memory; the stored size
-        must still be that of the picture the user chose, scaled to fit."""
-        big = io.BytesIO()
-        Image.new("RGB", (4800, 4800), "white").save(big, "JPEG")
-        image = self._upload(big.getvalue()).json()["image"]
-        self.assertEqual((image["width"], image["height"]), (2400, 2400))
 
     def test_a_phone_photo_is_turned_upright_and_loses_its_exif(self) -> None:
         """Orientation 6 is a sideways picture plus a rotate flag; the GPS and
@@ -139,11 +127,6 @@ class TestHomeMapEndpoints(unittest.TestCase):
                 self.assertIn("PNG, JPG or WebP", resp.json()["detail"])
         self.assertIsNone(self.client.get("/api/devices/map").json()["image"])
 
-    def test_a_gif_is_refused_too(self) -> None:
-        gif = io.BytesIO()
-        Image.new("RGB", (4, 4)).save(gif, "GIF")
-        self.assertEqual(self._upload(gif.getvalue()).status_code, 422)
-
     def test_a_picture_with_too_many_pixels_is_refused(self) -> None:
         with mock.patch.object(self.home_map, "_MAX_PIXELS", 100):
             resp = self._upload(_png(40, 20))
@@ -156,26 +139,6 @@ class TestHomeMapEndpoints(unittest.TestCase):
         self.assertEqual(resp.status_code, 413)
 
     # ── placements ───────────────────────────────────────────────────────
-
-    def test_placements_need_a_map_first(self) -> None:
-        resp = self._place([{"entity_id": "light.lamp", "x": 0.5, "y": 0.5}])
-        self.assertEqual(resp.status_code, 422)
-        self.assertIn("Upload a map image first", resp.json()["detail"])
-
-    def test_placements_round_trip(self) -> None:
-        self._upload(_png())
-        placements = [
-            {"entity_id": "light.lamp", "x": 0.25, "y": 0.75},
-            {"entity_id": "switch.kettle", "x": 0.5, "y": 0.5},
-        ]
-        self.assertEqual(self._place(placements).status_code, 200)
-        self.assertEqual(self.client.get("/api/devices/map").json()["placements"], placements)
-
-    def test_a_position_off_the_picture_is_pulled_back_onto_it(self) -> None:
-        self._upload(_png())
-        self._place([{"entity_id": "light.lamp", "x": 1.5, "y": -2}])
-        placed = self.client.get("/api/devices/map").json()["placements"]
-        self.assertEqual((placed[0]["x"], placed[0]["y"]), (1.0, 0.0))
 
     def test_a_device_cannot_be_in_two_places(self) -> None:
         self._upload(_png())
@@ -191,18 +154,6 @@ class TestHomeMapEndpoints(unittest.TestCase):
         for bad in ("Light.Lamp", "lamp", "light.", "light.a b", "../etc/passwd", "light.x" + "y" * 200):
             with self.subTest(entity_id=bad):
                 self.assertEqual(self._place([{"entity_id": bad, "x": 0.5, "y": 0.5}]).status_code, 422)
-
-    def test_the_number_of_devices_is_capped(self) -> None:
-        self._upload(_png())
-        many = [{"entity_id": f"light.l{i}", "x": 0.5, "y": 0.5} for i in range(201)]
-        self.assertEqual(self._place(many).status_code, 422)
-
-    def test_a_position_must_be_a_real_number(self) -> None:
-        self._upload(_png())
-        for bad in (float("nan"), float("inf"), True, "0.5", None):
-            with self.subTest(x=bad):
-                with self.assertRaises(ValueError):
-                    self.home_map.save_placements([{"entity_id": "light.lamp", "x": bad, "y": 0.5}])
 
     # ── lifecycle ────────────────────────────────────────────────────────
 

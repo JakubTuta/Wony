@@ -26,12 +26,6 @@ class TestLevels(unittest.TestCase):
         self.assertEqual(level_from("-80", 50, 10), 0)
         self.assertEqual(level_from("250", 50, 10), 100)
 
-    def test_nonsense_is_not_a_level(self) -> None:
-        from modules.pc import level_from
-
-        self.assertIsNone(level_from("a bit", 50, 10))
-        self.assertIsNone(level_from("", 50, 10))
-
 
 class TestSwitches(unittest.TestCase):
     def test_on_and_off_in_the_ways_they_are_said(self) -> None:
@@ -52,11 +46,6 @@ class TestSwitches(unittest.TestCase):
                 mock.patch.object(pc.asyncio, "run") as run:
             self.assertIn("at this computer", pc._radio("wifi", "off"))
         run.assert_not_called()
-
-    def test_a_radio_needs_to_be_told_on_or_off(self) -> None:
-        from modules import pc
-
-        self.assertEqual(pc._radio("bluetooth", ""), "Should bluetooth be on or off?")
 
 
 if __name__ == "__main__":

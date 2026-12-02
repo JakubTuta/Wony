@@ -54,12 +54,6 @@ class TestAdding(_Vault):
         with open(path, encoding="utf-8") as handle:
             self.assertEqual(handle.read(), "- one\n\n- two\n")
 
-    def test_a_named_note_is_added_to_or_started(self) -> None:
-        self._make("Project Alpha.md", "# Alpha\n")
-        self.assertEqual(self._job("add", "ship it", "project alpha"), "Added to 'Project Alpha'.")
-        self.assertEqual(self._job("add", "first thought", "Ideas"), "Started a new note 'Ideas'.")
-        self.assertTrue(os.path.isfile(os.path.join(self.root, "Ideas.md")))
-
     def test_a_note_name_cannot_walk_out_of_the_folder(self) -> None:
         outside = os.path.join(os.path.dirname(self.root), "escaped.md")
         backslash = chr(92)

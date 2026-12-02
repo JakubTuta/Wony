@@ -5,15 +5,15 @@ from helpers.requirements import Requirement, evaluate
 
 _NON_MODULE_CHECKS = [
     (
-        "Semantic memory",
+        "Better memory",
         Requirement(
             pip_modules=["fastembed"],
-            setup_hint="Run install.bat again and tick Semantic memory.",
+            setup_hint="Run install.bat again and tick Better memory.",
         ),
         False,
     ),
     (
-        "Voice (TTS/STT)",
+        "Voice",
         Requirement(
             pip_modules=[
                 "kokoro_onnx",
@@ -24,7 +24,7 @@ _NON_MODULE_CHECKS = [
                 "faster_whisper",
                 "pynput",
             ],
-            setup_hint="Run install.bat again and tick Voice I/O.",
+            setup_hint="Run install.bat again and tick Voice.",
         ),
         True,
     ),
@@ -146,7 +146,7 @@ def _browsing_check() -> list:
 
     if not browser.available():
         return ["\n  Web browsing: off — reading pages works; clicking through them needs "
-                "'Web browsing' ticked in install.bat."]
+                "Web browsing ticked in install.bat."]
     lines = ["\n  Web browsing: installed."]
     if (Config.get("ai.provider") or "") == "ollama":
         lines.append("    ! Local Ollama models often can't drive a browser; tasks may end with "
@@ -289,7 +289,7 @@ def _audio_selftest() -> list:
                 lines.append(
                     "    ✗ Media-pause backend (winrt) not installed — media won't be paused automatically."
                 )
-                lines.append("      pip install -r requirements/voice.txt")
+                lines.append("      Run install.bat again and tick Voice.")
             else:
 
                 async def _list_sessions():

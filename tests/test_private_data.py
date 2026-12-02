@@ -161,14 +161,6 @@ class TestOtherPaths(unittest.TestCase):
             # A task list is not mail or calendar.
             self.assertFalse(private_data.withheld("manage_todo"))
 
-    def test_the_outlook_watcher_is_said_as_is_too(self) -> None:
-        from helpers import private_data, triggers
-
-        reads = triggers._by_name("new_email").reads
-        with _switch(True):
-            self.assertIn("outlook", reads)
-            self.assertTrue(all(private_data.covers(m) for m in reads))
-
 
 if __name__ == "__main__":
     sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)

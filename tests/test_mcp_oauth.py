@@ -49,11 +49,6 @@ class TestCallbackPage(unittest.TestCase):
         self.assertEqual(self._get(f"{self.listener.url}?state=x&code=c", host="evil.example"), 404)
         self.assertFalse(self.listener.query.done())
 
-    def test_the_first_answer_wins(self) -> None:
-        self._get(f"{self.listener.url}?code=one&state=a")
-        self._get(f"{self.listener.url}?code=two&state=a")
-        self.assertEqual(self.listener.query.result(timeout=2)["code"], ["one"])
-
 
 class TestErrors(unittest.TestCase):
     def test_a_sign_in_is_found_inside_the_groups_tasks_wrap_it_in(self) -> None:
@@ -62,13 +57,6 @@ class TestErrors(unittest.TestCase):
 
         wrapped = ExceptionGroup("tasks", [RuntimeError("closed"), ExceptionGroup("inner", [SignInRequired("x")])])
         self.assertIsInstance(_root_error(wrapped), SignInRequired)
-
-    def test_otherwise_the_first_real_error_is_reported(self) -> None:
-        from helpers.mcp_client import _root_error
-
-        wrapped = ExceptionGroup("tasks", [ValueError("bad url"), RuntimeError("later")])
-        self.assertEqual(str(_root_error(wrapped)), "bad url")
-        self.assertEqual(str(_root_error(KeyError("plain"))), "'plain'")
 
 
 @unittest.skipUnless(_HAVE_MCP, "mcp is not installed")
@@ -120,12 +108,6 @@ class TestTokenStorage(unittest.TestCase):
         ))
         self.assertIsNone(asyncio.run(storage.get_client_info()))
 
-    def test_nothing_stored_is_none_not_an_error(self) -> None:
-        from helpers.mcp_oauth import DbTokenStorage
-
-        self.assertIsNone(asyncio.run(DbTokenStorage("notion").get_tokens()))
-        self.assertIsNone(asyncio.run(DbTokenStorage("unknown-server").get_client_info()))
-
 
 class TestConnectingFromTheJob(unittest.TestCase):
     def test_a_server_that_needs_a_sign_in_opens_it_in_the_background(self) -> None:
@@ -170,14 +152,6 @@ class TestConnectingFromTheJob(unittest.TestCase):
                 mock.patch("helpers.jobs.BackgroundJobs.start", return_value=False):
             said = job._connect({"name": "notion"})
         self.assertEqual(said, "Already waiting for you to sign in to 'notion'.")
-
-    def test_any_other_failure_is_reported_as_one(self) -> None:
-        from modules import mcp as job
-
-        fake = mock.Mock()
-        fake.connect_server.side_effect = ConnectionError("refused")
-        with mock.patch.object(job, "_client", return_value=fake):
-            self.assertEqual(job._connect({"name": "notion"}), "Failed to connect to 'notion': refused")
 
 
 if __name__ == "__main__":

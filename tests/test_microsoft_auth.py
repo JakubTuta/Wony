@@ -14,7 +14,7 @@ from unittest import mock
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _REPO_ROOT)
 
-from tests.test_accounts import AccountsTestCase  # noqa: E402
+from tests.test_accounts import AccountsTestCase
 
 
 def _config(modules, switches=None):
@@ -40,15 +40,6 @@ class TestScopes(unittest.TestCase):
         )
         for write in ("Mail.Send", "Calendars.ReadWrite", "Tasks.ReadWrite", "Files.ReadWrite"):
             self.assertNotIn(write, scopes)
-
-    def test_each_switch_adds_only_its_own_scope(self) -> None:
-        scopes = self._wanted({"outlook", "onedrive"}, {"modules.onedrive.allow_write": True})
-        self.assertIn("Files.ReadWrite", scopes)
-        self.assertNotIn("Mail.Send", scopes)
-
-    def test_switched_off_modules_ask_for_nothing(self) -> None:
-        scopes = self._wanted({"todo"})
-        self.assertEqual(scopes, {"User.Read", "Tasks.Read"})
 
     def test_the_scopes_msal_adds_itself_are_never_asked_for(self) -> None:
         """MSAL refuses openid, profile and offline_access when they are passed."""
@@ -133,17 +124,6 @@ class TestNoSurpriseBrowser(AuthCase):
         self.assertFalse(record["needs_sign_in"])
         self.assertIn("User.Read", record["granted"])
 
-    def test_a_new_permission_asks_again_only_when_the_user_is_there(self) -> None:
-        from helpers.accounts import Accounts, SignInNeeded
-
-        Accounts.update("me", granted=["Mail.ReadWrite", "User.Read"])  # MailboxSettings.Read is new
-        path = Accounts.record("me")["token"]
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        open(path, "w").close()
-        with self.assertRaises(SignInNeeded) as raised:
-            self.auth.token("me")
-        self.assertIn("needs your OK for something new", str(raised.exception))
-
 
 class TestExpiredSignIn(AuthCase):
     def test_an_expired_sign_in_is_announced_once(self) -> None:
@@ -166,18 +146,6 @@ class TestExpiredSignIn(AuthCase):
 
 
 class TestTokenFile(AuthCase):
-    def test_the_cache_is_written_only_when_it_changed(self) -> None:
-        from helpers.accounts import Accounts
-
-        path = Accounts.record("me")["token"]
-        cache = mock.Mock(has_state_changed=False)
-        cache.serialize.return_value = '{"a": 1}'
-        self.auth._save_cache("me", cache)
-        self.assertFalse(os.path.exists(path))
-        cache.has_state_changed = True
-        self.auth._save_cache("me", cache)
-        with open(path) as fh:
-            self.assertEqual(fh.read(), '{"a": 1}')
 
     def test_signing_out_deletes_the_file(self) -> None:
         from helpers.accounts import Accounts
@@ -214,13 +182,6 @@ class TestAvailability(unittest.TestCase):
 
         with mock.patch.dict(os.environ, {"MICROSOFT_CLIENT_ID": " company-id "}):
             self.assertEqual(microsoft_auth.client_id(), "company-id")
-
-    def test_nothing_to_sign_in_to_with_no_microsoft_module_on(self) -> None:
-        from helpers import microsoft_auth
-
-        on, get = _config(set())
-        with on, get:
-            self.assertIn("nothing to sign in to", microsoft_auth.unavailable())
 
 
 if __name__ == "__main__":

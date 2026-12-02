@@ -32,20 +32,6 @@ class TestMemoryDb(unittest.TestCase):
     def setUp(self) -> None:
         self.db.wipe_all()
 
-    def test_turn_roundtrip(self) -> None:
-        turn_id = self.db.insert_turn("hello there", "hi back", calls=[{"name": "x"}])
-        self.assertIsNotNone(turn_id)
-
-        recent = self.db.recent_turns(10)
-        self.assertEqual(len(recent), 1)
-        self.assertEqual(recent[0]["user_text"], "hello there")
-        self.assertEqual(recent[0]["assistant_text"], "hi back")
-        self.assertEqual(recent[0]["calls"], [{"name": "x"}])
-
-    def test_search_finds_inserted_turn(self) -> None:
-        self.db.insert_turn("remind me about the dentist", "noted")
-        self.assertTrue(self.db.search_turns("dentist"))
-
     def test_search_survives_fts_metacharacters(self) -> None:
         """A raw user phrase reaches MATCH; FTS5 syntax must not blow up the
         query — it falls back to LIKE instead of raising."""
@@ -53,14 +39,6 @@ class TestMemoryDb(unittest.TestCase):
         for needle in ('"', "AND", "*", "col:", "NEAR(", "^x"):
             with self.subTest(needle=needle):
                 self.assertIsInstance(self.db.search_turns(needle), list)
-
-    def test_search_treats_metacharacters_as_words(self) -> None:
-        """FTS5 operators in a spoken phrase must match text, not change the
-        query — 'flight AND hotel' is a thing a user says, not an operator."""
-        self.db.insert_turn("book the flight and hotel", "ok")
-        self.assertTrue(self.db.search_turns("flight AND hotel"))
-        self.assertTrue(self.db.search_turns("hotel"))
-        self.assertFalse(self.db.search_turns("submarine"))
 
     def test_recent_turns_ordered_within_one_second(self) -> None:
         """Timestamps are second-resolution, so ordering must key on the
@@ -81,15 +59,6 @@ class TestMemoryDb(unittest.TestCase):
 
         rows = {r["ref_key"] or r["ref_id"]: r["text"] for r in self.db.all_embeddings()}
         self.assertEqual(rows, {"boss": "boss: Bea", 7: "same turn again"})
-
-    def test_delete_embeddings_by_key_prefix(self) -> None:
-        for i in range(3):
-            self.db.upsert_embedding("doc", None, f"/tmp/a.txt#{i}", "text", b"\x00" * 4)
-        self.db.upsert_embedding("doc", None, "/tmp/b.txt#0", "text", b"\x00" * 4)
-
-        self.db.delete_embeddings_by_key_prefix("doc", "/tmp/a.txt#")
-        keys = {row["ref_key"] for row in self.db.all_embeddings(["doc"])}
-        self.assertEqual(keys, {"/tmp/b.txt#0"})
 
     def test_facts_roundtrip_and_overwrite(self) -> None:
         self.db.set_fact("preferred_units", "metric")

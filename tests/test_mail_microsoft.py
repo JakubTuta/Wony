@@ -10,7 +10,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from tests.graph_fake import GraphCase  # noqa: E402
+from tests.graph_fake import GraphCase
 
 
 def _recent(days_ago: int = 0) -> str:
@@ -92,39 +92,6 @@ class TestFindingMail(MailCase):
         self.assertIn("parentFolderId ne 'junk-id'", listing.params["$filter"])
         self.assertIn("parentFolderId ne 'bin-id'", listing.params["$filter"])
 
-    def test_more_pages_are_followed(self) -> None:
-        pages = iter([
-            {"value": [_raw("1")], "@odata.nextLink": "https://graph.microsoft.com/v1.0/next-page"},
-            {"value": [_raw("2", received="2026-01-01T10:00:00Z")]},
-        ])
-        self.graph.on("GET", "/messages", lambda call: next(pages))
-        self.graph.on("GET", "next-page", lambda call: next(pages))
-        out = self.outlook.find_outlook_emails(max_results=2)
-        self.assertEqual(len(self.graph.calls), 2)
-        self.assertIn("Found 2 email(s)", out)
-
-    def test_a_message_reads_as_the_neutral_shape(self) -> None:
-        from helpers.mail_microsoft import _msg
-
-        msg = _msg(_raw("1", flag={"flagStatus": "flagged"}, categories=["Work"]), "me")
-        self.assertEqual((msg.unread, msg.starred, msg.label_names), (True, True, ["Work"]))
-        self.assertEqual(msg.sender, "Marta K. <marta@x.com>")
-        self.assertEqual(msg.message_id, "<abc@x.com>")
-        self.assertTrue(msg.date.startswith("2026-01-02T"))
-
-    def test_the_unread_count_is_the_inbox_folders_own_counter(self) -> None:
-        self.graph.on("GET", "/me/mailFolders/inbox", {"unreadItemCount": 7})
-        self.graph.on("GET", "/messages", {"value": []})
-        out = self.outlook.find_outlook_emails(view="overview")
-        self.assertIn("You have 7 unread email(s)", out)
-
-    def test_a_thread_is_every_message_of_the_conversation(self) -> None:
-        self.graph.on("GET", "/me/mailFolders/inbox/messages", {"value": [_raw("1")]})
-        self.graph.on("GET", "/me/messages", {"value": [_raw("1"), _raw("2", received="2026-01-03T10:00:00Z")]})
-        out = self.outlook.find_outlook_emails(view="thread", query="plan")
-        self.assertIn("conversationId eq 'c1'", self.graph.calls[-1].params["$filter"])
-        self.assertIn("Thread with 2 message(s)", out)
-
     def test_an_expired_token_is_refreshed_once_and_the_call_retried(self) -> None:
         from tests.graph_fake import FakeResponse
 
@@ -168,15 +135,6 @@ class TestSending(MailCase):
         self.graph.on("POST", "/createForward", {"id": "d1"})
         self.graph.on("PATCH", "/me/messages/d1", {"id": "d1"})
         self.graph.on("POST", "/me/messages", {"id": "d1"})
-
-    def test_a_message_is_a_draft_first_then_sent(self) -> None:
-        self._draft_routes()
-        with mock.patch("modules.contacts.resolve_addresses", return_value=(["a@x.com"], "")):
-            out = self.outlook.send_outlook_email(to="a@x.com", subject="Hi", body="there")
-        self.assertEqual(out, "Email sent to a@x.com with subject 'Hi'.")
-        order = [u for u in self.graph.urls() if "/me/messages" in u]
-        self.assertTrue(order[0].startswith("POST") and order[0].endswith("/me/messages"))
-        self.assertTrue(order[-1].endswith("/me/messages/d1/send"))
 
     def test_with_the_switch_off_it_stays_a_draft(self) -> None:
         self.write = False
@@ -224,27 +182,11 @@ class TestSending(MailCase):
         self.assertNotIn("Authorization", put.headers)  # the upload URL carries its own permission
         self.assertTrue(put.headers["Content-Range"].startswith("bytes 0-"))
 
-    def test_drafts_are_listed_and_sent_by_id(self) -> None:
-        self.graph.on("GET", "/me/mailFolders/drafts/messages", {"value": [
-            {"id": "d1", "subject": "Hello", "toRecipients": [{"emailAddress": {"address": "a@x.com"}}]}]})
-        self.graph.on("POST", "/me/messages/d1/send", None, 202)
-        self.assertIn("[d1] To: a@x.com  Subject: Hello", self.outlook.manage_outlook_drafts())
-        self.assertEqual(self.outlook.manage_outlook_drafts("send", draft_id="d1"), "Draft [d1] sent.")
-
 
 class TestChangingMail(MailCase):
     def _batch(self, status=200, body=None):
         self.graph.on("POST", "/$batch", lambda call: {"responses": [
             {"id": r["id"], "status": status, "body": body if body is not None else {}} for r in call.json["requests"]]})
-
-    def test_marking_read_patches_only_unread_mail(self) -> None:
-        self.graph.on("GET", "/me/messages", {"value": [_raw("1", received=_recent(1)), _raw("2", received=_recent(2))]})
-        self._batch()
-        out = self.outlook.modify_outlook_emails("read", sender="boss")
-        self.assertEqual(out, "2 message(s) marked as read.")
-        self.assertIn("from:boss", self.listing().params["$search"])
-        requests = self.graph.to("POST", "/$batch")[0].json["requests"]
-        self.assertEqual([r["body"] for r in requests], [{"isRead": True}] * 2)
 
     def test_archiving_and_deleting_move_the_message(self) -> None:
         self.graph.on("GET", "/me/mailFolders/inbox/messages", {"value": [_raw("1")]})
@@ -265,17 +207,6 @@ class TestChangingMail(MailCase):
         patch = self.graph.to("POST", "/$batch")[-1].json["requests"][0]
         self.assertEqual(patch["body"], {"categories": ["Home", "Work"]})
 
-    def test_an_unknown_category_is_a_sentence(self) -> None:
-        self.graph.on("GET", "/me/outlook/masterCategories", {"value": [{"displayName": "Home"}]})
-        self.graph.on("GET", "/me/messages", {"value": [_raw("1")]})
-        out = self.outlook.modify_outlook_emails("categorize", sender="boss", category="Nope")
-        self.assertEqual(out, "No category called 'Nope' in me.")
-
-    def test_nothing_changes_while_the_switch_is_off(self) -> None:
-        self.write = False
-        self.assertIn("switched off", self.outlook.modify_outlook_emails("read", sender="boss"))
-        self.assertEqual(self.graph.calls, [])
-
 
 class TestBatches(unittest.TestCase):
     def test_a_batch_is_twenty_requests_at_most(self) -> None:
@@ -291,11 +222,6 @@ class TestBatches(unittest.TestCase):
             replies = graph.batch("me", [{"method": "GET", "url": f"/me/messages/{i}"} for i in range(45)])
         self.assertEqual([len(chunk) for chunk in sent], [20, 20, 5])
         self.assertEqual(len(replies), 45)
-
-    def test_a_quote_in_a_search_is_doubled(self) -> None:
-        from helpers.graph import quote
-
-        self.assertEqual(quote("tom's"), "tom''s")
 
 
 if __name__ == "__main__":

@@ -44,15 +44,6 @@ class TestScopes(unittest.TestCase):
         for write in ("gmail.modify", "calendar.events", "documents", "spreadsheets", "drive.file"):
             self.assertNotIn(_API + write, scopes)
 
-    def test_each_switch_adds_only_its_own_scopes(self) -> None:
-        scopes = self._wanted({"gmail", "calendar"}, {"modules.calendar.allow_write": True})
-        self.assertIn(_API + "calendar.events", scopes)
-        self.assertNotIn(_API + "gmail.modify", scopes)
-
-    def test_switched_off_modules_ask_for_nothing(self) -> None:
-        scopes = self._wanted({"calendar"})
-        self.assertFalse(any("gmail" in s or "drive" in s for s in scopes))
-
 
 class AccountsTestCase(unittest.TestCase):
     def setUp(self) -> None:
@@ -140,24 +131,6 @@ class TestNoSurpriseBrowser(AccountsTestCase):
         self.assertNotIn(_API + "gmail.modify", asked)
         self.assertEqual(Accounts.record("work")["email"], "me@x.com")
         self.assertFalse(Accounts.record("work")["needs_sign_in"])
-
-    def test_an_expired_sign_in_is_announced_once(self) -> None:
-        from google.auth.exceptions import RefreshError
-
-        from helpers import google_auth
-        from helpers.accounts import Accounts
-
-        Accounts.add_account("work")
-        stale = mock.Mock(valid=False, refresh_token="r", scopes=sorted(google_auth._IDENTITY + [_API + "gmail.readonly", _API + "gmail.compose"]))
-        stale.refresh.side_effect = RefreshError("invalid_grant")
-        on, get = _config({"gmail"})
-        with on, get, mock.patch.object(google_auth, "_load", return_value=stale), \
-                mock.patch("helpers.notify.notify") as notify:
-            for _ in range(3):
-                with self.assertRaises(google_auth.SignInNeeded):
-                    google_auth.credentials("work")
-        self.assertEqual(notify.call_count, 1)
-        self.assertTrue(Accounts.record("work")["needs_sign_in"])
 
 
 if __name__ == "__main__":

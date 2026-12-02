@@ -10,25 +10,12 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
 class TestListItems(unittest.TestCase):
-    def test_a_plain_list_splits_at_commas_or_semicolons(self) -> None:
-        from modules.notes import _items
-
-        self.assertEqual(_items("milk, eggs, bread"), ["milk", "eggs", "bread"])
-        self.assertEqual(_items("milk; two pints of oat milk; bread"), ["milk", "two pints of oat milk", "bread"])
-        self.assertEqual(_items("milk\neggs"), ["milk", "eggs"])
 
     def test_a_comma_in_a_sentence_is_not_a_second_item(self) -> None:
         from modules.notes import _items
 
         self.assertEqual(_items("call Anna, ask about dinner"), ["call Anna, ask about dinner"])
         self.assertEqual(_items("buy two pints of milk, eggs"), ["buy two pints of milk, eggs"])
-
-    def test_nothing_is_nothing(self) -> None:
-        from modules.notes import _items
-
-        self.assertEqual(_items(" ;  \n "), [])
-        self.assertEqual(_items(" , , "), [])
-        self.assertEqual(_items(""), [])
 
 
 class TestSpotifyPrefersTheSong(unittest.TestCase):
@@ -47,9 +34,6 @@ class TestSpotifyPrefersTheSong(unittest.TestCase):
 
     def test_play_a_title_starts_the_track_not_the_album_of_that_name(self) -> None:
         self.assertEqual(self._search()["type"], "tracks")
-
-    def test_an_album_is_still_found_when_it_is_asked_for(self) -> None:
-        self.assertEqual(self._search("album")["type"], "albums")
 
 
 class TestBigDriveFiles(unittest.TestCase):

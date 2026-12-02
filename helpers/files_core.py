@@ -14,8 +14,7 @@ import os
 import typing
 
 from helpers import local_files
-from helpers.accounts import Accounts
-from helpers.config import Config
+from helpers.provider_core import ProviderCore
 from helpers.untrusted import wrap
 
 # The file modules, one per provider.
@@ -88,19 +87,9 @@ def parse_rows(rows: str) -> typing.List[typing.List[str]]:
     return [[str(cell) for cell in row] for row in parsed] if isinstance(parsed, list) else []
 
 
-class FilesCore:
+class FilesCore(ProviderCore):
     """All the cloud-file logic, for one backend. `module` is the switch name
     (drive, onedrive)."""
-
-    def __init__(self, backend: FilesBackend, module: str) -> None:
-        self.backend = backend
-        self.module = module
-
-    def _write_allowed(self) -> bool:
-        return bool(Config.get(f"modules.{self.module}.allow_write", False))
-
-    def _account(self, account: str) -> str:
-        return Accounts.resolve(account or None, self.backend.provider)
 
     # ------------------------------------------------------------------ read
 

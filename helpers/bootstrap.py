@@ -13,15 +13,9 @@ import sys
 import threading
 import typing
 
-# On Windows, pip-installed nvidia packages (nvidia-cudnn-cu12, nvidia-cublas-cu12)
-# place DLLs in site-packages/nvidia/*/bin/ which is NOT on the DLL search path by
-# default. Register those dirs before anything imports onnxruntime so the CUDA
-# provider can find cudnn64_9.dll / cublas64_12.dll without a system-wide install.
-#
-# add_dll_directory alone is not enough: onnxruntime loads onnxruntime_providers_cuda.dll
-# with a search flag that does NOT resolve that DLL's transitive cudnn64_9.dll dependency
-# from user-added dirs. Prepending to PATH covers that path (this is why TTS, which set
-# PATH, loaded CUDA while fastembed, which did not, failed with "cudnn64_9.dll missing").
+# pip-installed nvidia DLLs live in site-packages/nvidia/*/bin/, off the DLL search path.
+# Register them before onnxruntime loads. add_dll_directory alone misses the transitive
+# cudnn dependency of the CUDA provider, so PATH is extended as well.
 if sys.platform == "win32":
     import site
 

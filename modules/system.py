@@ -12,10 +12,8 @@ from helpers.decorators import capture_response
 from helpers.registry import register_job
 from helpers.requirements import Requirement
 
-# Below this, a warning is worth saying out loud rather than just reading the
-# number back. Also what the battery/disk triggers fire on (helpers/triggers.py).
+# Below this, a warning is worth saying out loud rather than just reading the number back.
 LOW_BATTERY_PERCENT = 20
-LOW_DISK_PERCENT = 10
 
 # How long cpu_percent() samples for. The first call with no interval always
 # answers 0.0, which reads as a broken machine; a short block gives a real

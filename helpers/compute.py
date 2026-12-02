@@ -1,15 +1,10 @@
 """Central compute-device probe — single source of truth for CUDA/GPU availability."""
-import importlib
-import os
-import sys
 import typing
 
 
 _GPU_FIX_HINT = (
-    "GPU not in use. If you have an NVIDIA GPU: "
-    "pip install -r requirements/voice-gpu.txt, update your GPU driver, "
-    "and ensure nvidia-cudnn-cu12 + nvidia-cublas-cu12 are installed. "
-    "CPU is a fully supported fallback but is slower."
+    "The graphics card is not being used. If you have an NVIDIA one, update its driver and "
+    "run install.bat again. The processor works fine, only slower."
 )
 
 
@@ -61,21 +56,6 @@ def torch_cuda_available() -> bool:
         return bool(torch.cuda.is_available())
     except Exception:
         return False
-
-
-def nvidia_dll_wheels_present() -> bool:
-    """True if nvidia-cudnn or nvidia-cublas pip wheels have their bin/ dirs present (Windows)."""
-    if sys.platform != "win32":
-        return False
-    for pkg_name in ("nvidia.cudnn", "nvidia.cublas"):
-        try:
-            pkg = importlib.import_module(pkg_name)
-            pkg_root = next(iter(getattr(pkg, "__path__", [])), None)
-            if pkg_root and os.path.isdir(os.path.join(pkg_root, "bin")):
-                return True
-        except Exception:
-            pass
-    return False
 
 
 def compute_status() -> typing.Dict:

@@ -34,12 +34,8 @@ def _get_engine() -> typing.Any:
         with _engine_lock:
             if _engine is None:
                 from fastembed import TextEmbedding
-                # Deliberately CPU: bge-small is ~30MB and embeds in single-digit
-                # ms on CPU, so GPU has no meaningful latency win here — and
-                # fastembed's CUDA provider needs the separate fastembed-gpu
-                # extra, which isn't worth the dependency for this. Pinned
-                # explicitly rather than left to the default: fastembed's device
-                # is AUTO, so it tried CUDA, failed, and warned on every load.
+                # CPU on purpose: bge-small embeds in a few ms, and the CUDA provider needs
+                # fastembed-gpu. Left on AUTO it tried CUDA and warned on every load.
                 _engine = TextEmbedding(
                     model_name="BAAI/bge-small-en-v1.5",
                     providers=["CPUExecutionProvider"],

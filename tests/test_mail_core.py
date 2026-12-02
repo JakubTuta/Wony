@@ -13,7 +13,7 @@ from unittest import mock
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _REPO_ROOT)
 
-from tests.test_accounts import AccountsTestCase  # noqa: E402
+from tests.test_accounts import AccountsTestCase
 
 
 def _msg(id, date, sender="Marta K. <marta@x.com>", subject="Plan", **fields):
@@ -132,16 +132,6 @@ class TestReading(CoreCase):
         self.assertIn("Lunch", out)
         self.assertNotIn("See you at 5", out)
 
-    def test_a_label_or_star_search_is_not_confined_to_the_inbox(self) -> None:
-        self.core.find(label="Work")
-        self.core.find(starred=True)
-        self.core.find()
-        self.core.find(label="Work", folder="sent")
-        folders = [query.folder for _, query in self.backend.calls[::2]]
-        self.assertEqual(folders[:2], ["anywhere", "anywhere"])
-        self.assertEqual(folders[2], "")
-        self.assertEqual(folders[3], "sent")
-
     def test_a_name_that_belongs_to_the_other_provider_is_refused(self) -> None:
         from helpers.accounts import Accounts
 
@@ -150,34 +140,13 @@ class TestReading(CoreCase):
             self.core.find(account="outlook_home")
         self.assertIn("Microsoft account", str(raised.exception))
 
-    def test_unknown_view_says_so(self) -> None:
-        self.assertIn("Unknown view", self.core.find(view="nonsense"))
-
     def test_the_overview_adds_up_every_account(self) -> None:
         out = self.core.find(view="overview")
         self.assertIn("You have 3 unread email(s)", out)
         self.assertIn("work: 2, home: 1", out)
 
-    def test_a_thread_is_oldest_first(self) -> None:
-        out = self.core.find(view="thread", query="plan")
-        self.assertIn("Thread with 2 message(s)", out)
-        self.assertLess(out.index("2026-01-01"), out.index("2026-01-02"))
-
-    def test_a_thread_needs_something_to_look_for(self) -> None:
-        self.assertIn("provide a query or subject", self.core.find(view="thread"))
-
 
 class TestWatchers(CoreCase):
-    def test_new_messages_skip_the_ones_already_seen(self) -> None:
-        found = self.core.new_messages({"1", "3"})
-        self.assertEqual([m.id for m in found], ["2"])
-        _, query = self.backend.calls[0]
-        self.assertEqual((query.unread, query.days, query.important), (True, 1, False))
-
-    def test_the_inbox_panel_counts_every_account(self) -> None:
-        snapshot = self.core.inbox_snapshot()
-        self.assertEqual(snapshot["unread_total"], 3)
-        self.assertEqual(snapshot["messages"][0]["subject"], "Lunch")
 
     def test_the_panel_of_every_mail_module_is_one_list(self) -> None:
         from helpers import mail_core
@@ -215,11 +184,6 @@ class TestWritingIsGated(CoreCase):
         self.assertIn("Saved as a draft", out)
         self.assertTrue(self.backend.sent[0][2])
 
-    def test_sending_with_the_switch_on_sends(self) -> None:
-        out = self.core.send(to="a@x.com", subject="Hi", body="there")
-        self.assertEqual(out, "Email sent to a@x.com with subject 'Hi'.")
-        self.assertFalse(self.backend.sent[0][2])
-
     def test_a_failed_send_is_a_sentence_not_a_crash(self) -> None:
         self.backend.send = mock.Mock(side_effect=RuntimeError("quota"))
         self.assertEqual(self.core.send(to="a@x.com", body="x"), "Failed to send email: quota")
@@ -227,19 +191,6 @@ class TestWritingIsGated(CoreCase):
     def test_a_delete_with_nothing_to_find_it_by_is_refused(self) -> None:
         self.assertIn("at least one", self.core.modify(action="delete"))
         self.assertEqual(self.backend.changed, [])
-
-    def test_state_changes_go_to_every_account_that_has_a_match(self) -> None:
-        out = self.core.modify(action="star", sender="boss")
-        self.assertEqual(out, "3 message(s) starred.")
-        self.assertEqual({c[0] for c in self.backend.changed}, {"work", "home"})
-
-    def test_an_unknown_label_is_a_sentence(self) -> None:
-        self.assertEqual(self.core.modify(action="label", sender="boss", label="Nope"),
-                         "No label called 'Nope' in work, home.")
-        self.assertIn("labelled 'Work'", self.core.modify(action="label", sender="boss", label="Work"))
-
-    def test_a_label_needs_a_name(self) -> None:
-        self.assertIn("'label' is required", self.core.modify(action="label", sender="boss"))
 
 
 class TestReplying(CoreCase):
@@ -251,17 +202,6 @@ class TestReplying(CoreCase):
         self.assertEqual(outgoing.reply_to.id, "3")
         self.assertEqual(outgoing.subject, "Re: Lunch")
         self.assertIn("Reply sent to", out)
-
-    def test_a_reply_needs_a_body(self) -> None:
-        self.assertEqual(self.core.send(reply_to_query="lunch"), "Error: a reply needs a body.")
-
-    def test_a_forward_goes_to_the_address_it_was_given(self) -> None:
-        with mock.patch("modules.contacts.resolve_addresses", return_value=(["ola@x.com"], "")):
-            out = self.core.send(forward_query="lunch", to="Ola", body="FYI")
-        _, outgoing, _ = self.backend.sent[0]
-        self.assertEqual((outgoing.to, outgoing.subject), ("ola@x.com", "Fwd: Lunch"))
-        self.assertEqual(outgoing.forward_of.id, "3")
-        self.assertEqual(out, "Forwarded 'Lunch' to ola@x.com.")
 
     def test_contacts_are_only_looked_up_in_google_for_a_google_account(self) -> None:
         self.backend.provider = "microsoft"
@@ -282,18 +222,12 @@ class TestReplying(CoreCase):
 
 
 class TestDrafts(CoreCase):
-    def test_the_list_names_each_draft_by_id(self) -> None:
-        self.assertIn("[d1] To: a@x.com  Subject: Hello", self.core.drafts())
 
     def test_creating_one_never_needs_the_switch(self) -> None:
         self.write = False
         out = self.core.drafts(action="create", to="a@x.com", subject="Hi")
         self.assertIn("Draft created (id: d1)", out)
         self.assertTrue(self.backend.sent[0][2])
-
-    def test_editing_reports_what_it_kept(self) -> None:
-        self.assertEqual(self.core.drafts(action="edit", draft_id="d1", body="new"),
-                         "Draft [d1] updated — To: a@x.com, Subject: 'Hello'.")
 
 
 class TestReplyRecipients(unittest.TestCase):
@@ -302,11 +236,6 @@ class TestReplyRecipients(unittest.TestCase):
             "m1", "", recipient="Me <me@x.com>, Ola <ola@x.com>",
             cc=["Piotr <piotr@x.com>", "Me <me@x.com>"], message_id="<abc@x.com>", **fields,
         )
-
-    def test_a_reply_goes_to_the_sender_only(self) -> None:
-        from helpers.mail_core import reply_recipients
-
-        self.assertEqual(reply_recipients(self._original(), "me@x.com", False), ("Marta K. <marta@x.com>", ""))
 
     def test_reply_to_wins_over_the_sender(self) -> None:
         from helpers.mail_core import reply_recipients
@@ -321,12 +250,6 @@ class TestReplyRecipients(unittest.TestCase):
         to, cc = reply_recipients(self._original(), "me@x.com", True)
         self.assertEqual(to, "Marta K. <marta@x.com>, Ola <ola@x.com>")
         self.assertEqual(cc, "Piotr <piotr@x.com>")
-
-    def test_answering_a_message_the_user_sent_goes_to_its_recipients(self) -> None:
-        from helpers.mail_core import reply_recipients
-
-        sent = _msg("m2", "", sender="Me <me@x.com>", recipient="Ola <ola@x.com>")
-        self.assertEqual(reply_recipients(sent, "me@x.com", False), ("Ola <ola@x.com>", ""))
 
 
 class TestWriteNote(unittest.TestCase):

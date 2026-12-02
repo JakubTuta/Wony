@@ -385,7 +385,7 @@ class Employer:
             if job_name not in self.available_jobs:
                 self.available_jobs[job_name] = job
 
-        for service_name, service_class in ServiceRegistry._services.items():
+        for service_name in ServiceRegistry._services:
             if service_name not in self.service_instances:
                 instance = ServiceRegistry.get_service_instance(service_name)
                 if instance:

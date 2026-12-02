@@ -94,7 +94,7 @@ def start_hotkey(fire: typing.Callable[[], None]) -> typing.Optional[typing.Any]
     except ImportError:
         helpers.diagnostics.add(
             "info", "PushToTalk", "Push-to-talk hotkey unavailable — pynput not installed.",
-            hint="pip install -r requirements/voice.txt",
+            hint="Run install.bat again and tick Voice.",
         )
         return None
 

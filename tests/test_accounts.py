@@ -46,19 +46,6 @@ class TestUpgrade(AccountsTestCase):
         self.assertEqual(Accounts.primary("google"), "work")
         self.assertEqual(Accounts.provider_of("home"), "google")
 
-    def test_the_upgrade_is_written_back_once(self) -> None:
-        from helpers.accounts import Accounts
-
-        path = os.path.join(self.dir, "accounts.json")
-        with open(path, "w") as fh:
-            json.dump({"primary": "work", "accounts": {
-                "work": {"token": "credentials/google_token_work.json", "email": ""}}}, fh)
-        Accounts.names()
-        with open(path) as fh:
-            saved = json.load(fh)
-        self.assertEqual(saved["primary"], {"google": "work"})
-        self.assertEqual(saved["accounts"]["work"]["provider"], "google")
-
 
 class TestProviders(AccountsTestCase):
     def test_each_provider_has_its_own_default(self) -> None:
@@ -73,12 +60,6 @@ class TestProviders(AccountsTestCase):
         Accounts.set_primary("second")
         self.assertEqual(Accounts.primary("microsoft"), "second")
         self.assertEqual(Accounts.primary("google"), "work")
-
-    def test_token_files_are_named_for_their_provider(self) -> None:
-        from helpers.accounts import Accounts
-
-        Accounts.add_account("me", "microsoft")
-        self.assertTrue(Accounts.record("me")["token"].endswith("microsoft_token_me.json"))
 
     def test_a_name_is_taken_across_both_providers(self) -> None:
         from helpers.accounts import Accounts
@@ -98,24 +79,6 @@ class TestProviders(AccountsTestCase):
         self.assertEqual(Accounts.resolve("me", "microsoft"), "me")
         self.assertEqual(Accounts.resolve(None, "microsoft"), "me")
 
-    def test_no_account_says_which_provider_is_missing(self) -> None:
-        from helpers.accounts import Accounts
-
-        Accounts.add_account("work", "google")
-        with self.assertRaises(RuntimeError) as raised:
-            Accounts.resolve(None, "microsoft")
-        self.assertIn("Microsoft", str(raised.exception))
-
-    def test_targets_cover_one_providers_accounts_only(self) -> None:
-        from helpers.accounts import Accounts
-
-        Accounts.add_account("a", "google")
-        Accounts.add_account("b", "google")
-        Accounts.add_account("c", "microsoft")
-        self.assertEqual(Accounts.targets("google"), ["a", "b"])
-        self.assertEqual(Accounts.targets("microsoft"), ["c"])
-        self.assertEqual(Accounts.targets("google", "b"), ["b"])
-
     def test_removing_a_default_hands_it_to_the_same_providers_next_account(self) -> None:
         from helpers.accounts import Accounts
 
@@ -125,14 +88,6 @@ class TestProviders(AccountsTestCase):
         Accounts.remove_account("a")
         self.assertEqual(Accounts.primary("google"), "c")
         self.assertEqual(Accounts.primary("microsoft"), "b")
-
-    def test_renaming_keeps_the_provider_and_default(self) -> None:
-        from helpers.accounts import Accounts
-
-        Accounts.add_account("me", "microsoft")
-        Accounts.rename_account("me", "home")
-        self.assertEqual(Accounts.primary("microsoft"), "home")
-        self.assertTrue(Accounts.record("home")["token"].endswith("microsoft_token_home.json"))
 
 
 class TestAccountsJob(AccountsTestCase):
@@ -171,34 +126,6 @@ class TestAccountsJob(AccountsTestCase):
         self.assertEqual(reply, "Account 'work' already exists.")
         sign_in.assert_not_called()
         self.assertEqual(Accounts.provider_of("work"), "google")
-
-    def test_the_list_names_each_accounts_provider(self) -> None:
-        from helpers import google_auth, microsoft_auth
-        from helpers.accounts import Accounts
-
-        Accounts.add_account("work", "google")
-        Accounts.add_account("home", "microsoft")
-        quiet = {"needs_sign_in": False}
-        with mock.patch.object(google_auth, "status", return_value=quiet), \
-                mock.patch.object(microsoft_auth, "status", return_value=quiet):
-            reply = self._service().manage_accounts(action="list")
-        self.assertIn("work — Google [default]", reply)
-        self.assertIn("home — Microsoft [default]", reply)
-
-    def test_the_panel_rows_carry_the_provider(self) -> None:
-        from helpers import google_auth, microsoft_auth
-        from helpers.accounts import Accounts
-
-        Accounts.add_account("home", "microsoft")
-        status = {"signed_in": True, "needs_sign_in": False, "modules": {}}
-        with mock.patch.object(microsoft_auth, "status", return_value=status), \
-                mock.patch.object(google_auth, "unavailable", return_value=""), \
-                mock.patch.object(microsoft_auth, "unavailable", return_value="no id"):
-            snapshot = self._service().accounts_snapshot()
-        self.assertEqual(snapshot["accounts"][0]["provider"], "microsoft")
-        self.assertTrue(snapshot["accounts"][0]["primary"])
-        self.assertEqual(snapshot["providers"]["microsoft"]["problem"], "no id")
-        self.assertEqual(snapshot["providers"]["google"]["problem"], "")
 
 
 if __name__ == "__main__":

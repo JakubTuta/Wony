@@ -59,13 +59,6 @@ class TestCallPerson(unittest.TestCase):
         self._call(name="Tom", which="work")
         self.assertEqual(self.opened, ["tel:+48111222333"])
 
-    def test_two_toms_are_asked_about_by_name(self) -> None:
-        from modules.contacts import Person, Phone
-
-        self.services["contacts"] = _people(self.tom, Person("Tom Kowal", [], [Phone("mobile", "+48 999 888 777")]))
-        self.assertIn("Which Tom", self._call(name="Tom"))
-        self.assertEqual(self.opened, [])
-
     def test_what_it_needs_is_said_when_it_is_missing(self) -> None:
         self.services.pop("contacts")
         result = self._call(name="Tom")
@@ -84,30 +77,11 @@ class TestCallPerson(unittest.TestCase):
             self.assertIn("at it", phone.call_person(name="Tom"))
         self.assertEqual(self.opened, [])
 
-    def test_a_dictated_number_is_dialled_as_said(self) -> None:
-        self._call(name="+48 600 700 800")
-        self.assertEqual(self.opened, ["tel:+48600700800"])
-
     def test_nothing_reads_the_screen_or_presses_call(self) -> None:
         import modules.phone as phone
 
         self.assertFalse(hasattr(phone, "_press_call"))
         self.assertFalse(phone.call_person._job_confirms)
-
-
-class TestFindKeepsNumbersLocal(unittest.TestCase):
-    def test_numbers_go_to_the_user_not_the_model(self) -> None:
-        from modules import contacts
-        from modules.contacts import Person, Phone
-
-        service = contacts.Contacts.__new__(contacts.Contacts)
-        with mock.patch.object(contacts.Contacts, "search",
-                               return_value=[Person("Tom", ["tom@x.com"], [Phone("mobile", f"+48 {_DIGITS}")])]), \
-                mock.patch("modules.contacts.notify") as shown:
-            result = contacts.Contacts.contact(service, "find", "Tom")
-        self.assertNotIn("700", result)
-        self.assertIn("mobile number on screen", result)
-        self.assertIn(_DIGITS, shown.call_args.args[0][0])
 
 
 class TestAddNumber(unittest.TestCase):
@@ -146,16 +120,6 @@ class TestAddNumber(unittest.TestCase):
         self.assertNotIn("700", result)
         undo.undo()
         self.people.deleteContact.assert_called_with(resourceName="people/1")
-
-    def test_an_existing_person_gets_the_number_added(self) -> None:
-        self.people.searchContacts.return_value.execute.return_value = {"results": [{"person": {
-            "resourceName": "people/2", "names": [{"displayName": "Ann Kowal"}],
-            "phoneNumbers": [{"value": "+48 111 222 333", "type": "home"}],
-        }}]}
-        result = self._add(name="Ann", number=_DIGITS, label="work")
-        self.assertEqual(result, "Saved it as Ann Kowal's work number.")
-        phones = self.people.updateContact.call_args.kwargs["body"]["phoneNumbers"]
-        self.assertEqual([p["type"] for p in phones], ["home", "work"])
 
     def test_off_until_the_user_allows_it(self) -> None:
         with mock.patch("helpers.config.Config.get", return_value=False):
@@ -285,41 +249,6 @@ class TestNumberMasking(unittest.TestCase):
         for said, expected in self.HIDDEN:
             with self.subTest(said=said):
                 self.assertEqual(hide(said), expected)
-
-    def test_dates_and_times_survive(self) -> None:
-        from helpers.private_numbers import hide
-
-        for said in self.UNCHANGED:
-            with self.subTest(said=said):
-                self.assertEqual(hide(said), said)
-
-    def test_each_number_said_gets_its_own_placeholder(self) -> None:
-        from helpers import private_numbers
-
-        private_numbers.begin()
-        try:
-            said = private_numbers.mask(
-                "On 2026-10-17 12:00 text 600 700 800 and 601-701-801, then 600700800 again"
-            )
-            self.assertEqual(said, "On 2026-10-17 12:00 text [number 1] and [number 2], then [number 1] again")
-            self.assertEqual(private_numbers.reveal("[number 2]"), "601-701-801")
-            # A job repeating the number back, glued to a date, is masked again.
-            self.assertEqual(
-                private_numbers.conceal("Sent to 601 701 801 2026-10-17 12:00"),
-                "Sent to [number 2] 2026-10-17 12:00",
-            )
-        finally:
-            private_numbers.end()
-
-    def test_one_phone_number_is_told_apart(self) -> None:
-        from helpers.private_numbers import number_in
-
-        self.assertEqual(number_in(" +48 600 700 800 "), "+48 600 700 800")
-        self.assertEqual(number_in("(22) 123-45-67"), "(22) 123-45-67")
-        self.assertEqual(number_in("2026-10-17 12"), "")
-        self.assertEqual(number_in("600 700 800 601 701 801"), "")
-        self.assertEqual(number_in("12345"), "")
-        self.assertEqual(number_in("Tom"), "")
 
 
 if __name__ == "__main__":

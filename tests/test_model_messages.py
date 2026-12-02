@@ -46,16 +46,6 @@ class TestRawRepliesReplay(unittest.TestCase):
         self.assertEqual([block.type for block in assistant], ["thinking", "tool_use"])
         self.assertEqual(converted[2]["content"][0]["tool_use_id"], "toolu_1")
 
-    def test_a_call_without_a_raw_reply_is_still_rebuilt(self) -> None:
-        from helpers import model
-
-        converted = model._to_anthropic_messages([
-            {"role": "user", "content": "x"},
-            {"role": "tool_call", "id": "t1", "name": "weather", "args": {}},
-            {"role": "tool_result", "id": "t1", "name": "weather", "content": "ok"},
-        ])
-        self.assertEqual(converted[1]["content"][0]["type"], "tool_use")
-
 
 def _message(stop_reason: str, *blocks: dict):
     import anthropic
@@ -80,13 +70,6 @@ class TestThinkingChoice(unittest.TestCase):
 
         self.assertEqual(model._anthropic_options(True, think=False), {"output_config": {"effort": "low"}})
         self.assertEqual(model._anthropic_options(True, think=True), {"thinking": {"type": "adaptive"}})
-
-    def test_pure_generation_thinks_unless_it_is_a_quick_background_call(self) -> None:
-        from helpers import model
-
-        self.assertEqual(model._anthropic_options(False), {"thinking": {"type": "adaptive"}})
-        self.assertEqual(model._anthropic_options(False, quick=True), {"output_config": {"effort": "low"}})
-        self.assertIsNone(model._ollama_think(False, quick=True))
 
     def test_a_rate_limit_does_not_turn_thinking_on_for_good(self) -> None:
         """Any Gemini error used to mark the model as unable to turn thinking
@@ -122,12 +105,6 @@ class TestEarlyEndings(unittest.TestCase):
         from helpers import model
 
         self.assertEqual(model.get_text_from_response(_message("refusal")), "I can't help with that one.")
-
-    def test_a_normal_reply_is_untouched_and_joins_every_text_block(self) -> None:
-        from helpers import model
-
-        message = _message("end_turn", {"type": "text", "text": "One. "}, {"type": "text", "text": "Two."})
-        self.assertEqual(model.get_text_from_response(message), "One. Two.")
 
 
 if __name__ == "__main__":

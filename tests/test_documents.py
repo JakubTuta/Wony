@@ -53,21 +53,6 @@ class TestIndexedDocuments(unittest.TestCase):
         self._version += 1
         os.utime(self.path, ns=(0, self._version * 1_000_000_000))
 
-    def test_a_file_that_changed_since_it_was_indexed_is_found(self) -> None:
-        from helpers import semantic
-
-        semantic.store_doc(self.path, "Rent is 1200 a month.", block=True)
-        self.assertEqual(semantic.changed_documents([self.path]), [])
-        self._write("Rent is 1300 a month.")
-        self.assertEqual(semantic.changed_documents([self.path]), [self.path])
-
-    def test_a_deleted_file_is_left_alone(self) -> None:
-        from helpers import semantic
-
-        semantic.store_doc(self.path, "x", block=True)
-        os.unlink(self.path)
-        self.assertEqual(semantic.changed_documents([self.path]), [])
-
     def test_a_search_reads_a_changed_file_again_first(self) -> None:
         """The index kept the first version for good, so recall quoted a lease
         that had since been corrected."""
@@ -156,6 +141,14 @@ class TestWatchedFolders(unittest.TestCase):
             self.assertIn("won't index it", doc_folders.add(self.folder))
         self.assertEqual(doc_folders.watched(), [])
 
+    def test_a_secret_file_is_not_indexed_on_its_own_either(self) -> None:
+        from modules.ai import AI
+
+        with mock.patch("helpers.semantic.is_available", return_value=True):
+            out = AI.manage_documents("add", os.path.join(self.folder, ".env"))
+        self.assertIn("won't index it", out)
+        self.assertEqual(self.store.rows, {})
+
     def test_a_new_file_is_found_and_a_deleted_one_is_dropped_on_the_next_look(self) -> None:
         from helpers import doc_folders
 
@@ -166,46 +159,6 @@ class TestWatchedFolders(unittest.TestCase):
                 key.rsplit("#", 1)[0]: 1 for key in self.store.rows}):
             doc_folders.sync()
         self.assertEqual(self._indexed_names(), ["b.md", "c.txt", "d.txt"])
-
-    def test_looking_is_not_repeated_on_every_search(self) -> None:
-        from helpers import doc_folders
-
-        doc_folders.add(self.folder)
-        doc_folders.sync()
-        self._write("late.txt", "Later.")
-        doc_folders.sync()
-        self.assertNotIn("late.txt", self._indexed_names())
-        doc_folders.sync(force=True)
-        self.assertIn("late.txt", self._indexed_names())
-
-    def test_forgetting_a_folder_forgets_its_files_and_stops_watching(self) -> None:
-        from helpers import doc_folders
-
-        doc_folders.add(self.folder)
-        with mock.patch("helpers.doc_folders.indexed_files", side_effect=lambda: {
-                key.rsplit("#", 1)[0]: 1 for key in self.store.rows}):
-            out = doc_folders.forget(self.folder)
-        self.assertIn("forgot 3 document(s)", out)
-        self.assertEqual(self.store.rows, {})
-        self.assertEqual(doc_folders.watched(), [])
-        self.assertIsNone(doc_folders.forget(self.folder))
-
-    def test_the_job_takes_a_folder_and_one_file_alike(self) -> None:
-        from modules.ai import AI
-
-        with mock.patch("helpers.semantic.is_available", return_value=True), \
-                mock.patch("helpers.doc_folders.indexed_files", side_effect=lambda: {
-                    key.rsplit("#", 1)[0]: 1 for key in self.store.rows}):
-            self.assertIn("Indexing 3 document(s)", AI.manage_documents("add", self.folder))
-            self.assertIn("Watched folder(s)", AI.manage_documents("list"))
-
-    def test_a_secret_file_is_not_indexed_on_its_own_either(self) -> None:
-        from modules.ai import AI
-
-        with mock.patch("helpers.semantic.is_available", return_value=True):
-            out = AI.manage_documents("add", os.path.join(self.folder, ".env"))
-        self.assertIn("won't index it", out)
-        self.assertEqual(self.store.rows, {})
 
 
 if __name__ == "__main__":

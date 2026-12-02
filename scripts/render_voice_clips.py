@@ -22,7 +22,6 @@ if ROOT not in sys.path:
 def main() -> None:
     from helpers.audio import CACHED_CLIPS, Audio
 
-    total = len(CACHED_CLIPS)
     rendered = 0
     skipped = 0
 

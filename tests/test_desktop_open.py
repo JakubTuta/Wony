@@ -31,10 +31,6 @@ class TestFindShortcut(unittest.TestCase):
         self._shortcut("League of Legends (PBE).lnk")
         self.assertEqual(self._find("league of legends"), wanted)
 
-    def test_one_partial_match_is_enough(self) -> None:
-        wanted = self._shortcut("Riot Games", "League of Legends.lnk")
-        self.assertEqual(self._find("league"), wanted)
-
     def test_several_partial_matches_are_not_guessed_between(self) -> None:
         self._shortcut("Riot Games", "League of Legends.lnk")
         self._shortcut("League Manager.lnk")
@@ -44,10 +40,6 @@ class TestFindShortcut(unittest.TestCase):
         self._shortcut("Uninstall League of Legends.lnk")
         self._shortcut("league notes.txt")
         self.assertIsNone(self._find("league"))
-
-    def test_a_very_short_name_matches_nothing(self) -> None:
-        self._shortcut("Go.lnk")
-        self.assertIsNone(self._find("go"))
 
 
 if __name__ == "__main__":

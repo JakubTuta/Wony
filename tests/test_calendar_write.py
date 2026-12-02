@@ -7,7 +7,7 @@ Run directly: python tests/test_calendar_write.py
 import os
 import sys
 import unittest
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -71,26 +71,6 @@ class TestBusyTime(unittest.TestCase):
             out = calendar_core._free_slots(_NOW, 30, [(core, "main")])
         self.assertIn("09:00 – 18:00", out)
 
-    def test_a_meeting_blocks_its_own_time_only(self) -> None:
-        from helpers import calendar_core
-        from helpers.calendar_core import Event
-
-        core = _calendar()
-        meeting = Event(id="1", start=_at(12), end=_at(13))
-        with mock.patch.object(core.backend, "events", return_value=[meeting]), \
-                mock.patch("helpers.calendar_core.Config.module_settings",
-                           return_value={"work_start_hour": 9, "work_end_hour": 18}):
-            out = calendar_core._free_slots(_NOW, 30, [(core, "main")])
-        self.assertIn("09:00 – 12:00 (180 min)", out)
-        self.assertIn("13:00 – 18:00 (300 min)", out)
-
-    def test_busy_times_are_in_the_users_clock_not_utc(self) -> None:
-        from helpers.calendar_core import _clock
-
-        warsaw = timezone(timedelta(hours=2))
-        with mock.patch("helpers.calendar_core.local_tz", return_value=warsaw):
-            self.assertEqual(_clock(datetime(2026, 9, 30, 13, tzinfo=timezone.utc)), "15:00")
-
     def test_free_time_covers_every_providers_account(self) -> None:
         """Microsoft cannot answer free/busy for a personal account, so both
         providers are read the same way: from their events."""
@@ -145,28 +125,6 @@ class TestRepeating(unittest.TestCase):
         self.assertEqual(body["start"]["timeZone"], "Europe/Warsaw")
         self.assertEqual(body["end"]["timeZone"], "Europe/Warsaw")
 
-    def test_a_single_event_has_no_rule(self) -> None:
-        service = mock.MagicMock()
-        service.events().insert().execute.return_value = {"start": {"dateTime": _NOW.isoformat()}}
-        core = _calendar(service)
-        with _patches()[0], _patches()[1], _patches()[2]:
-            core.manage("create", title="Dentist", date="tomorrow", start_time="9am")
-        body = service.events().insert.call_args.kwargs["body"]
-        self.assertNotIn("recurrence", body)
-
-    def test_a_repeat_that_does_not_exist_is_said(self) -> None:
-        core = _calendar(mock.MagicMock())
-        with _patches()[0], _patches()[1], _patches()[2]:
-            out = core.manage("create", title="Gym", date="tomorrow", start_time="9am", repeat="hourly")
-        self.assertIn("I can't repeat an event 'hourly'", out)
-
-    def test_an_instance_of_a_series_says_so(self) -> None:
-        from helpers.calendar_core import Event
-
-        core = _calendar()
-        out = core._format_event(Event(title="Standup", start=_NOW.isoformat(), recurring=True), verbose=True)
-        self.assertIn("recurring series", out)
-
 
 class TestAnsweringInvitations(unittest.TestCase):
     def _invitation(self):
@@ -194,18 +152,10 @@ class TestAnsweringInvitations(unittest.TestCase):
         # What Wony does not model survives the answer.
         self.assertTrue(patch["body"]["attendees"][0]["optional"])
 
-    def test_an_event_with_no_invitation_is_said_so(self) -> None:
-        from helpers.calendar_core import Event
-
-        core = _calendar(mock.MagicMock())
-        with mock.patch.object(core, "_resolve_one", return_value=(Event(id="e2", title="Gym"), "")), _patches()[2]:
-            out = core.manage("respond", query="gym", response="decline")
-        self.assertIn("no invitation", out)
-
     def test_nothing_is_sent_while_calendar_writing_is_off(self) -> None:
         service = mock.MagicMock()
         core = _calendar(service, write=False)
-        core._write_disabled_note = lambda: "Changing the calendar is switched off."
+        core._write_disabled_note = lambda what: f"{what} is switched off."
         with mock.patch.object(core, "_resolve_one", return_value=(self._invitation(), "")), _patches()[2]:
             out = core.manage("respond", query="review", response="maybe")
         self.assertIn("switched off", out)

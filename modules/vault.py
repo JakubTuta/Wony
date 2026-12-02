@@ -202,7 +202,7 @@ def _sync(root: str) -> str:
     from helpers.jobs import BackgroundJobs
 
     if not semantic.is_available():
-        return "Searching notes by meaning needs fastembed: pip install fastembed"
+        return "Searching notes by meaning needs Better memory. Run install.bat again and tick Better memory."
     todo = semantic.changed_documents(_notes(root)[:_MAX_NOTES])
     if not todo:
         return "Every note is already read in."

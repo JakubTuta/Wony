@@ -1,24 +1,42 @@
 # Wony
 
-A personal AI assistant that runs on your own Windows PC. Talk to it or type to
-it, and it can handle your email, calendar, Drive, contacts, music, smart home,
-timers, maps and the web — using whatever you switch on, and nothing you don't.
+Wony is a personal assistant that lives on your Windows PC. Type to it or talk to
+it, and it can read your email, check your calendar, find a file, play music, set
+a timer, run your smart home and look things up on the web — whichever of those
+you switch on, and nothing you don't.
 
-- **Say "hey jarvis"**, press a hotkey, or just type in the browser.
-- **Everything is off by default.** It cannot send an email, change your
-  calendar or unlock a door until you allow it.
+- **You pick what it can do.** Setup shows a list of features: tick the ones you
+  want, and add more whenever you like.
+- **It cannot change anything important until you allow it.** Sending an email,
+  changing your calendar or files, or unlocking a door is switched off at first.
 - **It asks before it acts.** Sending, deleting, cancelling or shutting down is
   read back to you first, and only happens once you say yes. Small changes —
   a light, a list, a playlist, a timer — just happen; say _"undo"_ to take one back.
-- **Your data stays on your machine** — history, notes and reminders live in a
-  file next to the app. Only what you ask goes to your AI provider, and with
-  one switch your email and calendar never do ([Privacy](#privacy)).
+- **Your data stays on your PC** — history, notes and reminders live in a file
+  next to the app. Only what you ask goes to your AI service, and with one
+  switch your email and calendar never do ([Privacy](#privacy)).
+- **Type or talk.** Chat in your browser, press a hotkey, or tick Voice and the
+  wake word in setup and just say "hey jarvis".
+
+---
+
+## What you need
+
+- A Windows PC and an internet connection while you set it up.
+- One AI service to do the thinking: a key from Anthropic (Claude) or Google
+  (Gemini), or [Ollama](https://ollama.com) if you want everything to stay on your
+  PC ([the table below](#install) has the details).
+- A few minutes. If Python is missing, `install.bat` offers to install it. Voice
+  downloads speech models of roughly 0.5 to 1.5 GB, so leave it unticked if you
+  only want to type.
 
 ---
 
 ## Install
 
-1. **Get the code.** Download this folder, or `git clone` it.
+1. **Get the code.** On [github.com/JakubTuta/Wony](https://github.com/JakubTuta/Wony)
+   press **Code → Download ZIP** and unzip it somewhere you will keep it, or
+   `git clone` it.
 2. **Double-click `install.bat`.** It checks for Python (and offers to install
    it), then asks which features you want (arrow keys to move, space to
    tick, Enter to confirm), then for the keys and sign-ins those features need
@@ -40,7 +58,7 @@ open a terminal in this folder and run `python setup.py configure`.
 one, **Update now** appears in the same menu: it downloads the new version,
 installs what it needs and restarts Wony. Your keys, settings and history stay.
 
-You need one AI service:
+Pick one AI service:
 
 | Provider           | Where to get a key                                        | Cost         | Your requests                                  |
 | ------------------ | --------------------------------------------------------- | ------------ | ----------------------------------------------- |
@@ -215,11 +233,11 @@ incomplete simply stays off — nothing crashes, and Features says what is missi
 | Voice — speech in and out                    | none; downloads its speech models once                                         |
 | Wake word                                    | needs Voice                                                                    |
 | Spotify                                      | a free app at [developer.spotify.com](https://developer.spotify.com/dashboard) |
-| Gmail                                        | Google OAuth file (below)                                                      |
-| Google Calendar                              | the same OAuth file                                                            |
-| Google Drive, Docs & Sheets                  | the same OAuth file                                                            |
-| Google Contacts                              | the same OAuth file                                                            |
-| Google Tasks                                 | the same OAuth file                                                            |
+| Gmail                                        | a Google sign-in file you create once (below)                                  |
+| Google Calendar                              | the same Google sign-in file                                                   |
+| Google Drive, Docs & Sheets                  | the same Google sign-in file                                                   |
+| Google Contacts                              | the same Google sign-in file                                                   |
+| Google Tasks                                 | the same Google sign-in file                                                   |
 | Outlook mail, Outlook Calendar, Microsoft To Do, OneDrive | a Microsoft account (Settings → Accounts)                          |
 | Notes folder — Obsidian or any Markdown notes | the folder's path (Settings); notes stay on this computer                    |
 | Phone calls — "call Tom"                     | a Google account with Contacts, and Phone Link with your phone connected (see below) |
@@ -229,7 +247,7 @@ incomplete simply stays off — nothing crashes, and Features says what is missi
 | Screen reading                               | none; downloads OCR models once                                                |
 | Song recognition                             | none                                                                           |
 | Telegram — message Wony from your phone      | a free bot token from @BotFather in Telegram                                   |
-| MCP tool servers                             | none; add servers by asking Wony, including remote ones that need a sign-in    |
+| Extra tools (MCP servers)                    | none; for people who already use MCP servers, added by asking Wony             |
 
 ### Spotify
 
@@ -274,7 +292,9 @@ Four features, one sign-in per Microsoft account (a personal Outlook.com, Hotmai
 or Live account, or one from work or school): **Outlook mail**, **Outlook
 Calendar**, **Microsoft To Do** and **OneDrive**. They do what their Google twins
 do — find and read, and write only behind their own "Change my …" switch — and
-Wony asks Microsoft only for what your switches allow.
+Wony asks Microsoft only for what your switches allow. They are the newest part of
+Wony, so expect the odd rough edge; when Microsoft refuses something, Wony says
+what Microsoft answered.
 
 1. Tick the features in setup, or switch them on under Settings → Features.
 2. Settings → Accounts → **Add account** → **Microsoft**. A browser window opens
@@ -438,9 +458,10 @@ same local search as your documents (_"what do my notes say about the lease"_).
 Adding needs **Add to my notes**. Nothing leaves this computer except what you
 ask the AI about.
 
-### MCP tool servers
+### Extra tools (MCP servers)
 
-An MCP server gives Wony extra tools. Add one by asking: _"add the MCP server
+An MCP server is a program or web service that gives Wony extra tools, for example
+to reach Notion. Most people never need one. Add one by asking: _"add the MCP server
 notion at https://…/mcp, type http"_. A program on this computer (type stdio)
 starts when Wony does; a remote server (type http) is just an address. If it asks
 you to sign in, your browser opens, you approve once, and Wony keeps the sign-in
@@ -496,10 +517,14 @@ calendar contents are not sent while **Keep my email and calendar from the AI** 
 ### Voice
 
 Speech recognition and speech both run on this PC — no key, no audio leaving it.
-An NVIDIA GPU is used automatically if you have one; otherwise the processor does
-the work, which is fine and slower. Wony is English-only for now. It starts
-speaking as soon as the first sentence is ready, and you can talk over it to
+An NVIDIA graphics card is used automatically if you have one; otherwise the
+processor does the work, which is fine and slower. Wony is English-only for now. It
+starts speaking as soon as the first sentence is ready, and you can talk over it to
 interrupt.
+
+**Choosing a voice.** Settings → Voice offers nine, named like "Heart" or "George".
+To hear them first, open the [Kokoro voice demo](https://huggingface.co/spaces/hexgrad/Kokoro-TTS),
+pick a voice there, type a sentence and press Generate.
 
 ### Wake word
 
@@ -524,6 +549,7 @@ small model; see [docs/developers.md](docs/developers.md).
 | A feature says "Run install.bat again" | Do that and tick the feature it names                    |
 | Music commands fail                  | Open Spotify on some device, then ask again                |
 | "Google" or "Microsoft signed me out" | **Sign in again** (Settings → Accounts, or the tray)      |
+| A box called "Wony — Problem" appears | It says what went wrong, and the details are saved in `logs/startup_error.txt`. If it mentions `config.yaml`, rename that file and start Wony again: it begins from the defaults and you pick your features on the Features page |
 | "Near me" is in the wrong place      | Turn on Windows location, or set your home address in Settings |
 | A file search misses a file          | Add its folder to the Windows search index                 |
 | "Wony is already running"            | Only one runs at a time — exit the one in the tray, or close its window |

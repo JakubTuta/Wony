@@ -8,8 +8,7 @@ import dataclasses
 import typing
 from datetime import date
 
-from helpers.accounts import Accounts
-from helpers.config import Config
+from helpers.provider_core import ProviderCore
 from helpers.untrusted import wrap
 
 # The task modules, one per provider.
@@ -59,24 +58,9 @@ class TasksBackend(typing.Protocol):
     def delete(self, account: str, task: Task) -> None: ...
 
 
-class TasksCore:
+class TasksCore(ProviderCore):
     """All the to-do logic, for one backend. `module` is the switch name
     (tasks, todo)."""
-
-    def __init__(self, backend: TasksBackend, module: str) -> None:
-        self.backend = backend
-        self.module = module
-
-    def _write_allowed(self) -> bool:
-        return bool(Config.get(f"modules.{self.module}.allow_write", False))
-
-    def _write_disabled_note(self, what: str) -> str:
-        from helpers.settings import where
-
-        return f"{what} is switched off. Turn on {where(f'modules.{self.module}.allow_write')} to allow it."
-
-    def _account(self, account: str) -> str:
-        return Accounts.resolve(account or None, self.backend.provider)
 
     def _list_id(self, name: str, account: str) -> typing.Tuple[str, str]:
         """(list id, problem). No name is the user's main list."""

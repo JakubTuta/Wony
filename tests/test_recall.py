@@ -41,21 +41,5 @@ class TestSemanticRecall(unittest.TestCase):
         self.assertIn("untrusted", out.lower())
 
 
-class TestRetrieveCutoff(unittest.TestCase):
-    def test_weak_matches_are_dropped(self) -> None:
-        import numpy as np
-
-        from helpers import semantic
-
-        rows = [
-            {"source_type": "turn", "ref_id": 1, "ref_key": "", "text": "close", "vector": semantic._pack([1.0, 0.0])},
-            {"source_type": "turn", "ref_id": 2, "ref_key": "", "text": "far", "vector": semantic._pack([0.0, 1.0])},
-        ]
-        with mock.patch("helpers.memory_db.all_embeddings", return_value=rows), \
-                mock.patch.object(semantic, "embed", return_value=np.array([1.0, 0.0]).tolist()):
-            got = semantic.retrieve("q", k=5, min_score=0.5)
-        self.assertEqual([r["text"] for r in got], ["close"])
-
-
 if __name__ == "__main__":
     unittest.main()

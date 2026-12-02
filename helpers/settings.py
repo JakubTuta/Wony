@@ -129,6 +129,8 @@ class Field(typing.NamedTuple):
     # Something the user typed about themselves: the assistant is told whether
     # it is set, never what it says (see explain). The page still shows it.
     private: bool = False
+    # (text, url) of a page that helps choose a value, shown beside the help.
+    link: typing.Optional[typing.Tuple[str, str]] = None
 
 
 _FIELDS: typing.List[typing.Tuple[str, typing.List[Field]]] = [
@@ -144,7 +146,9 @@ _FIELDS: typing.List[typing.Tuple[str, typing.List[Field]]] = [
     ]),
     ("Voice", [
         Field("voice.tts_voice", "Voice", "choice",
-              "Which voice speaks the replies.",
+              "Which voice speaks the replies. The names mean little until you hear them: "
+              "open the page below, pick a voice there and press Generate.",
+              link=("Hear the voices", "https://huggingface.co/spaces/hexgrad/Kokoro-TTS"),
               choices=("af_heart", "af_sarah", "af_bella", "am_michael", "am_adam",
                        "bf_emma", "bf_isabella", "bm_george", "bm_lewis"),
               choice_labels={
@@ -183,7 +187,7 @@ _FIELDS: typing.List[typing.Tuple[str, typing.List[Field]]] = [
         Field("voice.wake_word.enabled", "Listen for a wake word", "toggle",
               "Start a conversation hands-free.", restart=True),
         Field("voice.wake_word.phrase", "Wake phrase", "choice",
-              "Built-in phrases only. For your own phrase, run: python setup.py wakeword",
+              "The built-in phrases. Your own phrase needs a trained model: see docs/developers.md.",
               choices=("hey jarvis", "alexa", "hey mycroft", "hey rhasspy"), restart=True),
         Field("voice.wake_word.threshold", "Wake sensitivity", "number",
               "Lower triggers more easily, and also more often by mistake.",
@@ -502,6 +506,7 @@ def _describe_field(field: Field) -> typing.Dict[str, typing.Any]:
         "help": " ".join(part for part in (field.help, _live_note(field)) if part),
         "choices": _choices_for(field, value) if field.kind == "choice" else [],
         "choice_labels": field.choice_labels,
+        "link": {"text": field.link[0], "url": field.link[1]} if field.link else None,
         "min": field.minimum,
         "max": field.maximum,
         "step": field.step,

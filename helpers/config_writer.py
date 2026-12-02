@@ -119,13 +119,8 @@ def format_value(value: typing.Any) -> str:
         or any(ch in text for ch in _YAML_LINE_BREAKS)
     )
     if needs_quoting:
-        # json's string escaping is a valid subset of YAML's double-quoted
-        # style and covers every control character, not just the handful a
-        # hand-rolled replace() chain happened to list — a raw \r or \t left
-        # unescaped there could otherwise be read as a line break by some
-        # YAML parsers and break out of the quotes entirely.
-        # Not ensure_ascii: it writes an emoji as two surrogate escapes, which
-        # YAML reads back as two broken characters.
+        # json escaping is valid YAML double-quoted style and covers every control character.
+        # Not ensure_ascii: it writes an emoji as two surrogate escapes YAML reads back broken.
         quoted = json.dumps(text, ensure_ascii=False)
         for ch in _YAML_LINE_BREAKS:
             quoted = quoted.replace(ch, f"\\u{ord(ch):04x}")

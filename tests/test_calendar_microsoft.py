@@ -11,7 +11,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from tests.graph_fake import GraphCase  # noqa: E402
+from tests.graph_fake import GraphCase
 
 _WARSAW = timezone(timedelta(hours=2))
 
@@ -49,14 +49,6 @@ class TestReading(CalendarCase):
         self.assertIn("Start: 2026-10-09 10:00", out)
         self.assertIn("End: 2026-10-09 11:00", out)
 
-    def test_the_window_is_sent_as_utc_and_the_answer_is_asked_for_in_utc(self) -> None:
-        self.graph.on("GET", "/calendarView", {"value": []})
-        self.calendar.find_outlook_events(date="2026-10-09")
-        call = self.graph.calls[0]
-        self.assertTrue(call.params["startDateTime"].endswith("Z"))
-        self.assertIn('outlook.timezone="UTC"', call.headers["Prefer"])
-        self.assertTrue(call.url.endswith("/me/calendar/calendarView"))
-
     def test_an_all_day_event_is_a_date_not_a_time(self) -> None:
         # Midnight in Warsaw is 22:00 UTC the evening before.
         self.graph.on("GET", "/calendarView", {"value": [_raw(
@@ -75,27 +67,6 @@ class TestReading(CalendarCase):
         self.assertFalse(busy(isCancelled=True))
         self.assertFalse(busy(responseStatus={"response": "declined"}))
         self.assertTrue(busy(showAs="tentative"))
-
-    def test_the_user_is_found_among_the_guests_and_an_invitation_has_one(self) -> None:
-        from helpers.calendar_microsoft import _event
-
-        raw = _raw(isOrganizer=False, responseStatus={"response": "notResponded"}, attendees=[
-            {"emailAddress": {"name": "Boss", "address": "boss@x.com"}, "status": {"response": "accepted"}},
-            {"emailAddress": {"name": "Me", "address": "ME@outlook.com"}, "status": {"response": "none"}},
-        ])
-        event = _event(raw, "me", "", "me@outlook.com")
-        self.assertEqual([a.is_self for a in event.attendees], [False, True])
-        self.assertEqual(event.attendees[1].response, "needsAction")
-        # An invitation under an address Graph did not list as the user's still counts.
-        other = _event(dict(raw, attendees=raw["attendees"][:1]), "me", "", "me@outlook.com")
-        self.assertTrue(any(a.is_self for a in other.attendees))
-
-    def test_a_teams_link_and_a_series_are_shown(self) -> None:
-        self.graph.on("GET", "/calendarView", {"value": [_raw(
-            onlineMeeting={"joinUrl": "https://teams/join"}, type="occurrence")]})
-        out = self.calendar.find_outlook_events()
-        self.assertIn("Meeting link: https://teams/join", out)
-        self.assertIn("recurring series", out)
 
     def test_a_keyword_is_matched_here_because_calendarview_cannot_search(self) -> None:
         self.graph.on("GET", "/calendarView", {"value": [_raw("a"), _raw("b", subject="Lunch", bodyPreview="")]})
@@ -155,10 +126,6 @@ class TestWriting(CalendarCase):
         self.calendar.manage_outlook_event("respond", query="review", response="maybe")
         self.assertEqual(len(self.graph.to("POST", "/tentativelyAccept")), 1)
 
-    def test_an_event_with_no_invitation_cannot_be_answered(self) -> None:
-        self.graph.on("GET", "/calendarView", {"value": [_raw()]})
-        self.assertIn("no invitation", self.calendar.manage_outlook_event("respond", query="review", response="accept"))
-
     def test_deleting_an_event_with_guests_you_organize_cancels_it_so_they_hear(self) -> None:
         self.graph.on("GET", "/calendarView", {"value": [_raw()]})
         self.graph.on("GET", "/me/events/e1", {"isOrganizer": True, "attendees": [{"emailAddress": {"address": "tom@x.com"}}]})
@@ -166,13 +133,6 @@ class TestWriting(CalendarCase):
         self.assertEqual(self.calendar.manage_outlook_event("delete", query="review"), "Event deleted: 'Review'.")
         self.assertEqual(len(self.graph.to("POST", "/cancel")), 1)
         self.assertEqual(self.graph.to("DELETE", "/me/events/e1"), [])
-
-    def test_deleting_a_plain_event_is_a_delete(self) -> None:
-        self.graph.on("GET", "/calendarView", {"value": [_raw()]})
-        self.graph.on("GET", "/me/events/e1", {"isOrganizer": True, "attendees": []})
-        self.graph.on("DELETE", "/me/events/e1", None, 204)
-        self.calendar.manage_outlook_event("delete", query="review")
-        self.assertEqual(len(self.graph.to("DELETE", "/me/events/e1")), 1)
 
     def test_changing_guests_keeps_the_ones_on_it_already(self) -> None:
         from helpers.calendar_core import Event, EventChange

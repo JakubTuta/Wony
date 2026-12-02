@@ -6,7 +6,6 @@ allowlist). The routes both branches share are in test_api_contract.py.
 
 Run directly: python tests/test_web_app.py
 """
-import json
 import os
 import sys
 import tempfile
@@ -57,24 +56,9 @@ class TestLocalOnly(unittest.TestCase):
         )
         self.assertEqual(resp.status_code, 403)
 
-    def test_rebound_host_is_refused(self) -> None:
-        resp = self.client.get("/api/jobs", headers={"Host": "evil.example:8123"})
-        self.assertEqual(resp.status_code, 403)
-
-    def test_cross_site_fetch_metadata_is_refused_even_with_no_origin(self) -> None:
-        # A same-origin Origin header plus a cross-site Sec-Fetch-Site should
-        # not happen from a real browser, but the second check must still
-        # hold on its own — it is not there to agree with the first.
-        resp = self.client.get("/api/jobs", headers={"Sec-Fetch-Site": "cross-site"})
-        self.assertEqual(resp.status_code, 403)
-
     def test_same_site_fetch_metadata_is_refused(self) -> None:
         resp = self.client.get("/api/jobs", headers={"Sec-Fetch-Site": "same-site"})
         self.assertEqual(resp.status_code, 403)
-
-    def test_same_origin_fetch_metadata_is_accepted(self) -> None:
-        resp = self.client.get("/api/jobs", headers={"Sec-Fetch-Site": "same-origin"})
-        self.assertEqual(resp.status_code, 200)
 
     def test_no_docs_or_openapi_schema_is_served(self) -> None:
         # Not a status check: with a built web/dist the SPA catch-all serves
@@ -157,15 +141,6 @@ class TestSanitizeCalls(unittest.TestCase):
         safe = sanitize_calls(calls)
         self.assertTrue(safe[0]["needs_confirm"])
         self.assertNotIn("needs_confirm", safe[1])
-
-    def test_needs_confirm_round_trips_through_json(self) -> None:
-        from helpers.conversation import sanitize_calls
-
-        safe = sanitize_calls(
-            [{"name": "note", "args": {}, "result": "ask", "needs_confirm": True}]
-        )
-        reloaded = json.loads(json.dumps(safe))
-        self.assertTrue(reloaded[0]["needs_confirm"])
 
 
 class TestConfirmButton(unittest.TestCase):

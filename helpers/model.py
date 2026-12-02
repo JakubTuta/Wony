@@ -12,8 +12,6 @@ from google.genai import types as genai_types
 
 import helpers.tools as helpers_tools
 
-available_models = ["gemini", "anthropic", "ollama"]
-
 # Callers may pass system instructions as a plain string, or as a list of blocks
 # ordered stable-first (see modules.ai.build_agent_system_prompt). Only Anthropic
 # can act on the split, via a cache breakpoint after the stable blocks.

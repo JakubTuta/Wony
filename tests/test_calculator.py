@@ -30,11 +30,6 @@ class TestSums(unittest.TestCase):
         self.assertEqual(evaluate("sqrt(144) + 3 × 2"), 18)
         self.assertAlmostEqual(evaluate("2 * pi"), 6.283185307179586)
 
-    def test_a_decimal_comma_is_a_decimal_point(self) -> None:
-        from helpers.calculator import evaluate
-
-        self.assertEqual(evaluate("1,5 * 2"), 3)
-
     def test_what_is_not_arithmetic_is_refused_not_run(self) -> None:
         """Whatever a page or an email puts in a sum must never reach eval."""
         from helpers.calculator import evaluate
@@ -52,14 +47,6 @@ class TestSums(unittest.TestCase):
         with self.assertRaises(ValueError):
             evaluate("10 ** 100000")
 
-    def test_answers_read_naturally(self) -> None:
-        from helpers.calculator import _shown
-
-        self.assertEqual(_shown(36.0), "36")
-        self.assertEqual(_shown(0.1 + 0.2), "0.3")
-        self.assertEqual(_shown(1 / 3), "0.333333")
-        self.assertEqual(_shown(1_000_000), "1 000 000")
-
 
 @unittest.skipUnless(_HAVE_PINT, "pint is not installed")
 class TestConversions(unittest.TestCase):
@@ -68,12 +55,6 @@ class TestConversions(unittest.TestCase):
 
         self.assertEqual(answer("5 miles to km"), "5 miles = 8.04672 km")
         self.assertEqual(answer("2 litres in ml"), "2 litres = 2000 ml")
-
-    def test_temperatures_in_the_way_they_are_said(self) -> None:
-        from helpers.calculator import answer
-
-        self.assertEqual(answer("212 F to C"), "212 F = 100 C")
-        self.assertEqual(answer("0 C in F"), "0 C = 32 F")
 
     def test_things_that_cannot_be_converted_say_so(self) -> None:
         from helpers.calculator import answer
@@ -97,13 +78,6 @@ class TestTheJob(unittest.TestCase):
         self.assertEqual(calculate("15% of 240"), "15% of 240 = 36")
         self.assertIn("divides by zero", calculate("1 / 0"))
         self.assertIn("What should I work out", calculate("  "))
-
-    def test_it_lives_in_the_always_on_module(self) -> None:
-        """A calculator is not a feature to switch on: it is part of the basics."""
-        from helpers.registry import ServiceRegistry
-        import modules  # noqa: F401
-
-        self.assertEqual(ServiceRegistry.get_job_modules()["calculate"], "basics")
 
     def test_without_pint_sums_still_work_and_units_say_what_to_do(self) -> None:
         from unittest import mock

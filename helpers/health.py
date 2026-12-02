@@ -64,14 +64,14 @@ def print_startup_summary(voice_mode: bool = False) -> None:
         missing_voice = _check_voice_deps()
         if missing_voice:
             print(f"  ✗ Voice: missing pip packages: {', '.join(missing_voice)}")
-            print("    Fix: pip install -r requirements/voice.txt")
+            print("    Fix: run install.bat again and tick Voice.")
             try:
                 from helpers.diagnostics import add as diag
                 diag(
                     "error",
                     "Voice",
                     f"Missing pip packages: {', '.join(missing_voice)}",
-                    hint="Run: pip install -r requirements/voice.txt",
+                    hint="Run install.bat again and tick Voice.",
                 )
             except Exception:
                 pass

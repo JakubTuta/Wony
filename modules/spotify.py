@@ -913,7 +913,7 @@ class Spotify:
             }
         )
 
-        logger.log_system_event("spotify_auth", f"Opening browser for authorization.")
+        logger.log_system_event("spotify_auth", "Opening browser for authorization.")
         webbrowser.open(auth_url)
 
         httpd = socketserver.TCPServer(("127.0.0.1", self.PORT), AuthHandler)

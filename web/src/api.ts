@@ -395,6 +395,8 @@ export interface SettingField {
   /** Display text for a choice whose raw value (a voice name like "af_heart")
    * means nothing on its own. Choices absent here just show their own value. */
   choice_labels: Record<string, string>;
+  /** A page that helps pick a value, such as one where the voices can be heard. */
+  link: { text: string; url: string } | null;
   min: number | null;
   max: number | null;
   step: number | null;

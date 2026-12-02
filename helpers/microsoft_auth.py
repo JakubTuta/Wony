@@ -12,7 +12,7 @@ import os
 import typing
 
 from helpers import accounts
-from helpers.accounts import Accounts, SignInNeeded  # noqa: F401  (re-exported)
+from helpers.accounts import Accounts, SignInNeeded
 
 # Wony's own app registration (Microsoft Entra, "Accounts in any organizational
 # directory and personal Microsoft accounts", public client, redirect
@@ -20,10 +20,6 @@ from helpers.accounts import Accounts, SignInNeeded  # noqa: F401  (re-exported)
 # and put the ID in .env as MICROSOFT_CLIENT_ID.
 _WONY_CLIENT_ID = "4a2f10c2-1485-43ce-9207-d2d526747691"
 _AUTHORITY = "https://login.microsoftonline.com/common"
-
-# Consent happens in a browser at human speed: long enough for a password and a
-# phone code, short enough that an abandoned sign-in does not hang forever.
-_CONSENT_TIMEOUT_SECONDS = 180
 
 # Module -> (scopes it always needs, extra scopes when its write switch is on,
 # that switch). Never list openid, profile or offline_access: MSAL adds them
@@ -63,9 +59,9 @@ def unavailable() -> str:
     if not any(Config.is_module_enabled(m) for m in MODULES):
         return "No Microsoft feature (Outlook, Calendar, To Do, OneDrive) is switched on, so there is nothing to sign in to."
     if importlib.util.find_spec("msal") is None:
-        return "The 'msal' package is not installed — run 'python setup.py configure' to add Microsoft."
+        return "A piece Microsoft sign-in needs is missing. Run install.bat again and tick Outlook mail (that adds it for the other Microsoft features too)."
     if not client_id():
-        return "Wony has no Microsoft app ID — put MICROSOFT_CLIENT_ID in .env (see the README)."
+        return "Wony has no Microsoft app ID. Put MICROSOFT_CLIENT_ID in .env (the README's Microsoft section says how)."
     return ""
 
 
@@ -139,7 +135,7 @@ def _consent(name: str, scopes: typing.List[str]) -> typing.Dict[str, typing.Any
         scopes=scopes,
         login_hint=hint,
         prompt="select_account",
-        timeout=_CONSENT_TIMEOUT_SECONDS,
+        timeout=accounts.CONSENT_TIMEOUT_SECONDS,
     )
     if "access_token" not in result:
         raise SignInNeeded(

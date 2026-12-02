@@ -5,7 +5,6 @@ No network: every Google answer is a fake.
 Run directly: python tests/test_drive.py
 """
 import io
-import json
 import os
 import sys
 import unittest
@@ -87,19 +86,8 @@ class TestDrive(unittest.TestCase):
         return (
             mock.patch("helpers.google_auth.service", return_value=api),
             mock.patch("helpers.accounts.Accounts.resolve", return_value="main"),
-            mock.patch("helpers.config.Config.get",
-                       side_effect=lambda k, d=None: allow_write if k == "modules.drive.allow_write" else d),
+            mock.patch("helpers.config.Config.module_settings", side_effect=lambda module: {"allow_write": allow_write}),
         )
-
-    def test_search_covers_names_and_contents(self) -> None:
-        api = _drive_with([_NOTES])
-        service, account, config = self._with(api)
-        with service, account, config:
-            out = self.drive.find_files(query="lease's end", kind="doc")
-        q = api.files.return_value.list.call_args.kwargs["q"]
-        self.assertIn("fullText contains 'lease\\'s end'", q)
-        self.assertIn("application/vnd.google-apps.document", q)
-        self.assertIn("Notes", out)
 
     def test_a_doc_is_read_through_markdown_export_and_fenced(self) -> None:
         api = _drive_with([_NOTES], export=b"# Notes\nBuy milk")

@@ -14,7 +14,7 @@ import os
 import typing
 
 from helpers import accounts
-from helpers.accounts import CREDENTIALS_FILE, Accounts, SignInNeeded  # noqa: F401  (re-exported)
+from helpers.accounts import CREDENTIALS_FILE, Accounts, SignInNeeded
 
 _API = "https://www.googleapis.com/auth/"
 _IDENTITY = ["openid", _API + "userinfo.email"]
@@ -36,10 +36,6 @@ _MODULE_SCOPES: typing.Dict[str, typing.Tuple[typing.List[str], typing.List[str]
 MODULES = tuple(_MODULE_SCOPES)
 _WRITE_SCOPES = {scope for _, extra, _ in _MODULE_SCOPES.values() for scope in extra}
 
-# Consent happens in a browser at human speed: long enough for a password and a
-# phone code, short enough that an abandoned sign-in does not hang forever.
-_CONSENT_TIMEOUT_SECONDS = 180
-
 _services: typing.Dict[typing.Tuple[str, str, str], typing.Any] = {}
 
 
@@ -51,8 +47,8 @@ def unavailable() -> str:
         return "No Google feature (Gmail, Calendar, Drive, Contacts) is switched on, so there is nothing to sign in to."
     if not os.path.exists(CREDENTIALS_FILE):
         return (
-            "credentials/google_credentials.json is missing — run "
-            "'python setup.py configure' to add Google first."
+            "The Google sign-in file (credentials/google_credentials.json) is missing. "
+            "The README's Google section shows how to get it; install.bat then files it away."
         )
     return ""
 
@@ -135,8 +131,8 @@ def _consent(name: str, scopes: typing.Set[str]) -> typing.Any:
 
     if not os.path.exists(CREDENTIALS_FILE):
         raise SignInNeeded(
-            "credentials/google_credentials.json is missing — run 'python setup.py "
-            "configure' to add Google."
+            "The Google sign-in file (credentials/google_credentials.json) is missing. "
+            "The README's Google section shows how to get it; install.bat then files it away."
         )
     # Google answers with every scope ever granted when include_granted_scopes is
     # set; oauthlib treats that difference as an error unless told otherwise.
@@ -145,7 +141,7 @@ def _consent(name: str, scopes: typing.Set[str]) -> typing.Any:
     hint = Accounts.record(name).get("email") or None
     creds = flow.run_local_server(
         port=0,
-        timeout_seconds=_CONSENT_TIMEOUT_SECONDS,
+        timeout_seconds=accounts.CONSENT_TIMEOUT_SECONDS,
         # Ask again even when Google remembers an earlier grant, or no refresh
         # token comes back and the sign-in dies within the hour.
         prompt="consent",

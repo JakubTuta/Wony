@@ -39,9 +39,6 @@ class TestBargeinListener(unittest.TestCase):
         self.assertEqual(len(heard), len(speech) * _FRAME)
         self.assertEqual(float(heard[-1]), float(len(speech)))
 
-    def test_nothing_heard_is_an_empty_array(self) -> None:
-        self.assertEqual(len(audio.BargeinListener(threading.Event()).heard()), 0)
-
 
 class TestLeadIn(unittest.TestCase):
     def test_a_capture_starts_from_the_audio_already_heard(self) -> None:

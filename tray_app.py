@@ -91,29 +91,57 @@ def _load_icon_image():
     return _make_icon_image("idle")
 
 
+def _message_box(title: str, text: str, error: bool = False) -> None:
+    """A native dialog: under pythonw nothing prints, so this is how a problem reaches the user."""
+    try:
+        import ctypes
+
+        ctypes.windll.user32.MessageBoxW(0, text, title, 0x10 if error else 0x40)  # type: ignore[attr-defined]
+    except Exception:
+        pass
+
+
 def run_tray() -> None:
+    """Run the tray. A crash is written to logs/ and shown in a dialog: started from
+    Wony.bat there is no console, so it would otherwise look like nothing happened."""
+    try:
+        _run_tray()
+    except Exception as exc:
+        import traceback
+
+        from helpers.paths import repo_path
+
+        path = repo_path("logs", "startup_error.txt")
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(traceback.format_exc())
+            details = f"\n\nThe details are in {path}"
+        except OSError:
+            details = ""
+        _message_box(
+            "Wony — Problem",
+            f"Wony hit a problem and stopped:\n\n{exc}\n\n"
+            f"If you edited config.yaml or .env by hand, check what you changed.{details}",
+            error=True,
+        )
+        raise
+
+
+def _run_tray() -> None:
     try:
         import pystray
     except ImportError:
-        print(
-            "pystray not installed. Run: pip install -r requirements/tray.txt",
-            file=sys.stderr,
+        _message_box(
+            "Wony — Problem",
+            "A piece Wony needs for its tray icon is missing. Double-click install.bat to add it.",
+            error=True,
         )
         sys.exit(1)
 
     # Single-instance guard
     if not instance.acquire():
-        try:
-            import ctypes
-
-            ctypes.windll.user32.MessageBoxW(  # type: ignore[attr-defined]
-                0,
-                "Wony is already running in the system tray.",
-                "Wony",
-                0x40,  # MB_ICONINFORMATION
-            )
-        except Exception:
-            pass
+        _message_box("Wony", "Wony is already running in the system tray.")
         return
 
     # Determine run flags from config (must call Config.load before import Employer)
@@ -139,17 +167,7 @@ def run_tray() -> None:
             quiet=True,
         )
     except BootstrapError as e:
-        try:
-            import ctypes
-
-            ctypes.windll.user32.MessageBoxW(  # type: ignore[attr-defined]
-                0,
-                f"Wony failed to start:\n\n{e}\n\nCheck your .env and config.yaml.",
-                "Wony — Startup Error",
-                0x10,  # MB_ICONERROR
-            )
-        except Exception:
-            pass
+        _message_box("Wony — Problem", f"Wony failed to start:\n\n{e}\n\nCheck your .env and config.yaml.", error=True)
         return
 
     # Hook the exit job so "exit" spoken via wake word properly tears down the tray

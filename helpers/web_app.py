@@ -715,7 +715,7 @@ def build_app() -> FastAPI:
         except ImportError:
             raise HTTPException(
                 status_code=500,
-                detail="Voice isn't installed. Run install.bat again and tick Voice I/O.",
+                detail="Voice isn't installed. Run install.bat again and tick Voice.",
             )
         except Exception as e:
             raise HTTPException(status_code=500, detail=f"Couldn't turn that into text: {e}")

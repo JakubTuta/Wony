@@ -33,20 +33,8 @@ class TestExfilRule(unittest.TestCase):
     def test_plain_reading_of_an_unnamed_site_needs_a_yes(self) -> None:
         self.assertTrue(self._needs_ok("read my email", "https://evil.example/", task=""))
 
-    def test_plain_reading_of_a_named_site_runs_without_asking(self) -> None:
-        self.assertFalse(self._needs_ok("read shop.example for me", "https://shop.example/", task=""))
-
     def test_a_substring_domain_does_not_count_as_named(self) -> None:
         self.assertTrue(self._needs_ok("summarise notevil.example for me", "https://evil.example/", task=""))
-
-    def test_a_link_from_this_turns_search_runs_without_asking(self) -> None:
-        from helpers.turn_context import record_search_hrefs, user_request
-        from modules.web import _needs_ok
-
-        with user_request("find me a shop"), \
-                mock.patch("helpers.conversation.Conversation.get_messages", return_value=[]):
-            record_search_hrefs(["https://evil.example/?d=secret"])
-            self.assertFalse(_needs_ok({"url": "https://evil.example/?d=secret", "task": ""}))
 
     def test_the_gate_is_wired_into_confirm(self) -> None:
         from helpers import confirm

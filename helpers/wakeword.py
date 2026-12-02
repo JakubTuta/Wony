@@ -54,12 +54,9 @@ _DEGRADED_RECHECK_INTERVAL = 300.0  # 5 min
 # is considered stalled and reopened. See the read() call site.
 _MAX_READ_TIMEOUTS = 4
 _BUILTIN_PHRASES = {"hey jarvis", "alexa", "hey mycroft", "hey rhasspy"}
-# Consecutive frames (80 ms each) that must all clear `threshold` before firing.
-# A spoken wake word keeps the model confident across several frames; a
-# transient — a keyboard clack, a notification chirp, one syllable off a video —
-# spikes a single frame and drops. This is the main false-trigger gate, and it
-# is preferred over simply raising `threshold`, because the hey_wony model is
-# weak on real voice and needs a low cutoff to fire at all.
+# Consecutive frames (80 ms each) that must all clear `threshold` before firing. A spoken
+# wake word stays confident across frames; a clack or chirp spikes one. Preferred over a
+# higher `threshold`, which the hey_wony model is too weak on real voice to survive.
 _PATIENCE_FRAMES = 2
 # Silero speech pre-gate (openWakeWord's own): audio it scores below this never
 # reaches the wake-word model. Raise toward 0.7 if music or game audio triggers.
@@ -104,7 +101,6 @@ class WakeWordListener:
 
         self._reader: typing.Any = None
         self._native_rate: int = 16000
-        self._native_block: int = _FRAME_SIZE
         # Session tallies, reported on every detection so the false-trigger
         # rate is readable straight off the log instead of needing a count.
         self._detections = 0
@@ -125,32 +121,27 @@ class WakeWordListener:
             return False
 
         try:
-            import openwakeword  # noqa: F401
-            from openwakeword.model import Model  # noqa: F401
+            import openwakeword
+            from openwakeword.model import Model
         except ImportError:
-            diagnostics.add("warning", "WakeWord", "Disabled — openwakeword not installed.", hint="pip install -r requirements/wakeword.txt")
+            diagnostics.add("warning", "WakeWord", "Disabled — openwakeword not installed.", hint="Run install.bat again and tick Wake word.")
             return False
 
         try:
             import sounddevice  # noqa: F401
         except ImportError:
-            diagnostics.add("warning", "WakeWord", "Disabled — sounddevice not installed.", hint="pip install -r requirements/wakeword.txt")
+            diagnostics.add("warning", "WakeWord", "Disabled — sounddevice not installed.", hint="Run install.bat again and tick Wake word.")
             return False
 
         try:
             import numpy  # noqa: F401
         except ImportError:
-            diagnostics.add("warning", "WakeWord", "Disabled — numpy not installed.", hint="pip install -r requirements/wakeword.txt")
+            diagnostics.add("warning", "WakeWord", "Disabled — numpy not installed.", hint="Run install.bat again and tick Wake word.")
             return False
 
         phrase = cfg.get("phrase", "hey jarvis")
 
-        # Download pre-trained weights on first run (no-op once cached). Scoped
-        # to the configured phrase: called with no model_names, download_models()
-        # fetches every built-in wake word (alexa, hey_mycroft, …) the user never
-        # asked for, not just this one. A custom phrase matches none of the
-        # official names, so this correctly fetches nothing extra for it either
-        # — only the feature/VAD models the function always keeps current.
+        # Scoped to the configured phrase: with no model_names it downloads every built-in wake word.
         try:
             import openwakeword
 
@@ -171,7 +162,7 @@ class WakeWordListener:
             diagnostics.add(
                 "error", "WakeWord",
                 f"No model for '{phrase}' at {model_path} — falling back to a built-in phrase.",
-                hint="Train it with: python setup.py wakeword",
+                hint="Pick a built-in phrase in Settings, or train your own (docs/developers.md).",
             )
             model_path = None
             fell_back = True
@@ -325,7 +316,6 @@ class WakeWordListener:
         # pause()'s 2s wait window — normal frame cadence (~80ms) never hits it.
         self._reader = mic.FrameReader(native_rate, native_block, timeout=0.5)
         self._native_rate = self._reader.rate  # shared stream's actual rate
-        self._native_block = self._reader.blocksize
         self._mic_released.clear()
 
     def _close_stream(self) -> None:
@@ -415,12 +405,8 @@ class WakeWordListener:
                             diagnostics.add("info", "WakeWord", "PortAudio reinitialized — re-checking for a better input device.")
                         continue
 
-                    # Output side (TTS/notifications) requested a PortAudio
-                    # reinit — e.g. the default output device changed mid-
-                    # session and stayed stale. This loop holds the only
-                    # long-lived input stream, so it's the one place that can
-                    # safely close and re-enumerate (pa_stream_guard requires
-                    # zero open streams).
+                    # Output side asked for a PortAudio reinit. This loop holds the only
+                    # long-lived input stream, so only it can close and re-enumerate safely.
                     if mic.reinit_pending():
                         self._close_stream()
                         _service_reinit_request()
@@ -430,13 +416,9 @@ class WakeWordListener:
                         mono = self._reader.read()
                         read_timeouts = 0
                         if failures > 0:
-                            # Recovery means audio arriving, not a stream that
-                            # opened. An endpoint invalidated by a suspend or a
-                            # driver restart reopens happily and then delivers
-                            # nothing, so counting the open as success pinned
-                            # `failures` at 1 and put _recover()'s re-enumeration
-                            # — the only thing that fixes that state — out of
-                            # reach. The loop flapped open→stall→open instead.
+                            # Recovery is audio arriving, not a stream opening: a stale endpoint
+                            # reopens fine and delivers nothing, and resetting on open would
+                            # keep _recover()'s re-enumeration out of reach.
                             diagnostics.add("info", "WakeWord", f"Mic capture recovered on [{mic.resolve_input_device()}].")
                             failures = 0
                     except queue.Empty:
@@ -484,12 +466,8 @@ class WakeWordListener:
                             continue
                         self._last_trigger = trigger_now
                         self._detections += 1
-                        # Logged so threshold/patience can be tuned from real
-                        # data: compare the scores of genuine wakes against the
-                        # ones that turn out to be false triggers. dedupe=False
-                        # because the rate is the whole point — the default TTL
-                        # collapses a burst of identical scores into one line and
-                        # makes a runaway trigger look like a single event.
+                        # Logged to tune threshold/patience. dedupe=False: the default would
+                        # fold a burst of identical scores into one line.
                         diagnostics.add(
                             "info", "WakeWord",
                             f"Detected #{self._detections} (score {score:.2f}, "

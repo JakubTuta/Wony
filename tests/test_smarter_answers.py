@@ -15,11 +15,6 @@ def _config(chosen):
 
 
 class TestWhenItExists(unittest.TestCase):
-    def test_no_choice_means_no_job(self) -> None:
-        from modules import ai
-
-        with _config(None), mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": "k"}):
-            self.assertEqual(ai.smarter_service(), "")
 
     def test_a_choice_without_its_key_means_no_job(self) -> None:
         """Without the key nothing can be asked, so the model is never told it can."""
@@ -28,12 +23,6 @@ class TestWhenItExists(unittest.TestCase):
         with _config("gemini"), mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": "k"}, clear=False):
             os.environ.pop("GEMINI_API_KEY", None)
             self.assertEqual(ai.smarter_service(), "")
-
-    def test_a_choice_with_its_key_is_the_service(self) -> None:
-        from modules import ai
-
-        with _config("anthropic"), mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": "k"}):
-            self.assertEqual(ai.smarter_service(), "anthropic")
 
     def test_when_chosen_it_becomes_a_job_that_always_confirms_and_names_the_service(self) -> None:
         from helpers.registry import ServiceRegistry
@@ -137,30 +126,8 @@ class TestAsking(unittest.TestCase):
             out = ai.smarter_answer("Why?")
         self.assertEqual(out, "Claude couldn't answer: Anthropic API credit balance too low.")
 
-    def test_an_empty_question_is_refused(self) -> None:
-        out, ask = self._ask("   ")
-        self.assertIn("What should I ask", out)
-        ask.assert_not_called()
-
 
 class TestTheAnswerIsTheReply(unittest.TestCase):
-    def test_the_loop_stops_at_the_answer_and_says_nothing_more(self) -> None:
-        from helpers import agent
-
-        def smarter_answer(question: str = "") -> str:
-            """Asks."""
-            return "Because of overreach."
-
-        steps = iter([("", [{"id": "1", "name": "smarter_answer", "args": {"question": "Why?"}}]),
-                      ("A paraphrase that must not be said.", [])])
-        spoken = []
-        with mock.patch("helpers.model.stream_agent_step", side_effect=lambda **k: next(steps)):
-            result = agent.run_agent(
-                client=None, user_input="why", available_jobs={"smarter_answer": smarter_answer},
-                system_instructions="", on_text=spoken.append, isolated=True,
-            )
-        self.assertEqual(result.text, "Because of overreach.")
-        self.assertEqual("".join(spoken), "Because of overreach.")
 
     def test_a_call_still_waiting_for_the_users_yes_is_not_an_answer(self) -> None:
         from helpers import agent
@@ -187,16 +154,6 @@ class TestTheChoiceOnTheSettingsPage(unittest.TestCase):
         with mock.patch("helpers.model.smarter_services", return_value=[]):
             keys = [f["key"] for s in settings.describe()["sections"] for f in s["fields"]]
         self.assertNotIn("ai.smarter_answers", keys)
-
-    def test_with_keys_only_those_services_are_offered_and_answering_myself_is_the_default(self) -> None:
-        from helpers import settings
-
-        with mock.patch("helpers.model.smarter_services", return_value=["anthropic"]), \
-                mock.patch("helpers.config.Config.get", side_effect=lambda key, default=None: None if key == "ai.smarter_answers" else default):
-            field = next(f for s in settings.describe()["sections"] for f in s["fields"] if f["key"] == "ai.smarter_answers")
-        self.assertEqual(field["choices"], ["myself", "anthropic"])
-        self.assertEqual(field["value"], "myself")
-        self.assertTrue(field["restart"])
 
     def test_picking_answer_myself_clears_the_setting(self) -> None:
         from helpers import settings

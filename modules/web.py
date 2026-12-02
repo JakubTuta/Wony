@@ -22,7 +22,7 @@ def _web_requirement() -> Requirement:
         # duckduckgo-search, which is no longer maintained under the old name.
         pip_modules=["ddgs"],
         setup_hint=(
-            "Run install.bat again and tick Web search + URL fetch. "
+            "Run install.bat again and tick Web search and page reading. "
             "Optional: paste a Tavily key here for better search results."
         ),
     )
@@ -123,7 +123,7 @@ def _needs_ok(args: typing.Dict[str, typing.Any]) -> bool:
     module_name="web",
     requires=Requirement(
         pip_modules=["httpx"],
-        setup_hint="Run install.bat again and tick Web search + URL fetch.",
+        setup_hint="Run install.bat again and tick Web search and page reading.",
     ),
     summary="Read a web page, or click through it to find something",
     confirms=_needs_ok,
@@ -163,8 +163,8 @@ def _start_task(url: str, task: str) -> str:
 
     if not browser.available():
         return (
-            "Clicking through pages needs the browser feature: run python setup.py "
-            "and tick 'Web browsing'. I can still read the page without a task."
+            "Clicking through pages needs the Web browsing feature: run install.bat again "
+            "and tick it. I can still read the page without a task."
         )
     if BackgroundJobs.is_running(_BROWSE_JOB):
         return "I'm already working through a page. Ask me to stop background jobs to cancel it."

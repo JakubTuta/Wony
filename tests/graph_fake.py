@@ -61,9 +61,6 @@ class FakeGraph:
     def to(self, method: str, contains: str) -> typing.List[Call]:
         return [c for c in self.calls if c.method == method and contains in c.url]
 
-    def urls(self) -> typing.List[str]:
-        return [f"{c.method} {c.url}" for c in self.calls]
-
 
 class GraphCase(unittest.TestCase):
     """A Microsoft account called "me" (me@outlook.com) and a FakeGraph."""
