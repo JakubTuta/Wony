@@ -183,6 +183,9 @@ _FIELDS: typing.List[typing.Tuple[str, typing.List[Field]]] = [
         Field("modules.maps.travel_mode", "How you usually get around", "choice",
               "Used when you ask how long it takes to get somewhere.",
               choices=("car", "public transport", "walking", "cycling"), module="maps"),
+        Field("modules.spotify.device", "Play Spotify on", "choice",
+              "Where music starts. You can also switch it from the player while "
+              "something is playing.", module="spotify"),
         Field("modules.calendar.work_start_hour", "Working day starts", "number",
               "Used when finding free time.", minimum=0, maximum=23, step=1,
               module=("calendar", "outlook_calendar")),
@@ -206,7 +209,21 @@ _BY_KEY = {field.key: field for section in _FIELDS for field in section[1]}
 
 # Choice fields where null in config.yaml means "decide for me", and the word
 # the screen shows for it.
-_NULL_CHOICE = {"ai.provider": "auto", "ai.smarter_answers": "myself"}
+_NULL_CHOICE = {
+    "ai.provider": "auto",
+    "ai.smarter_answers": "myself",
+    "modules.spotify.device": "This device",
+}
+
+
+def _spotify_devices() -> typing.List[str]:
+    from helpers.registry import ServiceRegistry
+
+    spotify = ServiceRegistry.get_service_instance("spotify")
+    try:
+        return spotify.device_names() if spotify else []
+    except Exception:
+        return []  # Spotify unreachable: only the current choice is offered
 
 
 def _smarter_services() -> typing.List[str]:
@@ -252,6 +269,8 @@ def _choices_for(field: Field, value: typing.Any) -> typing.List[str]:
     if field.key == "ai.smarter_answers":
         # Only what can be done: a service without a key is not offered.
         choices = ["myself"] + _smarter_services()
+    if field.key == "modules.spotify.device":
+        choices = [_NULL_CHOICE[field.key]] + _spotify_devices()
     current = "" if value is None else str(value)
     if current and current not in choices:
         choices.append(current)

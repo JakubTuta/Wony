@@ -18,8 +18,9 @@ _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _REPO_ROOT)
 
 # server.port: only for a port clash; the default works, and nobody picks a free
-# port by guessing. The Telegram owner is set by pairing, never typed in.
-_NOT_ASKED = {"server.port", "modules.telegram.owner"}
+# port by guessing. The Telegram owner is set by pairing, never typed in. The
+# Spotify device can only be picked from what Spotify lists once signed in.
+_NOT_ASKED = {"server.port", "modules.telegram.owner", "modules.spotify.device"}
 
 
 def _load_setup():

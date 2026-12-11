@@ -268,7 +268,7 @@ def build_fixture_app(origin: str = "") -> FastAPI:
         "music": {"active": True, "is_playing": True, "title": "Everything In Its Right Place",
                   "artist": "Radiohead", "album": "Kid A", "art_url": origin + "/art.png" if origin else None, "progress_ms": 61000,
                   "duration_ms": 251000, "shuffle": False, "liked": True, "device": "Kitchen", "volume": 40},
-        "music_library": {"devices": [{"name": "Kitchen", "active": True}, {"name": "Bedroom", "active": False}],
+        "music_library": {"devices": [{"name": "Kitchen", "selected": True}, {"name": "Bedroom", "selected": False}],
                           "playlists": [{"name": "Morning"}, {"name": "Focus"}, {"name": "Dinner"},
                                         {"name": "Roadtrip"}]},
         "accounts": {"accounts": [
@@ -286,6 +286,8 @@ def build_fixture_app(origin: str = "") -> FastAPI:
     def art() -> Response:
         return Response(_cover_png(), media_type="image/png")
 
+    state["panels"] = panels  # a test swaps one to see another state
+
     @app.get("/api/panel/{key}")
     def panel(key: str) -> dict:
         return panels[key]
@@ -294,6 +296,11 @@ def build_fixture_app(origin: str = "") -> FastAPI:
     def control(body: dict) -> dict:
         state["posted"].append(("control", body))
         return {"ok": True, "text": "Done."}
+
+    @app.post("/api/music/device")
+    def music_device(body: dict) -> dict:
+        state["posted"].append(("music-device", body))
+        return {"text": "Music plays on " + body["name"] + "."}
 
     @app.get("/api/devices/map")
     def get_map() -> dict:

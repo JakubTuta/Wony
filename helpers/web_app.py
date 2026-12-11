@@ -84,6 +84,10 @@ class DeviceControlRequest(BaseModel):
     option: str = ""
 
 
+class MusicDeviceRequest(BaseModel):
+    name: str
+
+
 class MapPlacement(BaseModel):
     entity_id: str
     # Fractions of the floor plan, so they survive any screen size.
@@ -479,6 +483,23 @@ def build_app() -> FastAPI:
 
         logger.log_function_response("control_device", text[:200], "[web]")
         return {"ok": ok, "text": text}
+
+    @app.post("/api/music/device")
+    def choose_music_device(req: MusicDeviceRequest) -> typing.Dict[str, str]:
+        """Pick the Spotify device music plays on. Not /api/invoke on purpose: the
+        choice is the user's own and no job lets the assistant read or set it."""
+        from helpers.logger import logger
+        from helpers.registry import ServiceRegistry
+
+        spotify = ServiceRegistry.get_service_instance("spotify")
+        if spotify is None:
+            raise HTTPException(status_code=503, detail="Spotify is not running.")
+        try:
+            text = spotify.choose_device(req.name)
+        except Exception as e:
+            logger.log_error(str(e), "web_music_device")
+            raise HTTPException(status_code=502, detail=str(e))
+        return {"text": text}
 
     # The Smart home map: one floor plan, and where devices sit on it.
 

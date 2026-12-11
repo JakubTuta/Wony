@@ -347,12 +347,15 @@ This device.
 3. Paste the client ID and secret when setup asks — it opens a browser once to
    connect your account (on the panel, with a keyboard, like the Google sign-in)
 
-You get a music screen with cover art, play controls and volume. The sound comes
-out of whichever speaker Spotify is playing on.
+You get a music screen with cover art, play controls and volume. Music starts
+on the Pi itself when raspotify (below) is installed, otherwise on whichever
+Spotify device is playing. To use another, tap it on the music screen or choose
+**Play Spotify on** under Settings → This device. The choice is yours alone: the
+assistant cannot see or change it.
 
 To play the music on the Pi itself, install
-[raspotify](https://dtcooper.github.io/raspotify/) and then pick the device by
-name in any Spotify app:
+[raspotify](https://dtcooper.github.io/raspotify/); it shows up in Spotify
+under the Pi's name:
 
 ```bash
 sudo apt-get -y install curl && curl -sL https://dtcooper.github.io/raspotify/install.sh | sh

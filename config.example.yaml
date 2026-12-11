@@ -113,6 +113,10 @@ modules:
   maps:
     # How you usually get around: car, public transport, walking or cycling.
     travel_mode: "car"
+  spotify:
+    # Which device music plays on, by the name Spotify shows for it. Leave empty
+    # for the device Wony runs on.
+    device: null
   telegram:
     # The chat Wony answers. Leave empty: Settings shows a code, and the first
     # chat to send it to your bot is paired. Clear it to pair again.

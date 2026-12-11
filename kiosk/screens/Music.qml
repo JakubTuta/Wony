@@ -47,6 +47,19 @@ Item {
         })
     }
 
+    // Not a job: the device is the user's own choice, and the assistant never sees it.
+    function chooseDevice(name) {
+        Api.chooseMusicDevice(name, function (result) {
+            if (!result.ok)
+                Ui.toast(result.text)
+            Live.library.refresh()
+            refreshLater.restart()
+        })
+    }
+
+    // The list on screen is at most five minutes old otherwise.
+    Component.onCompleted: Live.library.refresh()
+
     Connections {
         target: Live.music
         function onDataChanged() {
@@ -105,6 +118,11 @@ Item {
             lh: 1.4
             text: "Start something on any Spotify device — or run a routine that does — and it shows up here."
         }
+        DevicePicker {
+            width: parent.width
+            devices: root.devices
+            onChosen: function (name) { root.chooseDevice(name) }
+        }
     }
 
     Item {
@@ -124,46 +142,10 @@ Item {
                 source: root.track && root.track.art_url ? root.track.art_url : ""
             }
 
-            Txt {
-                text: "PLAYING ON"
-                color: Theme.muted
-                font.pixelSize: 15
-                font.weight: Font.DemiBold
-                font.letterSpacing: 1.5
-            }
-
-            Flow {
+            DevicePicker {
                 width: parent.width
-                spacing: 10
-
-                Repeater {
-                    model: root.devices
-
-                    Pressable {
-                        id: device
-                        required property var modelData
-                        height: 60
-                        width: deviceName.implicitWidth + 40
-                        radius: 30
-                        color: modelData.active ? Theme.text : Theme.surface
-                        onClicked: root.act("control_playback", { action: "transfer", value: modelData.name })
-
-                        Txt {
-                            id: deviceName
-                            anchors.centerIn: parent
-                            text: device.modelData.name
-                            color: device.modelData.active ? Theme.panel : Theme.text
-                            font.pixelSize: 18
-                            font.weight: Font.DemiBold
-                        }
-                    }
-                }
-                Txt {
-                    visible: root.devices.length === 0
-                    text: "No devices found."
-                    color: Theme.muted
-                    font.pixelSize: 16
-                }
+                devices: root.devices
+                onChosen: function (name) { root.chooseDevice(name) }
             }
         }
 

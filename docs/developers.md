@@ -85,6 +85,7 @@ is a change to both branches.
 | `POST /api/chat`, `GET /api/chat/history`, `POST /api/chat/clear`, `WS /api/ws` | A sentence in, a turn out; the socket streams it |
 | `GET /api/panels`, `GET /api/panel/{key}` | Structured data for a screen, read-only                             |
 | `POST /api/devices/control`            | One Home Assistant device by exact id                                  |
+| `POST /api/music/device`               | Pick the Spotify device by name; not a job, so the model never sees it |
 | `GET /api/notifications`, `POST /api/notifications/{id}/ack`, `POST /api/notifications/ack-all` | The bell |
 | `GET/POST /api/settings`, `POST /api/data/wipe` | Settings the UI may show and write; wiping the data           |
 

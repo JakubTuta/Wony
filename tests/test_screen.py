@@ -58,6 +58,9 @@ LAMP_ON_THE_MAP = (488, 300)
 MAP_CENTRE = (640, 422)
 FIRST_ROW = (600, 264)
 LEVEL_PLUS = (1184, 348)
+# The Bedroom chip of the Spotify device picker, while playing and while idle.
+BEDROOM_PLAYING = (202, 524)
+BEDROOM_IDLE = (242, 470)
 
 # Not QML problems: the offscreen platform has no system font directory.
 _HARMLESS = ("Cannot find font directory", "Note that Qt no longer ships fonts")
@@ -204,6 +207,27 @@ class TestPanel(unittest.TestCase):
         self.tap((1246, 231))  # its X
         self.tap(SETTINGS_SLEEP)  # the sleep sheet
 
+        self.assertEqual(self.qml_problems(), [])
+
+    def test_choosing_a_spotify_device_is_not_a_job_the_assistant_can_see(self) -> None:
+        self.tap(NAV["music"], 1000)
+        self.tap(BEDROOM_PLAYING)
+        self.pump_until(lambda: self.state["posted"], "the choice never reached the API")
+        self.assertEqual(self.state["posted"], [("music-device", {"name": "Bedroom"})])
+        self.assertEqual(self.qml_problems(), [])
+
+    def test_a_spotify_device_can_be_chosen_while_nothing_is_playing(self) -> None:
+        """The moment you want to pick one is before starting anything."""
+        real = self.state["panels"]["music"]
+        self.state["panels"]["music"] = {"active": False}
+        try:
+            # The music panel is re-read every 5 s.
+            self.tap(NAV["music"], 6500)
+            self.tap(BEDROOM_IDLE)
+            self.pump_until(lambda: self.state["posted"], "the choice never reached the API")
+        finally:
+            self.state["panels"]["music"] = real
+        self.assertEqual(self.state["posted"], [("music-device", {"name": "Bedroom"})])
         self.assertEqual(self.qml_problems(), [])
 
     def test_tapping_a_light_toggles_it_through_the_api(self) -> None:

@@ -124,6 +124,11 @@ class MapsSettings(BaseModel):
     travel_mode: str = "car"
 
 
+class SpotifySettings(BaseModel):
+    # Name of the Spotify device music starts on; null is the device Wony runs on.
+    device: typing.Optional[str] = None
+
+
 class TelegramSettings(BaseModel):
     # The one Telegram chat Wony answers, filled in when pairing succeeds. A
     # hand-typed YAML number would otherwise be rejected as not-a-string.
@@ -148,6 +153,7 @@ class ModulesSettings(BaseModel):
     todo: TodoSettings = Field(default_factory=TodoSettings)
     onedrive: OnedriveSettings = Field(default_factory=OnedriveSettings)
     maps: MapsSettings = Field(default_factory=MapsSettings)
+    spotify: SpotifySettings = Field(default_factory=SpotifySettings)
     telegram: TelegramSettings = Field(default_factory=TelegramSettings)
 
 

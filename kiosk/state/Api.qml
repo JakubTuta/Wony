@@ -102,6 +102,17 @@ QtObject {
         })
     }
 
+    // Moves music to the named Spotify device and remembers the choice.
+    // done({ ok, text })
+    function chooseMusicDevice(name, done) {
+        request("POST", "/music/device", { name: name }, function (status, data) {
+            if (status === 200 && data)
+                done({ ok: true, text: data.text || "" })
+            else
+                done({ ok: false, text: _detail(status, data) })
+        })
+    }
+
     // The Smart home map: { image: { url, width, height } | null, placements }.
     // done({ data, error })
     function fetchHomeMap(done) {
