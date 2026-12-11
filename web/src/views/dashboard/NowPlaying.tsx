@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Music as MusicIcon, Pause, Play, SkipBack, SkipForward } from 'lucide-react';
-import { fetchPanel } from '../../api';
-import type { NowPlaying as NowPlayingData } from '../../api';
+import { chooseMusicDevice, fetchPanel } from '../../api';
+import type { MusicDevices, NowPlaying as NowPlayingData } from '../../api';
 import { useWony } from '../../lib/wonyContext';
 import { Gated } from '../../components/ModuleGate';
 import { CARD, SectionLabel } from '../../components/ui';
@@ -19,6 +19,8 @@ export function NowPlaying() {
   const [error, setError] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [drift, setDrift] = useState(0);
+  const [devices, setDevices] = useState<MusicDevices['devices']>([]);
+  const [note, setNote] = useState<string | null>(null);
   const lastFetch = useRef(0);
 
   const refresh = useCallback(() => {
@@ -31,11 +33,18 @@ export function NowPlaying() {
     });
   }, []);
 
+  // Not polled with the song: it is one more Spotify request, and the list only
+  // matters while someone is choosing.
+  const refreshDevices = useCallback(() => {
+    fetchPanel<MusicDevices>('music_devices').then((result) => setDevices(result.data?.devices ?? []));
+  }, []);
+
   useEffect(() => {
     refresh();
+    refreshDevices();
     const poll = setInterval(refresh, POLL_MS);
     return () => clearInterval(poll);
-  }, [refresh]);
+  }, [refresh, refreshDevices]);
 
   useEffect(() => {
     if (!state?.is_playing) return;
@@ -45,6 +54,14 @@ export function NowPlaying() {
 
   const act = (action: string) => {
     runJob('control_playback', { action }, { from: 'Dashboard' }).finally(() => setTimeout(refresh, 400));
+  };
+
+  // Not a job: the device is the user's own choice, and the assistant never sees it.
+  const choose = async (name: string) => {
+    const result = await chooseMusicDevice(name);
+    setNote(result.ok ? null : result.text);
+    refreshDevices();
+    setTimeout(refresh, 400);
   };
 
   const blocked = !loaded || !!error || !state?.active;
@@ -77,8 +94,23 @@ export function NowPlaying() {
       <div className={`${CARD} p-4.5 flex flex-col gap-3.5`}>
         <div className="flex justify-between items-center">
           <SectionLabel>Now playing</SectionLabel>
-          {display.device && <span className="text-xs text-muted">{display.device}</span>}
+          {devices.length > 1 ? (
+            <select
+              value={devices.find((d) => d.selected)?.name ?? ''}
+              aria-label="Play on"
+              onFocus={refreshDevices}
+              onChange={(e) => choose(e.target.value)}
+              className="text-xs text-muted rounded-lg px-2 py-1 border border-border bg-surface max-w-40"
+            >
+              {devices.map((d) => (
+                <option key={d.name} value={d.name}>{d.name}</option>
+              ))}
+            </select>
+          ) : (
+            display.device && <span className="text-xs text-muted">{display.device}</span>
+          )}
         </div>
+        {note && <p className="m-0 text-xs text-red">{note}</p>}
         <div className="flex gap-3.5 items-center">
           <div
             className="w-[84px] h-[84px] shrink-0 rounded-[10px] flex items-center justify-center overflow-hidden bg-teal-soft"

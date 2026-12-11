@@ -258,6 +258,10 @@ incomplete simply stays off — nothing crashes, and Features says what is missi
 A browser opens once to connect your account. Spotify must be open somewhere for
 playback to have a target; if it was closed, open it and ask again.
 
+Music plays on the device Wony runs on. To use another one, pick it on the Now
+playing card or under **Play Spotify on** on the Settings page. The choice is
+yours alone: the assistant cannot see or change it.
+
 ### Google — Gmail, Calendar, Drive and Contacts
 
 All four share **one sign-in per account**, and Wony asks Google only for what

@@ -196,6 +196,11 @@ export interface NowPlaying {
   volume?: number | null;
 }
 
+/** Spotify devices to play on; `selected` is where music goes now. */
+export interface MusicDevices {
+  devices: { name: string; selected: boolean }[];
+}
+
 export type Provider = 'google' | 'microsoft';
 
 /** One sign-in per account covers every module of its provider. */
@@ -262,6 +267,23 @@ export async function fetchPanel<T>(key: string): Promise<PanelResult<T>> {
     return { data: await res.json(), error: null };
   } catch {
     return { data: null, error: 'Wony is not responding.' };
+  }
+}
+
+/** Moves music to the named Spotify device and remembers the choice. */
+export async function chooseMusicDevice(name: string): Promise<{ ok: boolean; text: string }> {
+  try {
+    const res = await fetch(`${BASE}/music/device`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name }),
+    });
+    const body = await res.json().catch(() => ({}));
+    return res.ok
+      ? { ok: true, text: body.text ?? '' }
+      : { ok: false, text: body.detail ?? 'Could not change the device.' };
+  } catch {
+    return { ok: false, text: 'Wony is not responding.' };
   }
 }
 

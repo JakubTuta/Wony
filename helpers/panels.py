@@ -63,6 +63,10 @@ def _music() -> typing.Dict[str, typing.Any]:
     return _service("spotify").playback_snapshot()
 
 
+def _music_devices() -> typing.Dict[str, typing.Any]:
+    return _service("spotify").devices_snapshot()
+
+
 def _accounts() -> typing.Dict[str, typing.Any]:
     return _service("accounts").accounts_snapshot()
 
@@ -106,6 +110,7 @@ _PANELS: typing.Dict[str, _Panel] = {
     "routines": _Panel(("routines",), "Routines", _routines),
     "devices": _Panel(("home_assistant",), "Devices", _devices),
     "music": _Panel(("spotify",), "Music", _music),
+    "music_devices": _Panel(("spotify",), "Music devices", _music_devices),
     "accounts": _Panel(("accounts",), "Accounts", _accounts),
     "inbox": _Panel(("gmail", "outlook"), "Inbox", _inbox),
 }

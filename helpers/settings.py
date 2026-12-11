@@ -319,6 +319,9 @@ _FIELDS: typing.List[typing.Tuple[str, typing.List[Field]]] = [
         Field("modules.maps.travel_mode", "How you usually get around", "choice",
               "Used when you ask how long it takes to get somewhere.",
               choices=("car", "public transport", "walking", "cycling"), module="maps"),
+        Field("modules.spotify.device", "Play Spotify on", "choice",
+              "Where music starts. You can also switch it from the player while "
+              "something is playing.", module="spotify"),
         Field("modules.calendar.work_start_hour", "Working day starts", "number",
               "Used when finding free time.", minimum=0, maximum=23, step=1,
               module=("calendar", "outlook_calendar")),
@@ -408,6 +411,7 @@ _NULL_CHOICE = {
     "ai.smarter_answers": "myself",
     "voice.input_device": "Windows default",
     "voice.output_device": "Windows default",
+    "modules.spotify.device": "This device",
 }
 
 
@@ -429,9 +433,20 @@ def _services_with_a_key() -> typing.List[str]:
     return smarter_services()
 
 
+def _spotify_devices() -> typing.List[str]:
+    from helpers.registry import ServiceRegistry
+
+    spotify = ServiceRegistry.get_service_instance("spotify")
+    try:
+        return spotify.device_names() if spotify else []
+    except Exception:
+        return []  # Spotify unreachable: only the current choice is offered
+
+
 _DYNAMIC_CHOICES: typing.Dict[str, typing.Callable[[], typing.List[str]]] = {
     "voice.input_device": _device_choices("input"),
     "voice.output_device": _device_choices("output"),
+    "modules.spotify.device": _spotify_devices,
     # Only what can be done: a service without a key is not offered.
     "ai.smarter_answers": _services_with_a_key,
 }

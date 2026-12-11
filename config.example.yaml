@@ -72,7 +72,7 @@ ai:
   # reviewed and used to train Google's (a paid key isn't); Ollama runs on this
   # computer and nothing leaves it.
   provider: null
-  ollama_model: "llama3.1"  # only used with ollama
+  ollama_model: "llama3.1"  # only used with ollama; pick a model that supports tools
   history:
     max_turns: 5   # how many past exchanges Wony keeps in mind during a chat
   # When a question needs more than Wony can do well (a small model on this
@@ -179,6 +179,10 @@ modules:
   maps:
     # How you usually get around: car, public transport, walking or cycling.
     travel_mode: "car"
+  spotify:
+    # Which device music plays on, by the name Spotify shows for it. Leave empty
+    # for the device Wony runs on.
+    device: null
   mcp:
     # Let Wony start tool servers itself. These are programs that run on this
     # computer. While off it tells you the command instead.

@@ -221,7 +221,7 @@ class TestPanels(unittest.TestCase):
         try:
             Config._settings.enabled_modules = ["weather", "spotify"]
             keys = [p["key"] for p in available()]
-            self.assertEqual(keys, ["weather", "forecast", "music", "accounts"])
+            self.assertEqual(keys, ["weather", "forecast", "music", "music_devices", "accounts"])
 
             Config._settings.enabled_modules = []
             self.assertEqual([p["key"] for p in available()], ["accounts"])

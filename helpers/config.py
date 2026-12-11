@@ -172,6 +172,11 @@ class MapsSettings(BaseModel):
     travel_mode: str = "car"
 
 
+class SpotifySettings(BaseModel):
+    # Name of the Spotify device music starts on; null is the device Wony runs on.
+    device: typing.Optional[str] = None
+
+
 class McpSettings(BaseModel):
     allow_install: bool = False
 
@@ -202,6 +207,7 @@ class ModulesSettings(BaseModel):
     vault: VaultSettings = Field(default_factory=VaultSettings)
     desktop: DesktopSettings = Field(default_factory=DesktopSettings)
     maps: MapsSettings = Field(default_factory=MapsSettings)
+    spotify: SpotifySettings = Field(default_factory=SpotifySettings)
     mcp: McpSettings = Field(default_factory=McpSettings)
     telegram: TelegramSettings = Field(default_factory=TelegramSettings)
 

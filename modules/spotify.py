@@ -2,6 +2,8 @@ import base64
 import datetime
 import http.server
 import os
+import re
+import socket
 import socketserver
 import time
 import typing
@@ -12,6 +14,7 @@ import requests
 
 from helpers import net
 from helpers.cache import Cache
+from helpers.config import Config
 from helpers.decorators import capture_response, retry_on_unauthorized, treat_as_answer
 from helpers.logger import logger
 from helpers.registry import method_job, register_service
@@ -20,8 +23,9 @@ from helpers.requirements import Requirement
 auth_code = None
 
 
-class DeviceGone(Exception):
-    """Spotify answered 404: the device we aimed at is not there any more."""
+def _plain(name: str) -> str:
+    """Letters and digits only, lower case, so a hostname and a device name compare."""
+    return re.sub(r"[^a-z0-9]", "", name.lower())
 
 
 class AuthHandler(http.server.SimpleHTTPRequestHandler):
@@ -95,11 +99,6 @@ class Spotify:
             self.access_token, self.refresh_token = self._get_tokens()
             if not self.access_token or not self.refresh_token:
                 raise Exception("Failed to get access token and refresh token")
-
-        # Resolved on first use, not here: Spotify being closed at startup must
-        # not stop the module registering, or every music command stays missing
-        # until the app is restarted.
-        self.device_id: typing.Optional[str] = None
 
     @capture_response(mute=True, one_message=True)
     @retry_on_unauthorized("_refresh_access_token")
@@ -210,12 +209,10 @@ class Spotify:
     _VOLUME_STEP = 10
 
     def _volume_device(self) -> typing.Dict[str, typing.Any]:
-        """The device volume commands must read from and write to.
+        """The device that is playing, which volume must read from and write to.
 
-        Resolved live every time: self.device_id is cached for the whole
-        session, so once playback moves to another Spotify device a relative
-        change would read the new device's level and write it back to the old
-        one — the request succeeds and nothing gets louder.
+        Not _pick_device: a relative change would read the playing device's level
+        and write it to another one, so the request succeeds and nothing gets louder.
         """
         device = (self._get_playback_state() or {}).get("device") or {}
         if not device.get("id"):
@@ -224,7 +221,6 @@ class Spotify:
             raise Exception(
                 "Nothing is playing — open Spotify on your phone or computer and try again."
             )
-        self.device_id = device["id"]
         return device
 
     def _adjust_volume(self, delta: int) -> str:
@@ -265,9 +261,9 @@ class Spotify:
             )
 
         before = device.get("volume_percent")
-        # Pinned to the device we just read, not _device_call's cached id: its
-        # 404 retry can re-target another device, which would leave `before`
-        # and the confirmation below describing something else.
+        # Pinned to the device we just read, not _device_call's pick: that can be
+        # a different device, and `before` and the confirmation below would then
+        # describe something else.
         self._make_spotify_request(
             "put",
             "https://api.spotify.com/v1/me/player/volume"
@@ -319,21 +315,20 @@ class Spotify:
         self,
         action: typing.Literal[
             "toggle", "play", "pause", "next", "previous", "restart",
-            "seek", "shuffle", "repeat", "like", "unlike", "transfer",
+            "seek", "shuffle", "repeat", "like", "unlike",
         ] = "toggle",
         value: str = "",
     ) -> str:
         """
         [SPOTIFY JOB] Controls Spotify playback: play, pause, skip, go back, restart,
-        jump to a position, shuffle, repeat, like or unlike the current song, or move
-        playback to another device. This is the single tool for all of those.
+        jump to a position, shuffle, repeat, or like or unlike the current song. This
+        is the single tool for all of those.
 
         Args:
             action (str): One of: toggle (play/pause depending on current state,
                 the default), play, pause, next, previous, restart, seek, shuffle,
-                repeat, like, unlike, transfer.
-            value (str): Only for two actions — the position in seconds for "seek",
-                and the device name to play on for "transfer".
+                repeat, like, unlike.
+            value (str): Only for "seek": the position in seconds.
 
         Returns:
             str: Confirmation of what changed.
@@ -351,8 +346,6 @@ class Spotify:
             return self._seek(value)
         if act == "repeat":
             return self._cycle_repeat()
-        if act == "transfer":
-            return self._transfer_playback(value)
 
         if act in ("play", "resume", "start"):
             self._transport("put", "https://api.spotify.com/v1/me/player/play")
@@ -379,7 +372,7 @@ class Spotify:
 
         raise Exception(
             f"Unknown action '{action}'. Use toggle, play, pause, next, previous, "
-            "restart, seek, shuffle, repeat, like, unlike or transfer."
+            "restart, seek, shuffle, repeat, like or unlike."
         )
 
     def _seek(self, value: str) -> str:
@@ -410,23 +403,28 @@ class Spotify:
         )
         return self._REPEAT_SAID[wanted]
 
-    def _transfer_playback(self, name: str) -> str:
-        if not name:
-            raise Exception("Say which device to play on, e.g. value='phone'.")
-        needle = name.strip().lower()
-        devices = self._devices()
-        match = next((d for d in devices if needle in d.get("name", "").lower()), None)
+    @retry_on_unauthorized("_refresh_access_token")
+    def choose_device(self, name: str) -> str:
+        """Make `name` the device music plays on, moving what is playing there too.
+
+        Not a job: the choice is the user's, made on a screen, and the assistant
+        never reads it, sets it or sees it. `name` must be one Spotify lists now.
+        """
+        match = next((d for d in self._devices() if d.get("name") == name), None)
         if match is None:
-            known = ", ".join(d.get("name", "?") for d in devices) or "none"
-            raise Exception(f"No Spotify device called '{name}'. Available: {known}.")
-        self._make_spotify_request(
-            "put",
-            "https://api.spotify.com/v1/me/player",
-            json={"device_ids": [match["id"]], "play": True},
-        )
-        # The old device id is stale the moment playback moves.
-        self.device_id = match["id"]
-        return f"Playing on {match['name']}."
+            raise Exception(f"{name} is not open on Spotify right now.")
+
+        if (self._get_playback_state() or {}).get("is_playing"):
+            self._make_spotify_request(
+                "put",
+                "https://api.spotify.com/v1/me/player",
+                json={"device_ids": [match["id"]], "play": True},
+            )
+
+        from helpers import settings
+
+        settings.apply({"modules.spotify.device": name})
+        return f"Music plays on {name}."
 
     @capture_response(mute=True, one_message=True)
     @method_job
@@ -719,38 +717,24 @@ class Spotify:
             f"{self.client_id}:{self.client_secret}".encode()
         ).decode()
 
-    def _build_url_with_device(self, base_url: str, separator: str = "?") -> str:
-        """Build URL with device_id parameter if available"""
-        if not self.device_id:
-            self.device_id = self._get_active_devices()
-        if self.device_id:
-            return f"{base_url}{separator}device_id={self.device_id}"
-        return base_url
-
     def _device_call(
         self, method: str, base_url: str, separator: str = "?", **kwargs
     ) -> typing.Optional[requests.Response]:
-        """A player request aimed at the active device.
+        """A player request aimed at the device music plays on.
 
-        Spotify forgets a device as soon as its app closes, and the id is then
-        dead for the rest of the session. Re-resolving once on 404 is what makes
-        "play something" work again after reopening Spotify, instead of failing
-        until Wony itself is restarted.
+        Looked up on every call, never cached: Spotify forgets a device when its
+        app closes, and a choice made in Settings has to count for the next
+        command without a restart.
         """
-        try:
-            return self._make_spotify_request(
-                method, self._build_url_with_device(base_url, separator), **kwargs
+        device = self._pick_device(self._devices())
+        if device is None:
+            raise Exception(
+                "No Spotify device is available — open Spotify on your phone "
+                "or computer and try again."
             )
-        except DeviceGone:
-            self.device_id = self._get_active_devices()
-            if not self.device_id:
-                raise Exception(
-                    "No Spotify device is available — open Spotify on your phone "
-                    "or computer and try again."
-                ) from None
-            return self._make_spotify_request(
-                method, self._build_url_with_device(base_url, separator), **kwargs
-            )
+        return self._make_spotify_request(
+            method, f"{base_url}{separator}device_id={device['id']}", **kwargs
+        )
 
     def _make_spotify_request(
         self, method: str, url: str, **kwargs
@@ -776,7 +760,7 @@ class Spotify:
             # catch them and attempt a token refresh.
             status = response.status_code
             if status == 404:
-                raise DeviceGone(
+                raise Exception(
                     "Spotify device is no longer available — open Spotify and try again."
                 ) from e
             if status == 429:
@@ -809,16 +793,40 @@ class Spotify:
         )
         return response.json().get("devices", [])
 
-    def _get_active_devices(self) -> typing.Optional[str]:
-        devices = self._devices()
+    def device_names(self) -> typing.List[str]:
+        return [d.get("name", "") for d in self._devices()]
+
+    def _pick_device(
+        self, devices: typing.List[typing.Dict[str, typing.Any]]
+    ) -> typing.Optional[typing.Dict[str, typing.Any]]:
+        """The device music goes to: the one chosen in Settings, else the one Wony
+        runs on, else whichever is playing, else any. A chosen device that is not
+        open right now is skipped, not forgotten."""
         if not devices:
             return None
 
-        # Find active device or use first available
-        active_device = next(
-            (device for device in devices if device["is_active"]), devices[0]
-        )
-        return active_device.get("id")
+        chosen = Config.get("modules.spotify.device")
+        by_name = next((d for d in devices if chosen and d.get("name") == chosen), None)
+        # Spotify names a computer's player after the computer, and a Raspberry
+        # Pi's after its hostname, so the hostname inside the name is the match.
+        here = _plain(socket.gethostname())
+        on_this_machine = next((d for d in devices if here and here in _plain(d.get("name", ""))), None)
+        playing = next((d for d in devices if d.get("is_active")), None)
+        return by_name or on_this_machine or playing or devices[0]
+
+    def devices_snapshot(self) -> typing.Dict[str, typing.Any]:
+        """The devices to choose from, for the now-playing card.
+
+        Not a job: spotify_info's "devices" says the same in a sentence for the
+        chat; a picker needs rows, and which one music will go to.
+        """
+        devices = self._devices()
+        target = self._pick_device(devices)
+        return {
+            "devices": [
+                {"name": d.get("name", ""), "selected": d is target} for d in devices
+            ]
+        }
 
     def _describe_devices(self) -> str:
         devices = self._devices()

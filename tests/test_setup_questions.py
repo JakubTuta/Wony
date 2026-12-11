@@ -17,8 +17,9 @@ from unittest import mock
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _REPO_ROOT)
 
-# Set by Telegram pairing at startup, never typed in.
-_NOT_ASKED = {"modules.telegram.owner"}
+# Telegram's is set by pairing at startup; Spotify's can only be picked from the
+# devices Spotify lists once signed in, so it is chosen on the player or Settings.
+_NOT_ASKED = {"modules.telegram.owner", "modules.spotify.device"}
 
 
 def _load_setup():

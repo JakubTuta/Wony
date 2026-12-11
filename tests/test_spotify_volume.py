@@ -42,9 +42,8 @@ class TestSpotifyVolume(unittest.TestCase):
         from modules.spotify import Spotify
 
         # __new__, not __init__: the constructor runs OAuth, and none of the
-        # volume logic touches anything it sets up beyond device_id.
+        # volume logic touches anything it sets up.
         self.spotify = Spotify.__new__(Spotify)
-        self.spotify.device_id = None
         self.spotify._VOLUME_CONFIRM_DELAY = 0  # no real sleeping in tests
         self.writes: list = []
         self.device = _device()
@@ -63,20 +62,18 @@ class TestSpotifyVolume(unittest.TestCase):
 
     # ── the device the write goes to ────────────────────────────────────
 
-    def test_relative_change_targets_the_live_device_not_the_cached_one(self):
-        """The regression: device_id is cached for the session, so after playback
-        moves to another device a read/write split sent the new level to the old
-        device — a 204, and nothing gets louder."""
-        self.spotify.device_id = "stale-device-from-an-hour-ago"
+    def test_relative_change_targets_the_playing_device_not_the_chosen_one(self):
+        """The regression: reading one device's level and writing it to another
+        (the one music starts on) is a 204, and nothing gets louder."""
+        self.spotify._pick_device = lambda devices: {"id": "chosen-but-silent"}
 
         self.spotify.set_volume(direction="up")
 
         self.assertEqual(len(self.writes), 1)
         _method, url = self.writes[0]
         self.assertIn("device_id=live-device", url)
-        self.assertNotIn("stale-device", url)
+        self.assertNotIn("chosen-but-silent", url)
         self.assertIn("volume_percent=60", url)
-        self.assertEqual(self.spotify.device_id, "live-device")
 
     # ── writes that do not land ─────────────────────────────────────────
 
