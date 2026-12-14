@@ -325,12 +325,20 @@ queue behind a turn. A new entry point must take it too.
 
 - **Tiles.** A tile id is `kind` or `kind:arg` (`routine:briefing`,
   `device:light.lamp`, `timer:10`, `music`, `volume`, `sleep`). Tapping one
-  resolves straight to a job, with no model call. `helpers/kiosk.save_tiles`
+  resolves straight to a job, with no model call, except a routine (below).
+  `helpers/kiosk.save_tiles`
   validates against an explicit pattern; the endpoint never stores free text.
   Nothing is stored until the first edit: while `load_tiles()` is None, Home
   draws `starterTiles` (`lib/tiles.mjs`) from the live devices and routines, so
   a device that connects later shows up by itself. Every tile it can pick must
   also be in `candidateTiles`, or a removed one could not be added back.
+- **Routines and their answer.** A routine tile (or a Macros card) sends "run my
+  X routine" through the agent over `/api/ws`, because its steps are prose. The
+  panel has no chat, so `Ui.runRoutine` opens `ReplySheet` with what the agent
+  said; a turn error, a dropped socket (`Wony._failPending`) and an empty reply
+  each show a sentence in it too. Closing the sheet early drops a late answer.
+  Anything else that asks the assistant a question should go through the same
+  sheet, not a toast.
 - **Qt's JavaScript is older than Node's.** `lib/*.mjs` run under Qt's engine,
   which has no `flatMap` (and likely other recent array methods). `node --test`
   cannot catch that; `tests/test_screen.py` runs the real screens and fails on

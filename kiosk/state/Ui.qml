@@ -18,6 +18,11 @@ QtObject {
     // { title, sig, yesLabel, onConfirm } or null.
     property var confirmRequest: null
 
+    // { title, text, busy, failed } or null: the answer to a tap that asks the
+    // assistant something. The panel has no chat, so it gets a dialog.
+    property var reply: null
+    property int _replyId: 0
+
     // The Field that has the on-screen keyboard, and how much of the frame's
     // bottom the keyboard covers.
     property var keyTarget: null
@@ -26,6 +31,23 @@ QtObject {
     function toast(text) {
         toastText = text
         toastTimer.restart()
+    }
+
+    // Runs a routine through the agent and shows what it said, or why it could not.
+    function runRoutine(name) {
+        var mine = ++ui._replyId
+        ui.reply = { title: name, text: "", busy: true, failed: false }
+        Wony.runPrompt("run my " + name + " routine", function (res) {
+            if (ui._replyId !== mine)
+                return
+            ui.reply = { title: name, text: res.text || "Done.", busy: false, failed: !res.ok }
+        })
+    }
+
+    // Also what makes an answer that arrives later get dropped.
+    function dismissReply() {
+        ui._replyId++
+        ui.reply = null
     }
 
     function confirm(request) {

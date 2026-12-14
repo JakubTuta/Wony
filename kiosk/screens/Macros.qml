@@ -11,14 +11,6 @@ Item {
     readonly property var quickTimers: [1, 5, 10, 15, 30, 60]
     readonly property var routines: Live.routines.data ? Live.routines.data.routines : []
 
-    function runRoutine(name) {
-        Ui.toast("Running " + name)
-        Wony.runPrompt("run my " + name + " routine", function (res) {
-            if (!res.ok)
-                Ui.toast(res.text || "That did not work.")
-        })
-    }
-
     function startTimer(minutes) {
         var text = minutes + " minute timer"
         Api.invokeJob("add_reminder", { when: "in " + minutes + " minutes", text: text }, function () {
@@ -74,7 +66,7 @@ Item {
                         radius: Theme.radiusTile
                         color: Theme.surface
                         clip: true
-                        onClicked: root.runRoutine(modelData.name)
+                        onClicked: Ui.runRoutine(modelData.name)
 
                         Txt {
                             x: 24

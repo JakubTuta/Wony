@@ -91,11 +91,7 @@ Item {
     function run(action) {
         switch (action.type) {
         case "routine":
-            Ui.toast("Running " + action.name)
-            Wony.runPrompt("run my " + action.name + " routine", function (res) {
-                if (!res.ok)
-                    Ui.toast(res.text || "That did not work.")
-            })
+            Ui.runRoutine(action.name)
             break
         case "notice":
             Ui.toast(action.text)

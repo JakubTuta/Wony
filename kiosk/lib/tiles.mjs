@@ -70,7 +70,7 @@ function truncate(text, n) {
 }
 
 // What one tile shows and what a tap on it should do. Returns plain data: the
-// QML side owns toasts, confirm sheets and network calls. `action` is
+// QML side owns toasts, confirm and reply sheets and network calls. `action` is
 // { type, ... } where type is one of routine, device, timer-start, timer-cancel,
 // music, sleep, volume, notice.
 export function describeTile(id, ctx) {

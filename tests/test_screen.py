@@ -105,6 +105,7 @@ class TestPanel(unittest.TestCase):
         self.state["posted"].clear()
         self.state["tiles"] = list(screen_fixture.DEFAULT_TILES)
         self.state["map"] = None
+        self.state["reply"] = "Okay."
         self.state["seen"].clear()
 
         self.engine = QQmlApplicationEngine()
@@ -245,6 +246,30 @@ class TestPanel(unittest.TestCase):
         self.tap(ROUTINE_TILE)
         self.pump_until(lambda: self.state["posted"], "the routine never ran")
         self.assertEqual(self.state["posted"][0], ("chat", "run my good night routine"))
+
+    def test_a_routine_shows_what_the_assistant_answered_until_it_is_closed(self) -> None:
+        """The panel has no chat: a routine whose reply went nowhere looked like a
+        tap that did nothing."""
+        self.assertIsNone(self.find_item("replySheet"))
+        self.tap(ROUTINE_TILE, 900)
+        self.assertIsNotNone(self.find_item("replySheet"), "the routine's answer was not shown")
+        self.assertEqual(self.find_item("replyText").property("text"), "Okay.")
+        self.tap(ABOVE_A_SHEET, 700)
+        self.assertIsNone(self.find_item("replySheet"))
+        self.assertEqual(self.qml_problems(), [])
+
+    def test_a_long_answer_stays_in_the_frame_and_an_empty_one_still_says_something(self) -> None:
+        beside_the_card = (60, 400)
+        self.state["reply"] = "The briefing goes on and on. " * 60
+        self.tap(ROUTINE_TILE, 900)
+        self.assertLessEqual(self.find_item("replyCard").height(), 700)
+        self.tap(beside_the_card, 700)
+        self.assertIsNone(self.find_item("replySheet"))
+
+        self.state["reply"] = ""
+        self.tap(ROUTINE_TILE, 900)
+        self.assertEqual(self.find_item("replyText").property("text"), "Done.")
+        self.assertEqual(self.qml_problems(), [])
 
     def test_a_lock_asks_before_it_moves(self) -> None:
         self.tap(LOCK_TILE)

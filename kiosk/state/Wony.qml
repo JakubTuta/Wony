@@ -67,6 +67,14 @@ QtObject {
         done(result)
     }
 
+    // A dropped connection never delivers the answers still owed.
+    function _failPending(text) {
+        var waiting = _pending
+        _pending = ({})
+        for (var sid in waiting)
+            waiting[sid]({ ok: false, text: text })
+    }
+
     function _onConnect() {
         Api.fetchNotifications(function (list) {
             wony.notifications = list
@@ -81,7 +89,7 @@ QtObject {
 
     // Sends a sentence through the agent, the only way a routine runs on a panel
     // with no keyboard of its own. done({ ok, text }) fires when the reply (or a
-    // turn error) comes back.
+    // turn error, or a lost connection) comes back.
     function runPrompt(message, done) {
         var text = message.trim()
         if (!text || !connected) {
@@ -125,6 +133,7 @@ QtObject {
                 wony._onConnect()
             } else if (status === WebSocket.Closed || status === WebSocket.Error) {
                 wony.connected = false
+                wony._failPending("Lost the connection to Wony.")
                 if (!retry.running)
                     retry.start()
             }

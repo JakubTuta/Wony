@@ -134,6 +134,14 @@ Item {
     }
 
     Loader {
+        active: Ui.reply !== null
+        sourceComponent: ReplySheet {
+            reply: Ui.reply
+            onClosed: Ui.dismissReply()
+        }
+    }
+
+    Loader {
         active: Ui.confirmRequest !== null
         sourceComponent: ConfirmSheet {
             request: Ui.confirmRequest

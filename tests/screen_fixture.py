@@ -166,6 +166,8 @@ def build_fixture_app(origin: str = "") -> FastAPI:
     # posted: what the panel changed; seen: every path it asked for.
     state: dict = {
         "tiles": list(DEFAULT_TILES), "posted": [], "seen": [],
+        # What the assistant says to a chat message.
+        "reply": "Okay.",
         # The Smart home map: None until a picture is chosen.
         "map": None,
         "pictures": [
@@ -366,7 +368,7 @@ def build_fixture_app(origin: str = "") -> FastAPI:
                 if data.get("type") == "chat":
                     state["posted"].append(("chat", data["message"]))
                     await socket_.send_json({"type": "turn", "session_id": data.get("session_id"),
-                                             "id": 1, "user": data["message"], "assistant": "Okay.",
+                                             "id": 1, "user": data["message"], "assistant": state["reply"],
                                              "ts": _soon(0)})
         except WebSocketDisconnect:
             pass
