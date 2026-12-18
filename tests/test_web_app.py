@@ -259,6 +259,33 @@ class TestPinsEndpoint(unittest.TestCase):
         fetched = self.client.get("/api/pins").json()["pins"]
         self.assertEqual(fetched, pins)
 
+    def _saved(self, pins: list) -> list:
+        import json
+
+        self.db.set_kv("web.pins", json.dumps(pins))
+        return self.client.get("/api/pins").json()["pins"]
+
+    @staticmethod
+    def _toggle(name: str, title: str) -> dict:
+        return {"id": name, "kind": "toggle", "job": "manage_triggers", "module": "status",
+                "title": title, "args": {"name": name}}
+
+    def test_the_old_calendar_toggle_is_renamed_and_the_reminder_toggle_added(self) -> None:
+        """'Watch calendar' off with a meeting reminder still arriving looked like a bug."""
+        pins = self._saved([self._toggle("new_event", "Watch calendar")])
+        self.assertEqual([(p["title"], p["args"]["name"]) for p in pins],
+                         [("Meeting reminders", "event_soon"), ("New calendar events", "new_event")])
+
+    def test_a_renamed_toggle_is_left_alone_so_a_deleted_reminder_stays_gone(self) -> None:
+        saved = [self._toggle("new_event", "New calendar events")]
+        self.assertEqual(self._saved(saved), saved)
+
+    def test_a_custom_title_or_an_existing_reminder_toggle_is_not_touched(self) -> None:
+        custom = [self._toggle("new_event", "My calendar")]
+        self.assertEqual(self._saved(custom), custom)
+        both = [self._toggle("event_soon", "Reminders"), self._toggle("new_event", "Watch calendar")]
+        self.assertEqual([p["title"] for p in self._saved(both)], ["Reminders", "New calendar events"])
+
 
 if __name__ == "__main__":
     sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)

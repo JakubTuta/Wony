@@ -16,6 +16,8 @@ export interface ChatMessage {
   role: 'user' | 'assistant';
   text: string;
   tag?: string;
+  /** When it was said: an ISO time, local to the server when it comes from history. */
+  at?: string;
   calls?: ChatCall[];
   turnId?: number | null;
   streamKey?: string;

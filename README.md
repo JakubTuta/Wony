@@ -182,8 +182,9 @@ mail Gmail marked important — and say something in its own words. It mentions
 each email once; the email stays unread in Gmail. Ask _"what do you watch
 for"_ to see the list, or _"stop watching my inbox"_ to switch the mail watcher
 off. Say _"watch my inbox"_ to hear about all new mail,
-not only the important kind. One more watcher stays off until you ask:
-_"watch my calendar"_.
+not only the important kind. Say _"stop the meeting reminders"_ to silence the
+meeting watcher alone. One more watcher stays off until you ask: _"watch my
+calendar"_ tells you about events newly added to it.
 
 **Learn about me on its own** lets Wony keep the things you mention in passing —
 the dog's name, that you cycle to work. With Gmail on it also reads your sent

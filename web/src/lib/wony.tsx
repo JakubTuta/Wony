@@ -48,12 +48,23 @@ interface PendingSession {
   streamKey: string;
 }
 
+// What the user calls each watcher; the trigger names are internal.
+const TRIGGER_LABELS: Record<string, string> = {
+  event_soon: 'meeting reminder',
+  new_email: 'new mail',
+  new_event: 'new calendar event',
+};
+
+const nowIso = () => new Date().toISOString();
+
 // Something Wony said on its own: no question above it, and a tag saying so.
 function noticeMessage(turn: HistoryTurn): ChatMessage {
+  const name = (turn.source ?? '').replace(/^trigger:/, '');
   return {
     role: 'assistant',
     text: turn.assistant,
-    tag: `Spoke up · ${(turn.source ?? '').replace(/^trigger:/, '')}`,
+    tag: `Spoke up · ${TRIGGER_LABELS[name] ?? name}`,
+    at: turn.ts,
     turnId: turn.id,
   };
 }
@@ -208,6 +219,7 @@ export function WonyProvider({ children }: { children: ReactNode }) {
         next[idx] = {
           role: 'assistant',
           text: turn.assistant || next[idx].text || '',
+          at: turn.ts,
           calls: turn.calls ?? [],
           turnId: turn.id,
         };
@@ -229,6 +241,7 @@ export function WonyProvider({ children }: { children: ReactNode }) {
       const assistantMsg: ChatMessage = {
         role: 'assistant',
         text: turn.assistant,
+        at: turn.ts,
         calls: turn.calls ?? [],
         turnId: turn.id,
       };
@@ -240,7 +253,7 @@ export function WonyProvider({ children }: { children: ReactNode }) {
       }
       return [
         ...prev,
-        { role: 'user' as const, text: turn.user },
+        { role: 'user' as const, text: turn.user, at: turn.ts },
         ...(turn.assistant ? [assistantMsg] : []),
       ];
     });
@@ -267,7 +280,7 @@ export function WonyProvider({ children }: { children: ReactNode }) {
       const idx = prev.findIndex((m) => m.streamKey === streamKey);
       if (idx === -1) return prev;
       const next = [...prev];
-      next[idx] = { role: 'assistant', text: `Error: ${message}` };
+      next[idx] = { role: 'assistant', text: `Error: ${message}`, at: nowIso() };
       return next;
     });
   }, []);
@@ -281,7 +294,7 @@ export function WonyProvider({ children }: { children: ReactNode }) {
       const idx = prev.findIndex((m) => m.streamKey === streamKey);
       if (idx === -1) return prev;
       const next = [...prev];
-      next[idx] = { role: 'assistant', text: 'Connection lost. Please try again.' };
+      next[idx] = { role: 'assistant', text: 'Connection lost. Please try again.', at: nowIso() };
       return next;
     });
   }, []);
@@ -291,7 +304,7 @@ export function WonyProvider({ children }: { children: ReactNode }) {
     // Everything else reaches the transcript as a turn of its own (handleTurn).
     if (n.source === 'contacts') {
       // Phone numbers come straight from this PC, never through the AI's reply.
-      setMessages((prev) => [...prev, { role: 'assistant', text: n.text, tag: 'Not sent to the AI' }]);
+      setMessages((prev) => [...prev, { role: 'assistant', text: n.text, tag: 'Not sent to the AI', at: n.ts }]);
     }
   }, []);
 
@@ -305,11 +318,12 @@ export function WonyProvider({ children }: { children: ReactNode }) {
             msgs.push({ ...noticeMessage(t), fromHistory: true });
             continue;
           }
-          msgs.push({ role: 'user', text: t.user, fromHistory: true });
+          msgs.push({ role: 'user', text: t.user, at: t.ts, fromHistory: true });
           if (t.assistant) {
             msgs.push({
               role: 'assistant',
               text: t.assistant,
+              at: t.ts,
               calls: t.calls ?? [],
               turnId: t.id,
               fromHistory: true,
@@ -348,7 +362,7 @@ export function WonyProvider({ children }: { children: ReactNode }) {
     setLoading(true);
     setMessages((prev) => [
       ...prev,
-      { role: 'user', text: shown },
+      { role: 'user', text: shown, at: nowIso() },
       { role: 'assistant', text: '', streamKey },
     ]);
 
@@ -361,7 +375,7 @@ export function WonyProvider({ children }: { children: ReactNode }) {
         const idx = prev.findIndex((m) => m.streamKey === streamKey);
         if (idx === -1) return prev;
         const next = [...prev];
-        next[idx] = { role: 'assistant', text: 'Failed to send. Please try again.' };
+        next[idx] = { role: 'assistant', text: 'Failed to send. Please try again.', at: nowIso() };
         return next;
       });
     }
@@ -429,6 +443,7 @@ export function WonyProvider({ children }: { children: ReactNode }) {
             role: 'assistant',
             text: res.error ?? res.result,
             tag: `Ran from ${opts.from}`,
+            at: nowIso(),
             calls: [{ name, args, result: res.error ?? res.result }],
           },
         ]);

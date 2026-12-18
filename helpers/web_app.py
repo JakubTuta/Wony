@@ -142,12 +142,36 @@ _RETIRED_PIN_JOBS: typing.Dict[str, typing.Dict[str, typing.Any]] = {
 }
 
 
+_OLD_CALENDAR_TITLE = "Watch calendar"
+
+_MEETING_REMINDERS_PIN = {
+    "id": "meetings", "kind": "toggle", "job": "manage_triggers", "module": "status",
+    "title": "Meeting reminders", "args": {"name": "event_soon"},
+}
+
+
 def _migrate_pins(pins: typing.List[typing.Dict[str, typing.Any]]) -> typing.List[typing.Dict[str, typing.Any]]:
     out = []
     for pin in pins:
         replacement = _RETIRED_PIN_JOBS.get(pin.get("job", ""))
-        out.append({**pin, **replacement} if replacement else pin)
+        pin = {**pin, **replacement} if replacement else pin
+        if _is_old_calendar_toggle(pin):
+            # "Watch calendar" never covered the meeting reminder, so it looked
+            # broken. The old title marks a pin not yet migrated: a user who
+            # later deletes the new toggle is not given it back.
+            if not any(_watches(p, "event_soon") for p in pins):
+                out.append(_MEETING_REMINDERS_PIN)
+            pin = {**pin, "title": "New calendar events"}
+        out.append(pin)
     return out
+
+
+def _watches(pin: typing.Dict[str, typing.Any], trigger: str) -> bool:
+    return pin.get("job") == "manage_triggers" and (pin.get("args") or {}).get("name") == trigger
+
+
+def _is_old_calendar_toggle(pin: typing.Dict[str, typing.Any]) -> bool:
+    return _watches(pin, "new_event") and pin.get("title") == _OLD_CALENDAR_TITLE
 
 
 def _allowed_hosts() -> typing.Optional[typing.Tuple[str, ...]]:

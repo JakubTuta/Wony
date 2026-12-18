@@ -375,11 +375,14 @@ function MessageRow({
 }) {
   if (msg.role === 'user') {
     return (
-      <div
-        className="self-end max-w-[85%] rounded-[14px_14px_4px_14px] px-3.5 py-2.5 text-sm leading-relaxed"
-        style={{ background: 'var(--color-pink-soft)', color: '#4A1A17' }}
-      >
-        {msg.text}
+      <div className="self-end max-w-[85%] flex flex-col items-end gap-1">
+        <div
+          className="rounded-[14px_14px_4px_14px] px-3.5 py-2.5 text-sm leading-relaxed"
+          style={{ background: 'var(--color-pink-soft)', color: '#4A1A17' }}
+        >
+          {msg.text}
+        </div>
+        <Stamp at={msg.at} />
       </div>
     );
   }
@@ -433,8 +436,29 @@ function MessageRow({
           onResolve={(ok) => onResolve(index, callIndex, call, ok)}
         />
       ))}
+      <Stamp at={msg.at} />
     </div>
   );
+}
+
+/** "18 Dec, 14:32" — the year only when it is not this one. */
+function formatStamp(iso: string): string {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return '';
+  const thisYear = at.getFullYear() === new Date().getFullYear();
+  return at.toLocaleString([], {
+    day: 'numeric',
+    month: 'short',
+    ...(thisYear ? {} : { year: 'numeric' }),
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function Stamp({ at }: { at?: string }) {
+  const label = at ? formatStamp(at) : '';
+  if (!label) return null;
+  return <span className="text-[11px] text-muted">{label}</span>;
 }
 
 function ConfirmCard({
