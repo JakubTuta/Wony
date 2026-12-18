@@ -130,6 +130,7 @@ class TestPanels(unittest.TestCase):
             "home_assistant": "snapshot",
             "notes": "snapshot",
             "routines": "snapshot",
+            "pc": "snapshot",
         }
         methods = {
             "spotify": "playback_snapshot",
@@ -140,6 +141,7 @@ class TestPanels(unittest.TestCase):
         core_functions = {
             "inbox": ("helpers.mail_core", "inbox_all"),
             "agenda": ("helpers.calendar_core", "agenda_all"),
+            "tasks": ("helpers.tasks_core", "tasks_all"),
         }
 
         checked = 0

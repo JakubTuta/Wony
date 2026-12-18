@@ -8,7 +8,7 @@ import dataclasses
 import typing
 from datetime import date
 
-from helpers.provider_core import ProviderCore
+from helpers.provider_core import ProviderCore, running_cores
 from helpers.untrusted import wrap
 
 # The task modules, one per provider.
@@ -16,6 +16,8 @@ MODULES = ("tasks", "todo")
 
 # Tasks shown by one "what is on my to-do list". Past this a read-out is a wall.
 _LIST_LIMIT = 25
+# Rows the to-do panel shows — a glance at what is next, not the whole list.
+_PANEL_LIMIT = 8
 
 
 class TaskList(typing.NamedTuple):
@@ -142,6 +144,34 @@ class TasksCore(ProviderCore):
         more = f"\n  …and {len(tasks) - _LIST_LIMIT} more." if len(tasks) > _LIST_LIMIT else ""
         return f"{len(tasks)} open task(s):\n" + wrap("\n".join(lines), "tasks") + more
 
+    def tasks_snapshot(self) -> typing.Dict[str, typing.Any]:
+        """Open tasks as data, for the to-do panel.
+
+        Not a job: manage_tasks writes a sentence, which has nowhere to put a
+        tick box. Same lists, structure kept.
+        """
+        found: typing.List[typing.Tuple[Task, str]] = []
+        try:
+            for account in self._names(""):
+                found.extend((task, account) for task in self._open_tasks(account))
+        except Exception as e:
+            return {"tasks": [], "total": 0, "error": str(e)}
+        found.sort(key=lambda row: (row[0].due is None, row[0].due or date.max))
+        return {
+            "tasks": [
+                {
+                    "title": task.title.strip(),
+                    "due": task.due.isoformat() if task.due else None,
+                    "list": task.list_title,
+                    "module": self.module,
+                    "account": account,
+                }
+                for task, account in found[:_PANEL_LIMIT]
+            ],
+            "total": len(found),
+            "error": None,
+        }
+
     def _add(self, title: str, due: str, notes: str, list_name: str, account: str) -> str:
         if not title.strip():
             return "Error: What is the task?"
@@ -211,3 +241,21 @@ class TasksCore(ProviderCore):
             return self._write_disabled_note("Changing your tasks")
         self.backend.update(account, task, title.strip(), day, notes)
         return f"Updated '{wrap(task.title.strip(), 'tasks')}'."
+
+
+def services() -> typing.List[TasksCore]:
+    """The cores of the to-do modules that are switched on and running."""
+    return running_cores(MODULES)
+
+
+def tasks_all() -> typing.Dict[str, typing.Any]:
+    """The to-do panel's data, from every to-do module together, soonest due first."""
+    snapshots = [core.tasks_snapshot() for core in services()]
+    rows = [row for snap in snapshots for row in snap["tasks"]]
+    rows.sort(key=lambda row: (row["due"] is None, row["due"] or ""))
+    errors = [snap["error"] for snap in snapshots if snap["error"]]
+    return {
+        "tasks": rows[:_PANEL_LIMIT],
+        "total": sum(snap["total"] for snap in snapshots),
+        "error": errors[0] if errors and len(errors) == len(snapshots) else None,
+    }

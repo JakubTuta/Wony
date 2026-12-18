@@ -79,6 +79,20 @@ def _inbox() -> typing.Dict[str, typing.Any]:
     return mail_core.inbox_all()
 
 
+def _tasks() -> typing.Dict[str, typing.Any]:
+    from helpers import tasks_core
+
+    if not tasks_core.services():
+        _service(next(m for m in tasks_core.MODULES if Config.is_module_enabled(m)))
+    return tasks_core.tasks_all()
+
+
+def _pc() -> typing.Dict[str, typing.Any]:
+    from modules import pc
+
+    return pc.snapshot()
+
+
 def _reminders() -> typing.Dict[str, typing.Any]:
     return _service("scheduler").reminders_snapshot()
 
@@ -106,6 +120,8 @@ _PANELS: typing.Dict[str, _Panel] = {
     "forecast": _Panel(("weather",), "Forecast", _forecast),
     "agenda": _Panel(("calendar", "outlook_calendar"), "Today", _agenda),
     "reminders": _Panel(("scheduler",), "Timers", _reminders),
+    "tasks": _Panel(("tasks", "todo"), "To-do", _tasks),
+    "pc": _Panel(("pc",), "This PC", _pc),
     "notes": _Panel(("notes",), "Lists", _notes),
     "routines": _Panel(("routines",), "Routines", _routines),
     "devices": _Panel(("home_assistant",), "Devices", _devices),

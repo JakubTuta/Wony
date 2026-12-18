@@ -1,19 +1,19 @@
 import { useEffect, useState } from 'react';
 import { Loader2, Search, X } from 'lucide-react';
 import { fetchPanel } from '../../api';
+import type { Pin, RoutinesPanel } from '../../api';
 import { useWony } from '../../lib/wonyContext';
 import { humanize, isWidgetCovered } from '../../lib/jobs';
-import { moduleHealthState, moduleMessage } from '../../lib/moduleHealth';
-import { Gated } from '../../components/ModuleGate';
+import { anyModuleHealth, moduleMessage } from '../../lib/moduleHealth';
 import { Modal, SectionLabel, Switch } from '../../components/ui';
-import type { NowPlaying, Pin } from '../../api';
-import { isToggleOn } from './seed';
+import { isToggleOn, pinModules, samePin, suggestedPins } from './seed';
 
-const PRESET_MINUTES = [5, 10, 25];
-const SPOTIFY_POLL_MS = 5000;
+// These jobs only mean something with a specific argument, so each is offered
+// through its own suggestions rather than as a bare command.
+const NEEDS_ARGUMENTS = new Set(['routine', 'manage_triggers']);
 
 export function QuickControls({ editing }: { editing: boolean }) {
-  const { pins, setPins } = useWony();
+  const { pins, setPins, health } = useWony();
   const [picker, setPicker] = useState(false);
   const [status, setStatus] = useState<Record<string, string>>({});
 
@@ -22,14 +22,20 @@ export function QuickControls({ editing }: { editing: boolean }) {
   const remove = (id: string) => setPins(pins.filter((p) => p.id !== id));
   const note = (id: string, text: string) => setStatus((prev) => ({ ...prev, [id]: text }));
 
+  // A pin whose module is switched off stays saved, so it comes back with the
+  // module; it only shows while editing, where it can still be removed.
+  const shown = pins.filter(
+    (pin) => editing || health === null || anyModuleHealth(pinModules(pin), health).state !== 'off',
+  );
+
   return (
     <section className="flex flex-col gap-3">
       <div className="flex items-baseline justify-between">
         <SectionLabel>Quick controls</SectionLabel>
-        {editing && <span className="text-[13px] text-red">Remove controls or add any command from the catalog</span>}
+        {editing && <span className="text-[13px] text-red">Remove controls or add one from the list</span>}
       </div>
       <div className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))' }}>
-        {pins.map((pin) => (
+        {shown.map((pin) => (
           <PinCard
             key={pin.id}
             pin={pin}
@@ -50,12 +56,12 @@ export function QuickControls({ editing }: { editing: boolean }) {
         )}
       </div>
       {picker && (
-        <JobPicker
+        <ControlPicker
           existing={pins}
           onClose={() => setPicker(false)}
-          onPick={(job, module) => {
+          onPick={(pin) => {
             setPicker(false);
-            setPins([...pins, { id: `${job}-${Date.now()}`, kind: 'run', job, module, title: humanize(job), args: {} }]);
+            setPins([...pins, pin]);
           }}
         />
       )}
@@ -78,35 +84,14 @@ function PinCard({
 }) {
   const { jobsByName, health, settings, runJob, sendText } = useWony();
   const job = jobsByName.get(pin.job);
-  const [shopDraft, setShopDraft] = useState('');
-  const [volume, setVolume] = useState<number>(typeof pin.args.level === 'number' ? pin.args.level : 50);
   const [toggledOn, setToggledOn] = useState<boolean | null>(null);
   const [switching, setSwitching] = useState(false);
-
-  // A volume slider's "50" was never a live reading — it was the seed's
-  // placeholder. For Spotify specifically, read the real level (and whether
-  // anything is even playing) the same way the Now playing widget does.
-  const isSpotifyVolume = pin.job === 'set_volume';
-  const [spotify, setSpotify] = useState<NowPlaying | null>(null);
-  useEffect(() => {
-    if (!isSpotifyVolume) return;
-    const load = () =>
-      fetchPanel<NowPlaying>('music').then((r) => {
-        setSpotify(r.data);
-        if (r.data?.active && typeof r.data.volume === 'number') {
-          setVolume(r.data.volume);
-        }
-      });
-    load();
-    const poll = setInterval(load, SPOTIFY_POLL_MS);
-    return () => clearInterval(poll);
-  }, [isSpotifyVolume]);
-  const spotifyInactive = isSpotifyVolume && !spotify?.active;
 
   const isOn = toggledOn ?? isToggleOn(pin, health?.triggers);
 
   // Not broken until health says so; before it arrives every module reads "off".
-  const broken = health !== null && moduleHealthState(pin.module, health) !== 'ok';
+  const { state, explain } = anyModuleHealth(pinModules(pin), health);
+  const broken = health !== null && state !== 'ok';
 
   // Disabling the button is the whole guard: React flushes the re-render before
   // the next click, and the server runs jobs one at a time, so extra clicks
@@ -114,15 +99,10 @@ function PinCard({
   const [running, setRunning] = useState(false);
 
   const run = () => {
-    // A routine only hands back its steps for the model to carry out, and the
-    // status report is a wall of text — both read properly as a chat answer.
+    // A routine only hands back its steps for the model to carry out, so it
+    // reads properly as a chat answer rather than as the raw instructions.
     if (pin.job === 'routine' && pin.args.name) {
       sendText(`Run my ${String(pin.args.name)} routine`);
-      onNote('Asked in the chat');
-      return;
-    }
-    if (pin.job === 'system_status') {
-      sendText('What can you do?');
       onNote('Asked in the chat');
       return;
     }
@@ -138,113 +118,55 @@ function PinCard({
 
   return (
     <div className="relative h-full">
-      <Gated blocked={spotifyInactive} message="Nothing playing — open Spotify to see it here.">
       <div
         className={`bg-surface border border-border rounded-[14px] p-4 flex flex-col gap-3 min-h-[148px] h-full ${broken ? 'opacity-55' : ''}`}
       >
-      <div className="flex justify-between items-start gap-2">
-        <div className="flex flex-col gap-0.5 min-w-0">
-          <span className="text-[11px] text-muted">
-            {settings?.modules.find((m) => m.key === pin.module)?.label ?? humanize(pin.module)}
-          </span>
-          <span className="text-base font-semibold">{pin.title}</span>
+        <div className="flex justify-between items-start gap-2">
+          <div className="flex flex-col gap-0.5 min-w-0">
+            <span className="text-[11px] text-muted">
+              {settings?.modules.find((m) => m.key === pin.module)?.label ?? humanize(pin.module)}
+            </span>
+            <span className="text-base font-semibold">{pin.title}</span>
+          </div>
+          {pin.kind === 'toggle' && !broken && (
+            <Switch
+              checked={isOn}
+              disabled={switching}
+              label={pin.title}
+              onChange={() => {
+                // The switch moves only once the job has really run: a cancelled
+                // confirm or a failure leaves it where the server still has it.
+                const next = !isOn;
+                setSwitching(true);
+                runJob(pin.job, { ...pin.args, action: next ? 'on' : 'off' }, { from: 'Dashboard' })
+                  .then((res) => {
+                    if (res.ok && !res.error && !res.cancelled) setToggledOn(next);
+                    else if (res.error) onNote(`Failed: ${res.error}`);
+                  })
+                  .catch(() => onNote('Failed: could not reach Wony'))
+                  .finally(() => setSwitching(false));
+              }}
+            />
+          )}
         </div>
-        {pin.kind === 'toggle' && !broken && (
-          <Switch
-            checked={isOn}
-            disabled={switching}
-            onChange={() => {
-              // The switch moves only once the job has really run: a cancelled
-              // confirm or a failure leaves it where the server still has it.
-              const next = !isOn;
-              setSwitching(true);
-              runJob(pin.job, { ...pin.args, action: next ? 'on' : 'off' }, { from: 'Dashboard' })
-                .then((res) => {
-                  if (res.ok && !res.error && !res.cancelled) setToggledOn(next);
-                  else if (res.error) onNote(`Failed: ${res.error}`);
-                })
-                .catch(() => onNote('Failed: could not reach Wony'))
-                .finally(() => setSwitching(false));
-            }}
-          />
-        )}
-      </div>
 
-      <span className="text-[13px] text-muted line-clamp-3">
-        {broken ? moduleMessage(pin.module, health, settings?.modules, pin.module) : (status ?? job?.summary ?? '')}
-      </span>
+        <span className="text-[13px] text-muted line-clamp-3">
+          {broken ? moduleMessage(explain, health, settings?.modules, pin.module) : (status ?? job?.summary ?? '')}
+        </span>
 
-      {broken ? null : (
-      <div className="mt-auto flex gap-1.5 flex-wrap items-center">
-        {pin.kind === 'run' && (
-          <button
-            onClick={run}
-            disabled={running}
-            className="border-0 bg-accent text-on-accent rounded-[9px] px-3.5 py-2 text-sm font-semibold flex items-center gap-1.5 disabled:opacity-70"
-          >
-            {running && <Loader2 size={14} className="animate-spin" />}
-            {running ? 'Running…' : 'Run'}
-          </button>
-        )}
-        {pin.kind === 'presets' &&
-          PRESET_MINUTES.map((n) => (
+        {!broken && pin.kind === 'run' && (
+          <div className="mt-auto flex gap-1.5 flex-wrap items-center">
             <button
-              key={n}
-              onClick={() => {
-                runJob('add_reminder', { when: `in ${n} minutes`, text: 'Quick timer' }, { from: 'Dashboard' });
-                onNote(`${n} min timer running`);
-              }}
-              className="border-0 bg-teal-soft text-teal rounded-[9px] px-3 py-2 text-sm font-semibold"
+              onClick={run}
+              disabled={running}
+              className="border-0 bg-accent text-on-accent rounded-[9px] px-3.5 py-2 text-sm font-semibold flex items-center gap-1.5 disabled:opacity-70"
             >
-              {n} min
+              {running && <Loader2 size={14} className="animate-spin" />}
+              {running ? 'Running…' : 'Run'}
             </button>
-          ))}
-        {pin.kind === 'slider' && (
-          <>
-            <input
-              type="range"
-              min={0}
-              max={100}
-              value={volume}
-              onChange={(e) => setVolume(Number(e.target.value))}
-              onMouseUp={() => runJob('set_volume', { level: volume }, { from: 'Dashboard' })}
-              onTouchEnd={() => runJob('set_volume', { level: volume }, { from: 'Dashboard' })}
-              className="flex-1 accent-accent"
-            />
-            <span className="font-mono text-[13px] w-8 text-right">{volume}</span>
-          </>
-        )}
-        {pin.kind === 'input' && (
-          <>
-            <input
-              value={shopDraft}
-              onChange={(e) => setShopDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && shopDraft.trim()) {
-                  runJob('note', { ...pin.args, action: 'add', text: shopDraft.trim() }, { from: 'Dashboard' });
-                  setShopDraft('');
-                }
-              }}
-              placeholder="Item"
-              className="flex-1 min-w-0 border rounded-[9px] px-2.5 py-2 text-sm"
-              style={{ borderColor: 'var(--color-border)' }}
-            />
-            <button
-              onClick={() => {
-                if (!shopDraft.trim()) return;
-                runJob('note', { ...pin.args, action: 'add', text: shopDraft.trim() }, { from: 'Dashboard' });
-                setShopDraft('');
-              }}
-              className="border-0 bg-accent text-on-accent rounded-[9px] px-3 py-2 text-sm font-semibold"
-            >
-              Add
-            </button>
-          </>
+          </div>
         )}
       </div>
-      )}
-      </div>
-      </Gated>
       {editing && (
         <button
           onClick={onRemove}
@@ -258,31 +180,46 @@ function PinCard({
   );
 }
 
-function JobPicker({
+function ControlPicker({
   existing,
   onClose,
   onPick,
 }: {
   existing: Pin[];
   onClose: () => void;
-  onPick: (job: string, module: string) => void;
+  onPick: (pin: Pin) => void;
 }) {
-  const { jobs } = useWony();
+  const { jobs, jobsByName } = useWony();
+  const [routines, setRoutines] = useState<RoutinesPanel['routines']>([]);
   const [q, setQ] = useState('');
-  const pinnedJobs = new Set(existing.map((p) => p.job));
+
+  useEffect(() => {
+    fetchPanel<RoutinesPanel>('routines').then((r) => setRoutines(r.data?.routines ?? []));
+  }, []);
+
   const query = q.toLowerCase();
-  const list = jobs.filter(
+  const matches = (text: string) => !query || text.toLowerCase().includes(query);
+
+  // What a removed control or a new routine comes back as: the same pin the
+  // first-run defaults used, minus what is already on the page.
+  const all = suggestedPins(jobsByName, routines);
+  const suggested = all.filter((s) => !existing.some((p) => samePin(p, s)) && matches(`${s.title} ${s.job}`));
+
+  const offered = new Set([...existing, ...all].map((p) => p.job));
+  const commands = jobs.filter(
     (j) =>
-      !pinnedJobs.has(j.name) &&
+      !offered.has(j.name) &&
+      !NEEDS_ARGUMENTS.has(j.name) &&
       !isWidgetCovered(j.name) &&
-      (!query || j.name.includes(query) || j.summary.toLowerCase().includes(query)),
+      j.parameters.required.length === 0 &&
+      (matches(j.name) || matches(j.summary)),
   );
 
   return (
     <Modal onClose={onClose}>
       <div className="flex justify-between items-center">
         <span className="text-lg font-bold">Add a control</span>
-        <button onClick={onClose} className="border-0 bg-transparent text-sm text-muted font-semibold">
+        <button onClick={onClose} aria-label="Close" className="border-0 bg-transparent text-sm text-muted font-semibold">
           <X size={16} />
         </button>
       </div>
@@ -292,26 +229,57 @@ function JobPicker({
           autoFocus
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          placeholder={`Search ${jobs.length} jobs`}
+          placeholder="Search controls"
           className="w-full border rounded-[9px] pl-8 pr-2.5 py-2 text-sm"
           style={{ borderColor: 'var(--color-border)' }}
         />
       </div>
       <div className="overflow-auto max-h-[50vh] -mx-2">
-        {list.map((j) => (
-          <button
-            key={j.name}
-            onClick={() => onPick(j.name, j.module)}
-            className="w-full flex justify-between gap-2.5 border-0 bg-transparent rounded-[9px] px-3 py-2.5 text-left hover:bg-page"
-          >
-            <div className="flex flex-col gap-0.5 min-w-0">
-              <span className="font-mono text-[13px]">{j.name}</span>
-              <span className="text-[13px] text-muted">{j.summary}</span>
-            </div>
-            <span className="font-mono text-[11px] text-muted shrink-0">{j.module}</span>
-          </button>
+        {suggested.length > 0 && <PickerHeading>Suggested</PickerHeading>}
+        {suggested.map((pin) => (
+          <PickerRow
+            key={pin.id}
+            title={pin.title}
+            detail={pin.kind === 'toggle' ? 'On/off switch' : jobsByName.get(pin.job)?.summary ?? ''}
+            module={pin.module}
+            onClick={() => onPick(pin)}
+          />
         ))}
+        {commands.length > 0 && <PickerHeading>All commands</PickerHeading>}
+        {commands.map((j) => (
+          <PickerRow
+            key={j.name}
+            title={humanize(j.name)}
+            detail={j.summary}
+            module={j.module}
+            onClick={() =>
+              onPick({ id: `${j.name}-${Date.now()}`, kind: 'run', job: j.name, module: j.module, title: humanize(j.name), args: {} })
+            }
+          />
+        ))}
+        {suggested.length === 0 && commands.length === 0 && (
+          <span className="block px-3 py-2.5 text-sm text-muted">Nothing left to add.</span>
+        )}
       </div>
     </Modal>
+  );
+}
+
+function PickerHeading({ children }: { children: string }) {
+  return <div className="px-3 pt-2 pb-1 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">{children}</div>;
+}
+
+function PickerRow({ title, detail, module, onClick }: { title: string; detail: string; module: string; onClick: () => void }) {
+  return (
+    <button
+      onClick={onClick}
+      className="w-full flex justify-between gap-2.5 border-0 bg-transparent rounded-[9px] px-3 py-2.5 text-left hover:bg-page"
+    >
+      <div className="flex flex-col gap-0.5 min-w-0">
+        <span className="text-[15px] font-medium">{title}</span>
+        <span className="text-[13px] text-muted">{detail}</span>
+      </div>
+      <span className="font-mono text-[11px] text-muted shrink-0">{module}</span>
+    </button>
   );
 }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Music as MusicIcon, Pause, Play, SkipBack, SkipForward } from 'lucide-react';
+import { Music as MusicIcon, Pause, Play, SkipBack, SkipForward, Volume2 } from 'lucide-react';
 import { chooseMusicDevice, fetchPanel } from '../../api';
 import type { MusicDevices, NowPlaying as NowPlayingData } from '../../api';
 import { useWony } from '../../lib/wonyContext';
@@ -21,6 +21,8 @@ export function NowPlaying() {
   const [drift, setDrift] = useState(0);
   const [devices, setDevices] = useState<MusicDevices['devices']>([]);
   const [note, setNote] = useState<string | null>(null);
+  // While the slider is being dragged it shows the thumb, not the last poll.
+  const [dragLevel, setDragLevel] = useState<number | null>(null);
   const lastFetch = useRef(0);
 
   const refresh = useCallback(() => {
@@ -56,6 +58,14 @@ export function NowPlaying() {
     runJob('control_playback', { action }, { from: 'Dashboard' }).finally(() => setTimeout(refresh, 400));
   };
 
+  const commitVolume = () => {
+    if (dragLevel === null) return;
+    runJob('set_volume', { level: dragLevel }, { from: 'Dashboard' }).finally(() => {
+      setDragLevel(null);
+      setTimeout(refresh, 400);
+    });
+  };
+
   // Not a job: the device is the user's own choice, and the assistant never sees it.
   const choose = async (name: string) => {
     const result = await chooseMusicDevice(name);
@@ -86,6 +96,7 @@ export function NowPlaying() {
   const progress = state?.active
     ? Math.min((state.progress_ms ?? 0) + drift, state.duration_ms ?? 0)
     : (display.progress_ms ?? 0);
+  const volume = dragLevel ?? (state?.active ? state.volume : null);
   const duration = display.duration_ms ?? 0;
   const pct = duration ? (progress / duration) * 100 : 0;
 
@@ -155,6 +166,23 @@ export function NowPlaying() {
             <SkipForward size={15} />
           </button>
         </div>
+        {typeof volume === 'number' && (
+          <label className="flex items-center gap-2.5 text-muted">
+            <Volume2 size={16} />
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={volume}
+              aria-label="Spotify volume"
+              onChange={(e) => setDragLevel(Number(e.target.value))}
+              onPointerUp={commitVolume}
+              onKeyUp={commitVolume}
+              className="flex-1 accent-accent"
+            />
+            <span className="font-mono text-[13px] w-8 text-right">{volume}</span>
+          </label>
+        )}
       </div>
     </Gated>
   );

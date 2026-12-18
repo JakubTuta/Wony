@@ -1,15 +1,15 @@
 import type { ReactNode } from 'react';
 import { useWony } from '../lib/wonyContext';
-import { moduleHealthState, moduleMessage } from '../lib/moduleHealth';
+import { anyModuleHealth, moduleMessage } from '../lib/moduleHealth';
 import { CARD } from './ui';
 
 /** Blurs and dims whatever it wraps, with a reason overlaid on top, instead
  * of replacing it outright — the shape of the real widget (its own empty/
  * error layout included) stays visible so the page never looks broken.
  *
- * Shared by ModuleGate (config says the module is off/broken) and any widget
+ * Shared by ModuleGate (config says the module is broken) and any widget
  * that also needs this look when config says "enabled" but the live check —
- * a fetch the config can't see, e.g. is the Spotify app actually open right
+ * a fetch the config can't see, e.g. is Home Assistant answering right
  * now — says otherwise. */
 export function Gated({
   blocked,
@@ -47,26 +47,31 @@ export function Gated({
   );
 }
 
-/** Wraps a dashboard widget so it stays on the page (and discoverable) even
- * when its module is off or broken according to config/registration state. */
+/** Wraps a dashboard widget. It is shown when any of its modules works (Gmail
+ * or Outlook for the inbox), kept blurred with the reason when one is on but
+ * failing, and left off the page when every one is switched off — Features is
+ * where a module is discovered, not a wall of dead cards. */
 export function ModuleGate({
-  moduleKey,
+  modules,
   label,
   fullRow,
   children,
 }: {
-  moduleKey: string;
+  modules: string[];
   label: string;
   fullRow?: boolean;
   children: ReactNode;
 }) {
   const { health, settings } = useWony();
-  const state = moduleHealthState(moduleKey, health);
 
-  // Until health arrives every module reads "off"; blocking on that would
-  // flash "Turn on X in Features" over a working widget on every page load.
+  // Until health arrives every module reads "off"; showing nothing then beats
+  // flashing widgets that vanish a moment later.
+  if (health === null) return null;
+  const { state, explain } = anyModuleHealth(modules, health);
+  if (state === 'off') return null;
+
   return (
-    <Gated blocked={health !== null && state !== 'ok'} message={moduleMessage(moduleKey, health, settings?.modules, label)} fullRow={fullRow}>
+    <Gated blocked={state !== 'ok'} message={moduleMessage(explain, health, settings?.modules, label)} fullRow={fullRow}>
       {children}
     </Gated>
   );

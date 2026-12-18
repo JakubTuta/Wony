@@ -107,6 +107,23 @@ def pc_control(
     return f"Unknown action '{action}'."
 
 
+def snapshot() -> typing.Dict[str, typing.Any]:
+    """What the PC panel shows: the same readings pc_control reports, as data."""
+    if sys.platform != "win32":
+        return {"error": "PC controls work on Windows only."}
+    try:
+        endpoint = _endpoint()
+        return {
+            "volume": round(endpoint.GetMasterVolumeLevelScalar() * 100),
+            "muted": bool(endpoint.GetMute()),
+            "focus": _focus_on(),
+            "brightness": _brightness_now(),
+            "error": None,
+        }
+    except Exception as e:
+        return {"error": f"Couldn't read this PC: {e}"}
+
+
 # ------------------------------------------------------------------ volume
 
 def _endpoint() -> typing.Any:
@@ -149,17 +166,22 @@ def _powershell(script: str) -> str:
     return result.stdout.strip() if result.returncode == 0 else ""
 
 
-def _brightness(value: str) -> str:
+def _brightness_now() -> typing.Optional[int]:
+    """The laptop screen's level, None where Windows cannot dim the screen."""
     current = _powershell(
         "(Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightness"
         " -ErrorAction SilentlyContinue | Select-Object -First 1).CurrentBrightness"
     )
-    if not current.isdigit():
+    return int(current) if current.isdigit() else None
+
+
+def _brightness(value: str) -> str:
+    now = _brightness_now()
+    if now is None:
         return (
             "I can only change the brightness of a laptop's own screen. "
             "An external monitor has its own buttons."
         )
-    now = int(current)
     if not value.strip():
         return f"The brightness is {now}%."
     level = level_from(value, now, _BRIGHTNESS_STEP)
@@ -174,14 +196,28 @@ def _brightness(value: str) -> str:
 
 # ------------------------------------------------------------------ focus
 
+def _popups_on(key: typing.Any) -> bool:
+    import winreg
+
+    try:
+        return bool(winreg.QueryValueEx(key, _TOASTS_VALUE)[0])
+    except FileNotFoundError:
+        return True
+
+
+def _focus_on() -> bool:
+    """Focus is on while notification pop-ups are hidden."""
+    import winreg
+
+    with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, _TOASTS_KEY, 0, winreg.KEY_READ) as key:
+        return not _popups_on(key)
+
+
 def _focus(value: str) -> str:
     import winreg
 
     with winreg.CreateKeyEx(winreg.HKEY_CURRENT_USER, _TOASTS_KEY, 0, winreg.KEY_READ | winreg.KEY_SET_VALUE) as key:
-        try:
-            popups_on = bool(winreg.QueryValueEx(key, _TOASTS_VALUE)[0])
-        except FileNotFoundError:
-            popups_on = True
+        popups_on = _popups_on(key)
         wanted = _on_off(value)
         focus = popups_on if wanted is None else wanted  # focus on = pop-ups off
         winreg.SetValueEx(key, _TOASTS_VALUE, 0, winreg.REG_DWORD, 0 if focus else 1)

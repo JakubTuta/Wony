@@ -48,5 +48,31 @@ class TestSwitches(unittest.TestCase):
         run.assert_not_called()
 
 
+
+class TestPanel(unittest.TestCase):
+    def test_the_panel_reads_what_the_job_would_report(self) -> None:
+        from modules import pc
+
+        endpoint = mock.Mock()
+        endpoint.GetMasterVolumeLevelScalar.return_value = 0.42
+        endpoint.GetMute.return_value = 1
+        with mock.patch.object(pc.sys, "platform", "win32"), \
+                mock.patch.object(pc, "_endpoint", return_value=endpoint), \
+                mock.patch.object(pc, "_focus_on", return_value=True), \
+                mock.patch.object(pc, "_brightness_now", return_value=None):
+            self.assertEqual(pc.snapshot(), {
+                "volume": 42, "muted": True, "focus": True, "brightness": None, "error": None,
+            })
+
+    def test_a_pc_that_cannot_be_read_says_so_instead_of_failing(self) -> None:
+        from modules import pc
+
+        with mock.patch.object(pc.sys, "platform", "win32"), \
+                mock.patch.object(pc, "_endpoint", side_effect=ImportError("pycaw")):
+            self.assertIn("pycaw", pc.snapshot()["error"])
+        with mock.patch.object(pc.sys, "platform", "linux"):
+            self.assertIn("Windows", pc.snapshot()["error"])
+
+
 if __name__ == "__main__":
     unittest.main()

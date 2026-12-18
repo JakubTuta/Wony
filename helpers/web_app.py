@@ -115,7 +115,7 @@ class SettingsRequest(BaseModel):
 
 class Pin(BaseModel):
     id: str
-    kind: typing.Literal["run", "toggle", "presets", "slider", "input"]
+    kind: typing.Literal["run", "toggle"]
     job: str
     module: str = ""
     title: str
@@ -128,50 +128,47 @@ class PinsRequest(BaseModel):
 
 _PINS_KV_KEY = "web.pins"
 
-# Saved dashboard pins outlive the jobs they name. A pin for a job that was
-# merged into another is pointed at its replacement rather than left dead.
-_RETIRED_PIN_JOBS: typing.Dict[str, typing.Dict[str, typing.Any]] = {
-    "watch_inbox": {"job": "manage_triggers", "module": "status", "args": {"name": "new_email"}},
-    "watch_calendar": {"job": "manage_triggers", "module": "status", "args": {"name": "new_event"}},
-    "list_mcp_servers": {"job": "manage_mcp_server", "args": {"action": "list"}},
-    "click_at": {"job": "click", "args": {}},
-    "click_text": {"job": "click", "args": {}},
-    "close_computer": {"job": "power", "args": {"action": "shutdown"}},
-    "fetch_url": {"job": "browse", "args": {}},
-    "find_contact": {"job": "contact", "args": {"action": "find"}},
-}
+# Saved as {"layout": n, "pins": [...]}. Raising the number makes every saved
+# dashboard read as "nothing saved", so each one is re-seeded once with the new
+# defaults. Bump it only when the default set or what a pin can be changes.
+_PINS_LAYOUT = 2
 
 
-_OLD_CALENDAR_TITLE = "Watch calendar"
+def _saved_pins() -> typing.Optional[typing.List[typing.Dict[str, typing.Any]]]:
+    """The saved pins, or None when there are none for this layout."""
+    from helpers.memory_db import get_kv
 
-_MEETING_REMINDERS_PIN = {
-    "id": "meetings", "kind": "toggle", "job": "manage_triggers", "module": "status",
-    "title": "Meeting reminders", "args": {"name": "event_soon"},
-}
+    raw = get_kv(_PINS_KV_KEY, "")
+    if not raw:
+        return None
+    try:
+        saved = json.loads(raw)
+    except ValueError:
+        return None
+    if isinstance(saved, dict) and saved.get("layout") == _PINS_LAYOUT:
+        return saved.get("pins")
+    return None
 
 
-def _migrate_pins(pins: typing.List[typing.Dict[str, typing.Any]]) -> typing.List[typing.Dict[str, typing.Any]]:
-    out = []
+def _pin_problem(pins: typing.List["Pin"]) -> str:
+    """Why these pins cannot be saved, or "" when they can."""
+    from helpers.tools import _parse_signature
+
+    all_jobs = ServiceRegistry.get_all_jobs()
+    unknown = sorted({p.job for p in pins if p.job not in all_jobs})
+    if unknown:
+        return f"Unknown job(s): {', '.join(unknown)}"
+    # A button cannot ask a question, so a job that needs an argument the pin
+    # does not carry could only ever fail.
     for pin in pins:
-        replacement = _RETIRED_PIN_JOBS.get(pin.get("job", ""))
-        pin = {**pin, **replacement} if replacement else pin
-        if _is_old_calendar_toggle(pin):
-            # "Watch calendar" never covered the meeting reminder, so it looked
-            # broken. The old title marks a pin not yet migrated: a user who
-            # later deletes the new toggle is not given it back.
-            if not any(_watches(p, "event_soon") for p in pins):
-                out.append(_MEETING_REMINDERS_PIN)
-            pin = {**pin, "title": "New calendar events"}
-        out.append(pin)
-    return out
-
-
-def _watches(pin: typing.Dict[str, typing.Any], trigger: str) -> bool:
-    return pin.get("job") == "manage_triggers" and (pin.get("args") or {}).get("name") == trigger
-
-
-def _is_old_calendar_toggle(pin: typing.Dict[str, typing.Any]) -> bool:
-    return _watches(pin, "new_event") and pin.get("title") == _OLD_CALENDAR_TITLE
+        try:
+            required = _parse_signature(all_jobs[pin.job])[2]
+        except Exception:
+            continue
+        missing = [name for name in required if pin.args.get(name) in (None, "")]
+        if missing:
+            return f"{pin.title}: {pin.job} needs {', '.join(missing)}"
+    return ""
 
 
 def _allowed_hosts() -> typing.Optional[typing.Tuple[str, ...]]:
@@ -599,29 +596,18 @@ def build_app() -> FastAPI:
 
     @app.get("/api/pins")
     def get_pins() -> typing.Dict[str, typing.Any]:
-        from helpers.memory_db import get_kv
-
-        raw = get_kv(_PINS_KV_KEY, "")
-        if not raw:
-            return {"pins": None}
-        try:
-            return {"pins": _migrate_pins(json.loads(raw))}
-        except (json.JSONDecodeError, ValueError):
-            return {"pins": None}
+        return {"pins": _saved_pins()}
 
     @app.post("/api/pins")
     def save_pins(req: PinsRequest) -> typing.Dict[str, typing.Any]:
         from helpers.memory_db import set_kv
 
-        all_jobs = ServiceRegistry.get_all_jobs()
-        unknown = sorted({p.job for p in req.pins if p.job not in all_jobs})
-        if unknown:
-            raise HTTPException(
-                status_code=422, detail=f"Unknown job(s): {', '.join(unknown)}"
-            )
+        problem = _pin_problem(req.pins)
+        if problem:
+            raise HTTPException(status_code=422, detail=problem)
 
         pins = [p.model_dump() for p in req.pins]
-        set_kv(_PINS_KV_KEY, json.dumps(pins))
+        set_kv(_PINS_KV_KEY, json.dumps({"layout": _PINS_LAYOUT, "pins": pins}))
         return {"pins": pins}
 
     @app.post("/api/invoke")

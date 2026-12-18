@@ -134,7 +134,7 @@ Nothing is kept: the files are used for that one question. Up to 4 files of
 
 | Tab        | What it is                                                                 |
 | ---------- | -------------------------------------------------------------------------- |
-| Dashboard  | Tiles for what is worth looking at: weather, today's events, timers, lists, music, your devices. Tiles appear when you switch the feature on. |
+| Dashboard  | Tiles for what is worth looking at and using: music (with volume), today's events, weather, this PC's volume and brightness, timers, to-dos, shopping, mail, your devices. A tile appears when you switch its feature on. Above them, **Quick controls**: one-tap buttons (your routines, "when am I free") and on/off switches for what Wony watches. Tap **Edit** to remove one or add it back. |
 | Smart home | Appears when Home Assistant is on. Your devices as a **List** by room, or on a **Map** of your home. |
 | Features   | Every feature, an on/off switch for each, what it needs, and every command it has. |
 | Routines   | Your routines in plain words — run one, edit it, schedule it.              |

@@ -11,6 +11,21 @@ export function moduleHealthState(key: string, health: HealthResponse | null): M
   return 'broken';
 }
 
+/** Several modules that can each provide the same thing (Gmail or Outlook):
+ * ok when any works, off when all are off, otherwise broken. `explain` is the
+ * one whose message to show. */
+export function anyModuleHealth(
+  keys: string[],
+  health: HealthResponse | null,
+): { state: ModuleHealthState; explain: string } {
+  const states = keys.map((key) => moduleHealthState(key, health));
+  const ok = states.indexOf('ok');
+  if (ok >= 0) return { state: 'ok', explain: keys[ok] };
+  const broken = states.indexOf('broken');
+  if (broken >= 0) return { state: 'broken', explain: keys[broken] };
+  return { state: 'off', explain: keys[0] };
+}
+
 export function moduleMessage(
   key: string,
   health: HealthResponse | null,

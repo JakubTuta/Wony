@@ -10,6 +10,7 @@ import os
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _REPO_ROOT)
@@ -259,32 +260,40 @@ class TestPinsEndpoint(unittest.TestCase):
         fetched = self.client.get("/api/pins").json()["pins"]
         self.assertEqual(fetched, pins)
 
-    def _saved(self, pins: list) -> list:
+    def test_pins_saved_before_the_new_layout_read_as_nothing_saved(self) -> None:
+        """The dashboard is re-seeded once: the old bare list must not come back."""
         import json
 
-        self.db.set_kv("web.pins", json.dumps(pins))
-        return self.client.get("/api/pins").json()["pins"]
+        self.db.set_kv("web.pins", json.dumps([{"id": "1", "kind": "slider", "job": "set_volume", "title": "x"}]))
+        self.assertIsNone(self.client.get("/api/pins").json()["pins"])
+        self.db.set_kv("web.pins", json.dumps({"layout": 1, "pins": []}))
+        self.assertIsNone(self.client.get("/api/pins").json()["pins"])
 
-    @staticmethod
-    def _toggle(name: str, title: str) -> dict:
-        return {"id": name, "kind": "toggle", "job": "manage_triggers", "module": "status",
-                "title": title, "args": {"name": name}}
+    def test_a_kind_that_no_longer_exists_is_refused(self) -> None:
+        resp = self.client.post(
+            "/api/pins",
+            json={"pins": [{"id": "1", "kind": "slider", "job": "system_status", "title": "x", "args": {}}]},
+        )
+        self.assertEqual(resp.status_code, 422)
 
-    def test_the_old_calendar_toggle_is_renamed_and_the_reminder_toggle_added(self) -> None:
-        """'Watch calendar' off with a meeting reminder still arriving looked like a bug."""
-        pins = self._saved([self._toggle("new_event", "Watch calendar")])
-        self.assertEqual([(p["title"], p["args"]["name"]) for p in pins],
-                         [("Meeting reminders", "event_soon"), ("New calendar events", "new_event")])
+    def test_a_pin_that_leaves_out_what_its_job_needs_is_refused(self) -> None:
+        """A search with no query is a button that can only fail."""
+        def search(query: str, limit: int = 5) -> str:
+            """Search.
 
-    def test_a_renamed_toggle_is_left_alone_so_a_deleted_reminder_stays_gone(self) -> None:
-        saved = [self._toggle("new_event", "New calendar events")]
-        self.assertEqual(self._saved(saved), saved)
+            Args:
+                query (str): What to look for. (required)
+                limit (int): How many.
+            """
+            return ""
 
-    def test_a_custom_title_or_an_existing_reminder_toggle_is_not_touched(self) -> None:
-        custom = [self._toggle("new_event", "My calendar")]
-        self.assertEqual(self._saved(custom), custom)
-        both = [self._toggle("event_soon", "Reminders"), self._toggle("new_event", "Watch calendar")]
-        self.assertEqual([p["title"] for p in self._saved(both)], ["Reminders", "New calendar events"])
+        pin = {"id": "1", "kind": "run", "job": "search", "module": "web", "title": "Search", "args": {}}
+        with mock.patch("helpers.web_app.ServiceRegistry.get_all_jobs", return_value={"search": search}):
+            resp = self.client.post("/api/pins", json={"pins": [pin]})
+            self.assertEqual(resp.status_code, 422)
+            self.assertIn("query", resp.text)
+            pin["args"] = {"query": "weather"}
+            self.assertEqual(self.client.post("/api/pins", json={"pins": [pin]}).status_code, 200)
 
 
 if __name__ == "__main__":

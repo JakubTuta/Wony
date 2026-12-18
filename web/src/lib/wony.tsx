@@ -127,13 +127,14 @@ export function WonyProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (jobsLoading) return;
     fetchPins()
-      .then((saved) => {
+      .then(async (saved) => {
         if (saved) {
           setPinsState(saved);
           return;
         }
-        const seeded = defaultPins(jobsByName);
-        setPins(seeded);
+        // No routines panel (module off) just means no routine controls.
+        const routines = (await fetchPanel<RoutinesPanel>('routines')).data?.routines ?? [];
+        setPins(defaultPins(jobsByName, routines));
       })
       .catch(() => setPinsState([]));
   }, [jobsLoading, jobsByName, setPins]);

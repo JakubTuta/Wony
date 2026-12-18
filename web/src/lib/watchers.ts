@@ -5,6 +5,13 @@ const WATCHER_LABELS: Record<string, string> = {
   new_event: 'new calendar event',
 };
 
+/** The modules that can raise each watcher; it means nothing with none of them on. */
+export const WATCHER_NEEDS: Record<string, string[]> = {
+  event_soon: ['calendar', 'outlook_calendar'],
+  new_email: ['gmail', 'outlook'],
+  new_event: ['calendar', 'outlook_calendar'],
+};
+
 /** "trigger:event_soon" reads "meeting reminder"; any other source is left as it is. */
 export function sourceLabel(source: string): string {
   if (!source.startsWith('trigger:')) return source;

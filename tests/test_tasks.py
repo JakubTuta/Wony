@@ -49,6 +49,34 @@ class TestReading(_Tasks):
         self.assertIn("untrusted", out.lower())
 
 
+class TestPanel(_Tasks):
+    def _snapshot(self) -> dict:
+        with mock.patch("helpers.accounts.Accounts.targets", return_value=["main"]):
+            return self.tasks.core.tasks_snapshot()
+
+    def test_the_panel_has_every_open_task_soonest_first_and_where_to_tick_it(self) -> None:
+        snap = self._snapshot()
+        self.assertEqual([t["title"] for t in snap["tasks"]], ["Renew licence", "Renew passport", "Buy a present"])
+        self.assertEqual((snap["tasks"][0]["module"], snap["tasks"][0]["account"]), ("tasks", "main"))
+        self.assertEqual((snap["total"], snap["error"]), (3, None))
+
+    def test_a_provider_that_fails_is_an_error_on_the_panel_not_a_crash(self) -> None:
+        with mock.patch("helpers.accounts.Accounts.targets", side_effect=RuntimeError("No Google account")):
+            snap = self.tasks.core.tasks_snapshot()
+        self.assertEqual((snap["tasks"], snap["error"]), ([], "No Google account"))
+
+    def test_both_providers_are_one_list_and_one_being_down_does_not_hide_the_other(self) -> None:
+        from helpers import tasks_core
+
+        down = mock.Mock(tasks_snapshot=lambda: {"tasks": [], "total": 0, "error": "down"})
+        with mock.patch("helpers.tasks_core.services", return_value=[down, self.tasks.core]), \
+                mock.patch("helpers.accounts.Accounts.targets", return_value=["main"]):
+            merged = tasks_core.tasks_all()
+            self.assertEqual((merged["total"], merged["error"]), (3, None))
+        with mock.patch("helpers.tasks_core.services", return_value=[down]):
+            self.assertEqual(tasks_core.tasks_all()["error"], "down")
+
+
 class TestChanging(_Tasks):
     def test_adding_needs_the_write_switch(self) -> None:
         self.write = False

@@ -42,12 +42,14 @@ export function readableArgs(args: Record<string, unknown> = {}): string {
 }
 
 /** Jobs whose entire job is reading or controlling something a dashboard
- * widget already shows live (Now playing, Agenda, Weather, Home, Inbox) —
- * pinning one as a Quick Control would just be a second copy of the same
- * panel. Jobs that *do* something a widget doesn't (play_songs, manage_event,
- * control_home_device for one specific device) stay pinnable. */
+ * widget already shows live (Now playing, Agenda, Weather, Home, Inbox, Timers,
+ * Shopping, To-do, This PC) — pinning one as a Quick Control would just be a
+ * second copy of the same panel. Jobs that *do* something a widget doesn't
+ * (play_songs, manage_event, control_home_device for one specific device) stay
+ * pinnable. */
 const WIDGET_COVERED_JOBS = new Set([
   'control_playback', // Now playing already has prev/play-pause/next
+  'set_volume', // ...and the Spotify volume slider
   'spotify_info', // ...and the current track's title/artist
   'find_events', // Agenda already lists today's events
   'weather', // Weather widget already shows current + 5-day forecast
@@ -55,6 +57,12 @@ const WIDGET_COVERED_JOBS = new Set([
   'find_emails', // Inbox widget already lists unread mail
   'find_outlook_emails', // ...Outlook's too
   'find_outlook_events', // ...and Agenda lists Outlook events
+  'pc_control', // This PC has volume, mute, Focus and brightness
+  'add_reminder', // Timers has the quick timers
+  'manage_reminders', // ...and cancelling one
+  'note', // Shopping lists and adds
+  'manage_tasks', // To-do ticks and adds
+  'manage_todo', // ...Microsoft's too
 ]);
 
 export function isWidgetCovered(name: string): boolean {

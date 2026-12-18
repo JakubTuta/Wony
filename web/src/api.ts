@@ -501,6 +501,31 @@ export interface NotesPanel {
   lists: NoteList[];
 }
 
+/** The This PC panel. `brightness` is null where Windows cannot dim the screen. */
+export interface PcPanel {
+  volume?: number;
+  muted?: boolean;
+  focus?: boolean;
+  brightness?: number | null;
+  error: string | null;
+}
+
+export interface TaskRow {
+  title: string;
+  /** A day, "2026-12-24", or null. */
+  due: string | null;
+  list: string;
+  /** Which to-do module holds it: `tasks` (Google) or `todo` (Microsoft). */
+  module: string;
+  account: string;
+}
+
+export interface TasksPanel {
+  tasks: TaskRow[];
+  total: number;
+  error: string | null;
+}
+
 export interface RoutineSummary {
   name: string;
   steps: string;
@@ -547,7 +572,7 @@ export async function fetchJobs(): Promise<Job[]> {
 // Persisted server-side (memory_db kv) so Customize survives a reload and a
 // second tab, unlike a browser-only setting the model never sees.
 
-export type PinKind = 'run' | 'toggle' | 'presets' | 'slider' | 'input';
+export type PinKind = 'run' | 'toggle';
 
 export interface Pin {
   id: string;

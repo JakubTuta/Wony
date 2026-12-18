@@ -3,8 +3,10 @@ import { QuickControls } from './dashboard/QuickControls';
 import { NowPlaying } from './dashboard/NowPlaying';
 import { Agenda } from './dashboard/Agenda';
 import { Weather } from './dashboard/Weather';
+import { PC } from './dashboard/PC';
 import { Home } from './dashboard/Home';
 import { Reminders } from './dashboard/Reminders';
+import { Todo } from './dashboard/Todo';
 import { Shopping } from './dashboard/Shopping';
 import { Inbox } from './dashboard/Inbox';
 
@@ -14,26 +16,32 @@ export function Dashboard({ editing }: { editing: boolean }) {
       <QuickControls editing={editing} />
 
       <section className="grid gap-3" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))' }}>
-        <ModuleGate moduleKey="spotify" label="Now playing">
+        <ModuleGate modules={['spotify']} label="Now playing">
           <NowPlaying />
         </ModuleGate>
-        <ModuleGate moduleKey="calendar" label="Agenda">
+        <ModuleGate modules={['calendar', 'outlook_calendar']} label="Agenda">
           <Agenda />
         </ModuleGate>
-        <ModuleGate moduleKey="weather" label="Weather">
+        <ModuleGate modules={['weather']} label="Weather">
           <Weather />
         </ModuleGate>
-        <ModuleGate moduleKey="home_assistant" label="Home" fullRow>
-          <Home />
+        <ModuleGate modules={['pc']} label="This PC">
+          <PC />
         </ModuleGate>
-        <ModuleGate moduleKey="scheduler" label="Timers & reminders">
+        <ModuleGate modules={['scheduler']} label="Timers & reminders">
           <Reminders />
         </ModuleGate>
-        <ModuleGate moduleKey="notes" label="Shopping">
+        <ModuleGate modules={['tasks', 'todo']} label="To-do">
+          <Todo />
+        </ModuleGate>
+        <ModuleGate modules={['notes']} label="Shopping">
           <Shopping />
         </ModuleGate>
-        <ModuleGate moduleKey="gmail" label="Inbox">
+        <ModuleGate modules={['gmail', 'outlook']} label="Inbox">
           <Inbox />
+        </ModuleGate>
+        <ModuleGate modules={['home_assistant']} label="Home" fullRow>
+          <Home />
         </ModuleGate>
       </section>
     </div>
