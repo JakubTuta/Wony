@@ -39,6 +39,7 @@ import type {
 } from '../api';
 import { humanize, needsConfirm, signature } from './jobs';
 import { defaultPins } from '../views/dashboard/seed';
+import { sourceLabel } from './watchers';
 import { WonyContext, type ChatMessage, type ConfirmRequest, type RunResult, type WonyContextValue } from './wonyContext';
 
 export type { ChatMessage } from './wonyContext';
@@ -48,22 +49,14 @@ interface PendingSession {
   streamKey: string;
 }
 
-// What the user calls each watcher; the trigger names are internal.
-const TRIGGER_LABELS: Record<string, string> = {
-  event_soon: 'meeting reminder',
-  new_email: 'new mail',
-  new_event: 'new calendar event',
-};
-
 const nowIso = () => new Date().toISOString();
 
 // Something Wony said on its own: no question above it, and a tag saying so.
 function noticeMessage(turn: HistoryTurn): ChatMessage {
-  const name = (turn.source ?? '').replace(/^trigger:/, '');
   return {
     role: 'assistant',
     text: turn.assistant,
-    tag: `Spoke up · ${TRIGGER_LABELS[name] ?? name}`,
+    tag: `Spoke up · ${sourceLabel(turn.source ?? '')}`,
     at: turn.ts,
     turnId: turn.id,
   };

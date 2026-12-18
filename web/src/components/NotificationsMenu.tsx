@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useWony } from '../lib/wonyContext';
+import { sourceLabel } from '../lib/watchers';
 import { Pill } from './ui';
 
 type Filter = 'all' | 'issues' | 'messages';
@@ -149,7 +150,7 @@ export function NotificationsMenu({
               <span className="text-sm font-medium leading-snug">{row.message}</span>
               {row.hint && <span className="font-mono text-[11px] text-muted">{row.hint}</span>}
               <div className="flex items-center gap-2.5 text-xs text-muted">
-                <span className="font-mono">{row.ts} · {row.source}</span>
+                <span className="font-mono">{row.ts} · {sourceLabel(row.source)}</span>
                 {row.moduleKey && (
                   <button
                     onClick={() => onOpenModule(row.moduleKey!)}

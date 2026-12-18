@@ -1,0 +1,13 @@
+// What the user calls each watcher in helpers/triggers.py; the names are internal.
+const WATCHER_LABELS: Record<string, string> = {
+  event_soon: 'meeting reminder',
+  new_email: 'new mail',
+  new_event: 'new calendar event',
+};
+
+/** "trigger:event_soon" reads "meeting reminder"; any other source is left as it is. */
+export function sourceLabel(source: string): string {
+  if (!source.startsWith('trigger:')) return source;
+  const name = source.slice('trigger:'.length);
+  return WATCHER_LABELS[name] ?? name;
+}
