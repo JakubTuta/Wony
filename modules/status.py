@@ -67,7 +67,8 @@ def manage_triggers(action: typing.Literal["list", "off", "on"] = "list", name: 
     running hot, a full disk, a meeting about to start, new mail, new calendar events
     — and turns one on or off. New mail covers only important mail until "watch
     my inbox", which turns on new_email for all of it; "stop watching my inbox"
-    silences it. "Watch my calendar" is new_event. The choice is remembered.
+    silences it. "Watch my calendar" is new_event (events added to it); "remind
+    me before meetings" is event_soon. The choice is remembered.
 
     Args:
         action (str): "list" (the default), "off" or "on".

@@ -371,7 +371,7 @@ kiosk/Main.qml       the Window: scales one 1280x800 Frame to any screen, black 
 kiosk/Shell.qml      header, one screen at a time (Loaders), nav bar, sheets, idle and sleep
 kiosk/state/         singletons: Api (XHR), Wony (config, socket, sleep), Live (polls), Ui, DeviceActions, Clock
 kiosk/theme/         Theme.qml: palette, type, motion
-kiosk/lib/*.mjs      the logic, no Qt: devices, homemap, tiles, jobs, time, layout (node --test runs them)
+kiosk/lib/*.mjs      the logic, no Qt: devices, homemap, tiles, jobs, time, layout, watchers (node --test runs them)
 kiosk/components/    Pressable, Txt, Icon, Field, Keyboard, Scrim and the sheets
 kiosk/screens/       Home, Smart home (map and list), Music, Macros, System (Settings, Accounts), Ambient,
                      the Inbox and Forecast sheets

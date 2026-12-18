@@ -1,6 +1,7 @@
 import QtQuick
 import "../theme"
 import "../state"
+import "../lib/watchers.mjs" as Watchers
 
 // The bell's list, dropping from the top right. A tap outside closes it.
 Scrim {
@@ -84,7 +85,7 @@ Scrim {
                                 Txt {
                                     id: source
                                     width: parent.width
-                                    text: row.modelData.source
+                                    text: Watchers.sourceLabel(row.modelData.source)
                                     elide: Text.ElideRight
                                     color: Theme.muted
                                     font.pixelSize: 16
