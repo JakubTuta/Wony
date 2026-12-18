@@ -324,14 +324,19 @@ queue behind a turn. A new entry point must take it too.
 ## The screen
 
 - **Tiles.** A tile id is `kind` or `kind:arg` (`routine:briefing`,
-  `device:light.lamp`, `timer:10`, `music`, `volume`, `sleep`). Tapping one
-  resolves straight to a job, with no model call, except a routine (below).
+  `device:light.lamp`, `timer:10`, `watch:new_email`, `music`, `volume`,
+  `sleep`). Tapping one resolves straight to a job, with no model call, except
+  a routine (below). A `watch:` tile reads `/api/health`'s `triggers` and flips
+  one with `manage_triggers`.
   `helpers/kiosk.save_tiles`
   validates against an explicit pattern; the endpoint never stores free text.
   Nothing is stored until the first edit: while `load_tiles()` is None, Home
   draws `starterTiles` (`lib/tiles.mjs`) from the live devices and routines, so
   a device that connects later shows up by itself. Every tile it can pick must
   also be in `candidateTiles`, or a removed one could not be added back.
+  `availableTile` hides a tile whose feature is off (the `/api/panels` key it
+  reads is missing): skipped on screen, never deleted from the saved layout.
+  The nav bar and the Now playing card follow `Wony.panels` the same way.
 - **Routines and their answer.** A routine tile (or a Macros card) sends "run my
   X routine" through the agent over `/api/ws`, because its steps are prose. The
   panel has no chat, so `Ui.runRoutine` opens `ReplySheet` with what the agent

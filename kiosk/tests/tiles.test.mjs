@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 
-import { candidateTiles, describeTile, parseTileId, starterTiles } from "../lib/tiles.mjs"
+import { availableTile, candidateTiles, describeTile, parseTileId, starterTiles } from "../lib/tiles.mjs"
 import { signature } from "../lib/jobs.mjs"
 
 function device(entityId, domain, name, extra = {}) {
@@ -32,26 +32,31 @@ test("tile ids split at the first colon", () => {
 
 test("an unarranged Home starts with what the house has, then fills two rows", () => {
     assert.deepEqual(starterTiles(routines, devices, 3), [
-        "device:light.lamp", "device:lock.front", "routine:Good night", "routine:movies", "timer:10", "volume",
+        "device:light.lamp", "device:lock.front", "routine:Good night", "routine:movies", "timer:10", "watch:event_soon",
     ])
 })
 
 test("a house with nothing connected still gets a full first screen", () => {
-    assert.deepEqual(starterTiles([], null, 3), ["timer:10", "volume", "sleep", "timer:5", "timer:30", "music"])
+    assert.deepEqual(starterTiles([], null, 3), [
+        "timer:10", "watch:event_soon", "volume", "sleep", "watch:new_email", "timer:5",
+    ])
     assert.deepEqual(starterTiles([], { areas: [] }, 3), starterTiles([], null, 3))
 })
 
 test("the starter set is two rows of the chosen width, or all it has", () => {
     assert.equal(starterTiles(routines, devices, 4).length, 8)
     assert.equal(starterTiles(routines.slice(0, 1), null, 4).length, 8)
-    assert.equal(starterTiles([], null, 4).length, 7)
+    assert.equal(starterTiles([], null, 4).length, 8)
 })
 
 test("everything can be offered as a tile", () => {
     const ids = candidateTiles(routines, devices).map((t) => t.id)
     assert.ok(ids.includes("routine:Good night"))
     assert.ok(ids.includes("device:lock.front"))
-    for (const fixed of ["timer:5", "timer:10", "timer:15", "timer:30", "music", "volume", "sleep"]) {
+    for (const fixed of [
+        "timer:5", "timer:10", "timer:15", "timer:30", "music", "volume", "sleep",
+        "watch:event_soon", "watch:new_email", "watch:new_event",
+    ]) {
         assert.ok(ids.includes(fixed), fixed)
     }
 })
@@ -60,6 +65,48 @@ test("a starter tile that is removed can be added back", () => {
     const offered = candidateTiles(routines, devices).map((t) => t.id)
     for (const id of starterTiles(routines, devices, 4)) assert.ok(offered.includes(id), id)
     for (const id of starterTiles([], null, 4)) assert.ok(offered.includes(id), id)
+})
+
+const withoutMusicOrMail = ["reminders", "agenda", "routines", "devices"]
+const withoutCalendarOrTimers = ["music", "inbox", "routines", "devices"]
+
+test("a tile for a feature that is switched off is not offered or started with", () => {
+    assert.deepEqual(starterTiles([], null, 3, withoutMusicOrMail), [
+        "timer:10", "watch:event_soon", "sleep", "timer:5", "timer:30", "timer:15",
+    ])
+    assert.deepEqual(starterTiles([], null, 4, ["music"]), ["volume", "sleep", "music"])
+    const offered = candidateTiles(routines, devices, withoutCalendarOrTimers).map((t) => t.id)
+    for (const gone of ["timer:5", "watch:event_soon", "watch:new_event"]) assert.ok(!offered.includes(gone), gone)
+    for (const kept of ["volume", "music", "sleep", "watch:new_email", "routine:movies", "device:light.lamp"]) {
+        assert.ok(offered.includes(kept), kept)
+    }
+})
+
+test("a saved tile of a switched-off feature is skipped, not forgotten", () => {
+    assert.equal(availableTile("volume", withoutMusicOrMail), false)
+    assert.equal(availableTile("music", withoutMusicOrMail), false)
+    assert.equal(availableTile("timer:10", withoutCalendarOrTimers), false)
+    assert.equal(availableTile("watch:new_email", withoutMusicOrMail), false)
+    assert.equal(availableTile("routine:x", ["devices"]), false)
+    assert.equal(availableTile("sleep", []), true)
+    assert.equal(availableTile("volume", ["music"]), true)
+    // Until the server has answered nothing is hidden.
+    assert.equal(availableTile("volume", null), true)
+})
+
+test("a watcher tile shows its state and a tap flips it", () => {
+    const off = describeTile("watch:new_email", { triggers: { new_email: false } })
+    assert.equal(off.title, "New mail")
+    assert.equal(off.sub, "Off · tap to turn on")
+    assert.equal(off.active, false)
+    assert.deepEqual(off.action, { type: "watch", name: "new_email", on: true, title: "New mail" })
+
+    const on = describeTile("watch:event_soon", { triggers: { event_soon: true } })
+    assert.equal(on.title, "Meeting reminders")
+    assert.equal(on.active, true)
+    assert.deepEqual(on.action, { type: "watch", name: "event_soon", on: false, title: "Meeting reminders" })
+
+    assert.equal(describeTile("watch:new_event", {}).active, false)
 })
 
 test("a routine tile runs the routine by name", () => {

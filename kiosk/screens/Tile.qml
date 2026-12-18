@@ -23,6 +23,7 @@ TileFrame {
             devices: Live.devices.data,
             reminders: Live.reminders.data,
             music: Live.music.data,
+            triggers: Wony.triggers,
             locksAllowed: Live.devices.data ? Live.devices.data.locks_allowed : false,
             confirmAllDevices: Wony.config ? Wony.config.kiosk.confirm_all_devices : false,
             now: now

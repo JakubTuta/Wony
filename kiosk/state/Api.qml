@@ -87,6 +87,20 @@ QtObject {
         })
     }
 
+    // done(keys): the panels this install offers, or null when the server did not say.
+    function fetchPanels(done) {
+        request("GET", "/panels", undefined, function (status, data) {
+            done(status === 200 && data ? data.panels.map(function (p) { return p.key }) : null)
+        })
+    }
+
+    // done(watching): which watchers are on, { name: bool }, or null.
+    function fetchTriggers(done) {
+        request("GET", "/health", undefined, function (status, data) {
+            done(status === 200 && data ? data.triggers || {} : null)
+        })
+    }
+
     // done({ ok, text })
     function controlDevice(entityId, action, value, option, done) {
         var body = { entity_id: entityId, action: action }

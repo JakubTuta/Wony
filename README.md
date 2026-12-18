@@ -86,16 +86,19 @@ see [Start at boot](#start-at-boot). Other ways to start:
 The panel has no chat and no microphone: you tap. (A text field in Settings
 opens Wony's own on-screen keyboard.) With [Telegram](#telegram--wony-on-your-phone)
 set up, your phone is the chat. Four tabs across the bottom: **Home**,
-**Smart home**, **Music**, **Macros**.
+**Smart home**, **Music**, **Macros**. A tab, tile or card for a feature that is
+switched off (Music without Spotify, say) is left out.
 
 **Home** is a grid of tiles you arrange yourself: tap **Edit**, then **+ Add
 tile** for anything not already placed, or the × on a tile to remove it. A
 tile is a routine, a device, a timer (5, 10, 15 or 30 minutes), volume, music
-play/pause, or Sleep — whole-button actions that run the moment you tap them, no
-confirmation needed except for a locked door or an alarm. Until you change
-anything, Home fills itself: a light, blinds, a lock and your first routines if
-the house has them, then timers, volume and Sleep. The first edit saves the
-layout on the device itself.
+play/pause, Sleep, or a switch for what Wony watches on its own (meeting
+reminders, new mail, new calendar events: tap to turn it on or off) — whole-button
+actions that run the moment you tap them, no confirmation needed except for a
+locked door or an alarm. Until you change anything, Home fills itself: a light,
+blinds, a lock and your first routines if the house has them, then a timer, the
+meeting reminders, volume and Sleep. The first edit saves the layout on the
+device itself.
 Next to the grid, a Now playing card and a Coming up list (your next timers,
 events and reminders) stay visible without a tap. In the header, tap the date and
 weather for the next few days, and the **envelope** for your unread mail (it shows

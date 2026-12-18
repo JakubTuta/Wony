@@ -40,6 +40,10 @@ class TestKioskTileStorage(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.kiosk.save_tiles([f"device:light.l{i}" for i in range(33)])
 
+    def test_a_watcher_tile_is_valid(self) -> None:
+        self.kiosk.save_tiles(["watch:event_soon", "watch:new_email"])
+        self.assertEqual(self.kiosk.load_tiles(), ["watch:event_soon", "watch:new_email"])
+
     def test_bare_kind_with_no_arg_is_valid(self) -> None:
         self.kiosk.save_tiles(["music", "sleep"])
         self.assertEqual(self.kiosk.load_tiles(), ["music", "sleep"])

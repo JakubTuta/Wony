@@ -19,7 +19,7 @@ import typing
 import zlib
 
 import uvicorn
-from fastapi import FastAPI, Response, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 
 from helpers import local_only
@@ -168,6 +168,8 @@ def build_fixture_app(origin: str = "") -> FastAPI:
         "tiles": list(DEFAULT_TILES), "posted": [], "seen": [],
         # What the assistant says to a chat message.
         "reply": "Okay.",
+        # Which watchers are on (/api/health).
+        "triggers": {"event_soon": True, "new_email": False, "new_event": False},
         # The Smart home map: None until a picture is chosen.
         "map": None,
         "pictures": [
@@ -292,7 +294,17 @@ def build_fixture_app(origin: str = "") -> FastAPI:
 
     @app.get("/api/panel/{key}")
     def panel(key: str) -> dict:
+        if key not in panels:  # a feature that is switched off has no panel
+            raise HTTPException(status_code=404, detail=f"{key} is not enabled.")
         return panels[key]
+
+    @app.get("/api/panels")
+    def panel_list() -> dict:
+        return {"panels": [{"key": key, "label": key, "module": key} for key in panels]}
+
+    @app.get("/api/health")
+    def health() -> dict:
+        return {"triggers": state["triggers"]}
 
     @app.post("/api/devices/control")
     def control(body: dict) -> dict:

@@ -22,19 +22,27 @@ Item {
 
     readonly property int columns: Wony.config ? Wony.config.kiosk.home_columns : 3
     readonly property var music: Live.music.data
+    readonly property bool hasMusic: Wony.panels === null || Wony.panels.indexOf("music") !== -1
 
     // Until someone edits, Home follows the house: a device that connects later
     // shows up by itself. Going through a string keeps the list from being
     // rebuilt (and every tile with it) each time a light changes state.
     readonly property string starterKey: JSON.stringify(Tiles.starterTiles(
-        Live.routines.data ? Live.routines.data.routines : [], Live.devices.data, columns))
+        Live.routines.data ? Live.routines.data.routines : [], Live.devices.data, columns, Wony.panels))
     readonly property var starter: JSON.parse(starterKey)
-    // Held back until devices and routines have answered once, so the starter
-    // set is not drawn bare and then redrawn a moment later.
-    readonly property bool ready: savedKnown && (saved !== null || (Live.devices.loaded && Live.routines.loaded))
+    // Held back until devices and routines have answered once, and the server
+    // has said which features are on, so the starter set is not drawn bare and
+    // then redrawn a moment later.
+    readonly property bool ready: savedKnown && Wony.panels !== null
+                                  && (saved !== null || (Live.devices.loaded && Live.routines.loaded))
 
-    // null until there is something to draw.
-    readonly property var tileIds: !ready ? null : (saved !== null ? saved : starter)
+    // What is arranged, whether or not each tile can work right now.
+    readonly property var arranged: !ready ? null : (saved !== null ? saved : starter)
+    // null until there is something to draw. A saved tile of a feature that is
+    // switched off is skipped, not deleted: it is still in `arranged`.
+    readonly property var tileIds: arranged === null ? null : arranged.filter(function (id) {
+        return Tiles.availableTile(id, Wony.panels)
+    })
     readonly property int gridCount: (tileIds ? tileIds.length : 0) + (editing ? 1 : 0)
 
     // Reminders and calendar events together, soonest three. Only the data
@@ -75,17 +83,18 @@ Item {
     }
 
     function removeTile(id) {
-        persist(tileIds.filter(function (t) { return t !== id }))
+        persist(arranged.filter(function (t) { return t !== id }))
     }
 
     function addTile(id) {
-        persist(tileIds.concat([id]))
+        persist(arranged.concat([id]))
         addOpen = false
     }
 
     function candidates() {
-        var all = Tiles.candidateTiles(Live.routines.data ? Live.routines.data.routines : [], Live.devices.data)
-        return all.filter(function (item) { return tileIds.indexOf(item.id) === -1 })
+        var all = Tiles.candidateTiles(
+            Live.routines.data ? Live.routines.data.routines : [], Live.devices.data, Wony.panels)
+        return all.filter(function (item) { return arranged.indexOf(item.id) === -1 })
     }
 
     function run(action) {
@@ -117,6 +126,13 @@ Item {
                 }
             })
             break
+        case "watch":
+            Api.invokeJob("manage_triggers", { action: action.on ? "on" : "off", name: action.name }, function (result) {
+                Wony.refreshTriggers()
+                Ui.toast(result.ok && !result.error ? action.title + (action.on ? " on" : " off")
+                                                    : result.error || Api.failed)
+            })
+            break
         case "music":
             transport("toggle")
             break
@@ -132,10 +148,14 @@ Item {
         })
     }
 
-    Component.onCompleted: Api.fetchKioskTiles(function (tiles) {
-        root.saved = tiles
-        root.savedKnown = true
-    })
+    Component.onCompleted: {
+        // A watcher may have been switched by voice since the panel last looked.
+        Wony.refreshTriggers()
+        Api.fetchKioskTiles(function (tiles) {
+            root.saved = tiles
+            root.savedKnown = true
+        })
+    }
 
     Timer {
         running: true
@@ -189,6 +209,7 @@ Item {
                     Item {
                         id: slot
                         required property string modelData
+                        objectName: "tile-" + modelData
                         width: (tilesArea.width - (root.columns - 1) * 16) / root.columns
                         height: scroller.cell
 
@@ -245,6 +266,8 @@ Item {
         spacing: 16
 
         Rectangle {
+            // Without Spotify there is nothing to play, so Coming up gets the column.
+            visible: root.hasMusic
             width: parent.width
             height: nowPlaying.implicitHeight + 44
             radius: Theme.radiusTile

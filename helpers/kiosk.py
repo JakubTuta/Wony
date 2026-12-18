@@ -24,9 +24,9 @@ from helpers.decorators import is_error_response
 from helpers.registry import ServiceRegistry
 
 # id = "kind" or "kind:arg" — e.g. "routine:briefing", "device:light.lamp",
-# "timer:10", "music", "volume", "sleep". The arg (after the colon) is opaque
+# "timer:10", "watch:new_email", "music", "volume", "sleep". The arg (after the colon) is opaque
 # here; each kind's own screen code interprets it.
-_TILE_ID_RE = re.compile(r"^(routine|device|timer|music|volume|sleep)(:.{1,120})?$")
+_TILE_ID_RE = re.compile(r"^(routine|device|timer|music|volume|sleep|watch)(:.{1,120})?$")
 _MAX_TILES = 32
 _TILES_KV_KEY = "kiosk.tiles"
 

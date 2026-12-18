@@ -254,11 +254,19 @@ def build_app() -> FastAPI:
         except Exception:
             pass
 
+        watching: typing.Dict[str, bool] = {}
+        try:
+            from helpers import triggers
+            watching = {t.name: triggers.is_on(t.name) for t in triggers.all_triggers()}
+        except Exception:
+            pass
+
         return {
             "provider": provider,
             "model": model_name,
             "modules": modules_out,
             "diagnostics": diagnostics,
+            "triggers": watching,
         }
 
     @app.get("/api/jobs")

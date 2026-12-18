@@ -4,6 +4,14 @@ import {
 import { signature } from "./jobs.mjs"
 import { upcomingTime } from "./time.mjs"
 
+// The watchers worth a tile (helpers/triggers.py) and the panel each needs: a
+// watcher means nothing without the feature behind it.
+const WATCHERS = {
+    event_soon: { title: "Meeting reminders", panel: "agenda" },
+    new_email: { title: "New mail", panel: "inbox" },
+    new_event: { title: "New calendar events", panel: "agenda" },
+}
+
 const STATIC_TILES = [
     { id: "timer:5", kind: "Timer", title: "5 minute timer" },
     { id: "timer:10", kind: "Timer", title: "10 minute timer" },
@@ -12,16 +20,32 @@ const STATIC_TILES = [
     { id: "music", kind: "Music", title: "Play / pause" },
     { id: "volume", kind: "Volume", title: "Volume" },
     { id: "sleep", kind: "Sleep", title: "Sleep" },
-]
+].concat(Object.keys(WATCHERS).map((name) => ({ id: "watch:" + name, kind: "Watcher", title: WATCHERS[name].title })))
 
 // Tiles that work in any house, in the order they fill a bare Home. All of
-// them are in STATIC_TILES, so one that is removed can be added back. Seven
-// because one routine plus these fills two rows of four.
-const ANYWHERE_TILES = ["timer:10", "volume", "sleep", "timer:5", "timer:30", "music", "timer:15"]
+// them are in STATIC_TILES, so one that is removed can be added back.
+const ANYWHERE_TILES = [
+    "timer:10", "watch:event_soon", "volume", "sleep", "watch:new_email", "timer:5", "timer:30", "music", "timer:15",
+]
+
+// The /api/panels key each kind of tile reads; a tile with none always works.
+const PANEL_FOR_KIND = { routine: "routines", device: "devices", timer: "reminders", music: "music", volume: "music" }
+
+// Whether this house can use the tile. `panels` is the list of panel keys the
+// server offers, or null while that is not known yet (then nothing is hidden).
+// A saved tile that is not available is skipped, not deleted, so it comes back
+// with the feature.
+export function availableTile(id, panels) {
+    if (panels === null || panels === undefined)
+        return true
+    const { kind, arg } = parseTileId(id)
+    const need = kind === "watch" ? (WATCHERS[arg] && WATCHERS[arg].panel) : PANEL_FOR_KIND[kind]
+    return !need || panels.indexOf(need) !== -1
+}
 
 // Everything worth offering as a tile, built fresh from live data: a routine
 // or a device the user just added shows up in "+ Add tile" without a code change.
-export function candidateTiles(routines, devices) {
+export function candidateTiles(routines, devices, panels) {
     const out = []
     for (const r of routines) {
         out.push({ id: "routine:" + r.name, kind: "Routine", title: r.name })
@@ -35,7 +59,7 @@ export function candidateTiles(routines, devices) {
             })
         }
     }
-    return out.concat(STATIC_TILES)
+    return out.concat(STATIC_TILES.filter((tile) => availableTile(tile.id, panels)))
 }
 
 export function parseTileId(id) {
@@ -46,9 +70,10 @@ export function parseTileId(id) {
 // The Home an unarranged panel shows: whichever of a light, blinds, a lock and
 // two routines this house has, then tiles that work anywhere, until two rows are
 // full. A house with no locks gets a timer instead of a dead tile, and a house
-// with nothing connected still gets a grid worth tapping. Music comes last: the
-// Now Playing card already has play/pause.
-export function starterTiles(routines, devices, columns) {
+// with nothing connected still gets a grid worth tapping. Tiles for a feature
+// that is switched off are left out. Music comes last: the Now Playing card
+// already has play/pause.
+export function starterTiles(routines, devices, columns, panels) {
     // No flatMap: Qt's JavaScript engine does not have it.
     const all = []
     for (const area of (devices && devices.areas) || []) all.push(...area.devices)
@@ -62,7 +87,7 @@ export function starterTiles(routines, devices, columns) {
     const lock = byDomain("lock")
     if (lock) out.push("device:" + lock.primary.entity_id)
     for (const r of routines.slice(0, 2)) out.push("routine:" + r.name)
-    return out.concat(ANYWHERE_TILES).slice(0, columns * 2)
+    return out.concat(ANYWHERE_TILES.filter((id) => availableTile(id, panels))).slice(0, columns * 2)
 }
 
 function truncate(text, n) {
@@ -72,7 +97,7 @@ function truncate(text, n) {
 // What one tile shows and what a tap on it should do. Returns plain data: the
 // QML side owns toasts, confirm and reply sheets and network calls. `action` is
 // { type, ... } where type is one of routine, device, timer-start, timer-cancel,
-// music, sleep, volume, notice.
+// music, sleep, volume, watch, notice.
 export function describeTile(id, ctx) {
     const { kind, arg } = parseTileId(id)
     const routines = (ctx.routines && ctx.routines.routines) || []
@@ -156,6 +181,18 @@ export function describeTile(id, ctx) {
                     },
                 }
                 : { type: "timer-start", minutes: minutes, text: text },
+        }
+    }
+
+    if (kind === "watch") {
+        const on = !!(ctx.triggers && ctx.triggers[arg])
+        const title = WATCHERS[arg] ? WATCHERS[arg].title : arg
+        return {
+            kindLabel: "Watcher",
+            title: title,
+            sub: on ? "On · tap to turn off" : "Off · tap to turn on",
+            active: on,
+            action: { type: "watch", name: arg, on: !on, title: title },
         }
     }
 

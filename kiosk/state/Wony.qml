@@ -15,6 +15,12 @@ QtObject {
     // meanwhile, because at boot it comes up before the assistant does.
     property var config: null
     property bool connected: false
+    // The panel keys this install offers (/api/panels), null until known. A
+    // feature that is switched off has none, and nothing on screen reads it.
+    property var panels: null
+    property string _panelsJson: ""
+    // Which watchers are on, by name.
+    property var triggers: ({})
     property var notifications: []
     readonly property int unreadCount: notifications.length
     // Deep sleep lives here because every client sleeps together: the server
@@ -29,12 +35,31 @@ QtObject {
     function start(apiUrl) {
         Api.base = apiUrl
         _loadConfig()
+        _loadPanels()
         socket.active = true
     }
 
     function _loadConfig() {
         Api.fetchConfig(function (config) {
             wony.config = config
+        })
+    }
+
+    function _loadPanels() {
+        Api.fetchPanels(function (keys) {
+            // The same list again changes nothing, so tiles are not rebuilt for it.
+            var json = JSON.stringify(keys)
+            if (keys !== null && json !== wony._panelsJson) {
+                wony._panelsJson = json
+                wony.panels = keys
+            }
+        })
+    }
+
+    function refreshTriggers() {
+        Api.fetchTriggers(function (watching) {
+            if (watching !== null)
+                wony.triggers = watching
         })
     }
 
@@ -76,6 +101,8 @@ QtObject {
     }
 
     function _onConnect() {
+        _loadPanels()
+        refreshTriggers()
         Api.fetchNotifications(function (list) {
             wony.notifications = list
         })
@@ -158,11 +185,16 @@ QtObject {
         }
     }
 
-    // Until the assistant is up there is no config to wait on.
+    // Until the assistant is up there is no config, or list of features, to wait on.
     property Timer _configRetry: Timer {
         interval: 2000
         repeat: true
-        running: wony.config === null && Api.base !== ""
-        onTriggered: wony._loadConfig()
+        running: (wony.config === null || wony.panels === null) && Api.base !== ""
+        onTriggered: {
+            if (wony.config === null)
+                wony._loadConfig()
+            if (wony.panels === null)
+                wony._loadPanels()
+        }
     }
 }

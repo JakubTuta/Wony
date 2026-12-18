@@ -10,6 +10,8 @@ Item {
 
     readonly property var quickTimers: [1, 5, 10, 15, 30, 60]
     readonly property var routines: Live.routines.data ? Live.routines.data.routines : []
+    // No timers without the scheduler; the routines then take the whole screen.
+    readonly property bool hasTimers: Wony.panels === null || Wony.panels.indexOf("reminders") !== -1
 
     function startTimer(minutes) {
         var text = minutes + " minute timer"
@@ -32,8 +34,8 @@ Item {
         id: area
         anchors.top: routinesLabel.bottom
         anchors.topMargin: 14
-        anchors.bottom: timersLabel.top
-        anchors.bottomMargin: 20
+        anchors.bottom: root.hasTimers ? timersLabel.top : parent.bottom
+        anchors.bottomMargin: root.hasTimers ? 20 : 0
         width: parent.width
 
         Txt {
@@ -99,6 +101,7 @@ Item {
 
     Txt {
         id: timersLabel
+        visible: root.hasTimers
         anchors.bottom: timers.top
         anchors.bottomMargin: 14
         text: "QUICK TIMERS"
@@ -110,6 +113,7 @@ Item {
 
     Row {
         id: timers
+        visible: root.hasTimers
         anchors.bottom: parent.bottom
         spacing: 12
 

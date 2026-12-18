@@ -201,5 +201,15 @@ class TestUnexpectedErrors(unittest.TestCase):
         self.assertEqual(response.json()["detail"], "Wony hit an error: RuntimeError: the disk is full")
 
 
+class TestHealthContract(unittest.TestCase):
+    """The dashboard's watcher switches (web) and tiles (panel) read their state
+    from /api/health: a watcher missing from it would show as off for good."""
+
+    def test_health_says_which_watchers_are_on(self) -> None:
+        watching = _load_app().get("/api/health").json()["triggers"]
+        for name in ("event_soon", "new_email", "new_event"):
+            self.assertIsInstance(watching[name], bool)
+
+
 if __name__ == "__main__":
     sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)

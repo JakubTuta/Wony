@@ -339,6 +339,38 @@ class TestPanel(unittest.TestCase):
         self.assertEqual(self.state["tiles"][0], "device:light.lamp")
 
 
+    def test_a_watcher_tile_turns_its_watcher_on_through_the_api(self) -> None:
+        self.state["tiles"] = ["watch:new_email", "timer:10"]
+        self.tap(NAV["smarthome"], 700)
+        self.tap(NAV["home"], 900)
+
+        self.tap(LIGHT_TILE)  # the first slot
+
+        self.pump_until(lambda: self.state["posted"], "the tap never reached the API")
+        self.assertEqual(
+            self.state["posted"][0],
+            ("invoke", {"name": "manage_triggers", "args": {"action": "on", "name": "new_email"}}),
+        )
+
+    def test_a_feature_that_is_off_leaves_its_tab_and_tiles_out(self) -> None:
+        """With Spotify off a Music tab and a volume tile can only ever be dead."""
+        self.assertIsNotNone(self.find_item("tab-music"))
+        self.assertIsNotNone(self.find_item("tile-volume"))
+        panels = self.state["panels"]
+        gone = {key: panels.pop(key) for key in ("music", "music_library")}
+        try:
+            self.tearDown()
+            self.setUp()
+            self.assertIsNone(self.find_item("tab-music"))
+            self.assertIsNone(self.find_item("tile-volume"))
+            self.assertIsNotNone(self.find_item("tab-macros"))
+            self.assertIsNotNone(self.find_item("tile-timer:10"))
+            self.assertEqual(self.state["tiles"], ["device:light.lamp", "device:cover.blinds", "device:lock.front",
+                                                   "routine:good night", "timer:10", "volume"],
+                             "hiding a tile must not rewrite the saved layout")
+        finally:
+            panels.update(gone)
+
     # ── Smart home ───────────────────────────────────────────────────────
 
     def smart_home(self, placements=None, tab: str = "") -> None:

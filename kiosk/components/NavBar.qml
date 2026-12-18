@@ -1,5 +1,6 @@
 import QtQuick
 import "../theme"
+import "../state"
 
 // The four tabs along the bottom. Settings and Accounts live behind the gear.
 Item {
@@ -10,12 +11,16 @@ Item {
 
     height: 112
 
+    // Smart home and Music only exist while their feature is on; until the
+    // server says which are, every tab shows.
     readonly property var tabs: [
-        { id: "home", label: "Home" },
-        { id: "smarthome", label: "Smart home" },
-        { id: "music", label: "Music" },
-        { id: "macros", label: "Macros" }
-    ]
+        { id: "home", label: "Home", needs: "" },
+        { id: "smarthome", label: "Smart home", needs: "devices" },
+        { id: "music", label: "Music", needs: "music" },
+        { id: "macros", label: "Macros", needs: "" }
+    ].filter(function (t) {
+        return t.needs === "" || Wony.panels === null || Wony.panels.indexOf(t.needs) !== -1
+    })
 
     Row {
         x: 32
@@ -29,8 +34,9 @@ Item {
             Pressable {
                 id: item
                 required property var modelData
+                objectName: "tab-" + modelData.id
                 readonly property bool active: root.tab === modelData.id
-                width: (parent.width - 36) / 4
+                width: (parent.width - (root.tabs.length - 1) * 12) / root.tabs.length
                 height: 92
                 radius: 24
                 color: active ? Theme.surface2 : "transparent"
