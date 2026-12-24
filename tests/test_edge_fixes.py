@@ -162,5 +162,29 @@ class TestOnlyTheChosenServiceLoads(unittest.TestCase):
         self.assertEqual(done.stdout.strip().splitlines()[-1:], ["[]"], done.stderr[-2000:])
 
 
+class TestKeptConnections(unittest.TestCase):
+    def test_one_session_per_thread_that_keeps_no_cookies(self) -> None:
+        import threading
+
+        import requests
+
+        from helpers import net
+
+        mine = net._session()
+        theirs: list = []
+        worker = threading.Thread(target=lambda: theirs.append(net._session()))
+        worker.start()
+        worker.join()
+        self.assertIs(net._session(), mine)
+        self.assertIsNot(theirs[0], mine)
+
+        cookie = requests.cookies.create_cookie("tracker", "1", domain="example.com")
+        request = requests.Request("GET", "https://example.com/").prepare()
+        self.assertFalse(mine.cookies.get_policy().set_ok(cookie, requests.cookies.MockRequest(request)))
+
+        net._local.used -= net._IDLE_SECONDS + 1
+        self.assertIsNot(net._session(), mine)
+
+
 if __name__ == "__main__":
     unittest.main()
