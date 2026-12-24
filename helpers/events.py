@@ -53,10 +53,19 @@ def emit_notification(notification: typing.Dict) -> None:
 # A single deliberate "stop everything" signal, driven by the UI's Stop
 # button. Aborts the in-flight agent turn between steps.
 session_cancel = threading.Event()
+_cancels = 0
+
+
+def cancels() -> int:
+    """How many stops there have been. A turn waiting for another to finish
+    compares it: the signal itself is cleared before the turn starts."""
+    return _cancels
 
 
 def request_cancel() -> None:
     """Signal a deliberate stop: aborts the in-flight agent turn."""
+    global _cancels
+    _cancels += 1
     session_cancel.set()
     emit({"type": "cancel"})
 

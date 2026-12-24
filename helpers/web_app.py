@@ -315,6 +315,7 @@ def build_app() -> FastAPI:
     @app.post("/api/invoke")
     def invoke_job(req: InvokeRequest) -> typing.Dict[str, typing.Any]:
         from helpers.logger import logger
+        from helpers.tools import validate_args
 
         all_jobs = ServiceRegistry.get_all_jobs()
         func = all_jobs.get(req.name)
@@ -327,6 +328,12 @@ def build_app() -> FastAPI:
             raise HTTPException(
                 status_code=422, detail=f"Argument coercion failed: {e}"
             )
+
+        # The same check a model's call gets: a job trusts its `action` is one
+        # of the declared ones, and an unknown one can fall through to another.
+        problem = validate_args(func, coerced)
+        if problem:
+            return {"ok": False, "result": "", "error": problem}
 
         gated = ServiceRegistry.job_confirms(req.name)
         if gated:

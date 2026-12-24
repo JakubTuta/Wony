@@ -127,7 +127,8 @@ def cmd_kiosk(args: argparse.Namespace) -> None:
     print(f"\nWony → http://{host}:{port}\n")
     # Only one Wony may hold the port. On the device systemd enforces that;
     # everywhere else uvicorn's own bind failure is the check.
-    uvicorn.run(app, host=host, port=port)
+    # The panel holds a websocket: without a limit, shutdown waits on it.
+    uvicorn.run(app, host=host, port=port, timeout_graceful_shutdown=3)
 
 
 def cmd_panel(args: argparse.Namespace) -> None:

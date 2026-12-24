@@ -72,11 +72,12 @@ def run_turn(
     from helpers.bootstrap import get_ai_client
     from helpers.conversation import Conversation
     from helpers.decorators import agent_lock, set_agent_active
-    from helpers.events import clear_cancel, emit_state, session_cancel
+    from helpers.events import cancels, clear_cancel, emit_state, session_cancel
     from helpers.turn_context import mark_untrusted_read, unattended, user_request
     from helpers.untrusted import OPEN, wrap
     from modules.ai import build_agent_system_prompt
 
+    stops_before = cancels()
     # Before the lock: reading a long PDF must not keep every other turn waiting.
     reading = attached_files.read(attachments) if attachments else None
     if reading is not None:
@@ -102,6 +103,9 @@ def run_turn(
             # abort this one, but clearing it before acquiring could cancel a
             # turn that is still running.
             clear_cancel()
+            # "Stop" pressed while this turn waited its turn means this one too.
+            if cancels() != stops_before:
+                return TurnResult(text="Stopped.", calls=[], timed_out=False, error=None)
             set_agent_active(True)
             # A confirmation armed in this turn may only be spent in a later one
             # — this is what stops the model from confirming itself.
