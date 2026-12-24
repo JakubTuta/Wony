@@ -35,6 +35,8 @@ _HEALTH_CHECK_INTERVAL_MINUTES = 5.0
 _LOG_KEEP_DAYS = 14
 # Notifications and what tools returned; the words said are kept.
 _DATA_KEEP_DAYS = 90
+# How long memory search keeps its model loaded after the last use.
+_MEMORY_MODEL_IDLE_SECONDS = 15 * 60.0
 
 
 class BootstrapError(Exception):
@@ -322,6 +324,7 @@ def _start_clock_check() -> None:
         while not _clock_stop.wait(60):
             _wake_scheduler()
             _housekeeping()
+            _unload_idle_memory_model()
 
     _clock_thread = threading.Thread(target=_loop, daemon=True, name="scheduler-clock")
     _clock_thread.start()
@@ -360,5 +363,16 @@ def _wake_scheduler() -> None:
         scheduler = ServiceRegistry.get_service_instance("scheduler")
         if scheduler is not None:
             scheduler.wake()
+    except Exception:
+        pass
+
+
+def _unload_idle_memory_model() -> None:
+    # Only what something else already imported can hold a model.
+    semantic = sys.modules.get("helpers.semantic")
+    if semantic is None:
+        return
+    try:
+        semantic.unload_if_idle(_MEMORY_MODEL_IDLE_SECONDS)
     except Exception:
         pass

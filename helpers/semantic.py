@@ -12,12 +12,14 @@ Design:
 """
 import struct
 import threading
+import time
 import typing
 
 import numpy as np
 
 _engine: typing.Any = None
 _engine_lock = threading.Lock()
+_last_used = 0.0
 
 # bge-small-en-v1.5 truncates at 512 tokens; ~1200 chars stays comfortably
 # inside that so nothing handed to it is silently dropped.
@@ -25,18 +27,36 @@ _CHUNK_CHARS = 1200
 
 
 def _get_engine() -> typing.Any:
+    global _engine, _last_used
+    with _engine_lock:
+        _last_used = time.monotonic()
+        if _engine is None:
+            from fastembed import TextEmbedding
+            # CPU on purpose: bge-small embeds in a few ms, and the CUDA provider needs
+            # fastembed-gpu. Left on AUTO it tried CUDA and warned on every load.
+            _engine = TextEmbedding(
+                model_name="BAAI/bge-small-en-v1.5",
+                providers=["CPUExecutionProvider"],
+            )
+        return _engine
+
+
+def unload_if_idle(idle_seconds: float) -> None:
+    """Free the model (about 100 MB) if unused for idle_seconds. A caller in the
+    middle of embedding keeps its own reference until it is done."""
     global _engine
-    if _engine is None:
-        with _engine_lock:
-            if _engine is None:
-                from fastembed import TextEmbedding
-                # CPU on purpose: bge-small embeds in a few ms, and the CUDA provider needs
-                # fastembed-gpu. Left on AUTO it tried CUDA and warned on every load.
-                _engine = TextEmbedding(
-                    model_name="BAAI/bge-small-en-v1.5",
-                    providers=["CPUExecutionProvider"],
-                )
-    return _engine
+    # A load in progress holds the lock: nothing is idle then, so do not wait.
+    if not _engine_lock.acquire(blocking=False):
+        return
+    try:
+        if _engine is None or time.monotonic() - _last_used < idle_seconds:
+            return
+        _engine = None
+    finally:
+        _engine_lock.release()
+    import gc
+
+    gc.collect()
 
 
 _warming = threading.Lock()
@@ -48,16 +68,17 @@ def ready() -> bool:
 
 
 def warm() -> None:
-    """Load the model in the background, once. Callers on the reply path use
-    ready() and fall back to words until it is loaded."""
-    if not is_available() or not _warming.acquire(blocking=False):
+    """Load the model in the background, one load at a time. Callers on the reply
+    path use ready() and fall back to words until it is loaded."""
+    if ready() or not is_available() or not _warming.acquire(blocking=False):
         return
 
     def load() -> None:
         try:
             _get_engine()
         except Exception:
-            pass
+            return  # left held: a model that cannot load is not retried
+        _warming.release()
 
     threading.Thread(target=load, daemon=True, name="embed-warm").start()
 

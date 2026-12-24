@@ -196,5 +196,37 @@ class TestOldDataAndLogs(unittest.TestCase):
         logger._setup_logging()
 
 
+class TestMemoryModelUnloads(unittest.TestCase):
+    def test_it_goes_when_idle_and_loads_again_when_asked(self) -> None:
+        import time
+
+        from helpers import semantic
+
+        engine = mock.Mock()
+        with mock.patch.object(semantic, "_engine", engine), \
+                mock.patch.object(semantic, "_last_used", time.monotonic()):
+            semantic.unload_if_idle(60)
+            self.assertIs(semantic._engine, engine)
+            semantic._last_used -= 120
+            semantic.unload_if_idle(60)
+            self.assertIsNone(semantic._engine)
+
+            with mock.patch.object(semantic, "is_available", return_value=True), \
+                    mock.patch.object(semantic, "_get_engine", side_effect=lambda: None) as load:
+                for _ in range(2):
+                    semantic.warm()
+                    deadline = time.monotonic() + 5
+                    while semantic._warming.locked() and time.monotonic() < deadline:
+                        time.sleep(0.01)
+                self.assertEqual(load.call_count, 2)
+
+    def test_the_minute_loop_asks_for_it_back(self) -> None:
+        from helpers import bootstrap, semantic
+
+        with mock.patch.object(semantic, "unload_if_idle") as unload:
+            bootstrap._unload_idle_memory_model()
+        unload.assert_called_once_with(15 * 60)
+
+
 if __name__ == "__main__":
     unittest.main()
