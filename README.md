@@ -37,8 +37,8 @@ you switch on, and nothing you don't.
 1. **Get the code.** On [github.com/JakubTuta/Wony](https://github.com/JakubTuta/Wony)
    press **Code → Download ZIP** and unzip it somewhere you will keep it, or
    `git clone` it.
-2. **Double-click `install.bat`.** It checks for Python (and offers to install
-   it), then asks which features you want (arrow keys to move, space to
+2. **Double-click `install.bat`.** It checks for Python 3.12 or 3.13 (and offers
+   to install it), then asks which features you want (arrow keys to move, space to
    tick, Enter to confirm), then for the keys and sign-ins those features need
    and how you want Wony to behave (its personality, whether it may speak up on
    its own or learn about you, its voice). Press Enter to skip anything you do

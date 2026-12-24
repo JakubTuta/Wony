@@ -57,6 +57,12 @@ if sys.version_info < (3, 10):
     )
     sys.exit(1)
 
+if sys.version_info >= (3, 14):
+    print(
+        "\nNote: Wony's voice packages need Python 3.12 or 3.13 and may not install "
+        "on %s.\n" % sys.version.split()[0]
+    )
+
 # Legacy Windows consoles crash on ✓/❯ glyphs — force UTF-8 + enable ANSI.
 for _stream in (sys.stdout, sys.stderr):
     try:

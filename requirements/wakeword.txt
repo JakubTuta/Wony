@@ -4,8 +4,8 @@
 # Built-in phrases: "hey jarvis", "alexa", "hey mycroft", "hey rhasspy"
 # For your own phrase run: python setup.py wakeword
 # Mic capture uses sounddevice (also in voice.txt).
-openwakeword
-onnxruntime
-sounddevice
-soxr
-numpy
+openwakeword<1
+onnxruntime<2
+sounddevice<1
+soxr<2
+numpy<3
