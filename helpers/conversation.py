@@ -149,6 +149,8 @@ class Conversation:
                 user_content = f"[{turn['at'].strftime(_STAMP_FORMAT)}] {user_content}"
             messages.append({"role": "user", "content": user_content})
             assistant_content = private_data.strip(turn["assistant"])
+            if turn.get("context"):
+                assistant_content = f"{assistant_content}\n[{turn['context']}]"
             if i >= results_start:
                 calls = turn.get("calls") or []
                 block = _format_calls(calls, _TOOL_RESULT_MAX_CHARS)
@@ -170,13 +172,14 @@ class Conversation:
         return cls._record(user_text, assistant_text or "", calls or [], "", emit)
 
     @classmethod
-    def record_notice(cls, text: str, source: str) -> typing.Optional[int]:
+    def record_notice(cls, text: str, source: str, context: str = "") -> typing.Optional[int]:
         """Something Wony said without being asked (helpers/notify.py), kept
         in order with the turns so "what time is that?" has something to refer
-        to. `source` names who raised it ("scheduler", "trigger:new_event")."""
+        to. `source` names who raised it ("scheduler", "trigger:new_event");
+        `context` is for the model's eyes only."""
         if not text:
             return None
-        return cls._record("", text, [], source or "notification", emit=True)
+        return cls._record("", text, [], source or "notification", emit=True, context=context)
 
     @classmethod
     def _record(
@@ -186,6 +189,7 @@ class Conversation:
         calls: typing.List[typing.Dict[str, typing.Any]],
         source: str,
         emit: bool,
+        context: str = "",
     ) -> typing.Optional[int]:
         max_turns = cls._max_turns()
         said_at = datetime.now()
@@ -197,6 +201,7 @@ class Conversation:
                 "calls": calls,
                 "source": source,
                 "at": said_at,
+                "context": context,
             })
             fold = False
             if len(cls._turns) > max_turns:

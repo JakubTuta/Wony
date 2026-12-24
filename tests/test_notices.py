@@ -160,5 +160,15 @@ class TestNoticesAreNotTheUsersWords(_NoticeTest):
         self.assertEqual(people._talks("Anna", []), "")
 
 
+class TestNoticeContext(_NoticeTest):
+    def test_the_model_reads_it_and_nobody_else_does(self) -> None:
+        from helpers.notify import notify
+
+        notify("I missed the lights.", source="scheduler", context="job lights off, id abc")
+
+        self.assertIn("job lights off, id abc", self.history()[-1]["content"])
+        self.assertNotIn("job lights off", str(self.events))
+
+
 if __name__ == "__main__":
     sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)
