@@ -72,7 +72,11 @@ def build_agent_system_prompt(request: str = "") -> typing.List[str]:
     from helpers.profile import Profile
     from helpers.settings import capabilities
 
-    working = {cap.key for cap in capabilities()["working"]}
+    ready = capabilities()["working"]
+    working = {cap.key for cap in ready}
+    # Named from what is switched on and working, so it never claims an
+    # account that isn't there or leaves out one that is.
+    features = "".join(f" {cap.label}," for cap in ready if cap.label)
     now = datetime.datetime.now().astimezone()
     volatile = (
         f"Current local date and time: {now.strftime('%A, %B %d, %Y, %H:%M')} ({now.tzname()})."
@@ -102,10 +106,8 @@ def build_agent_system_prompt(request: str = "") -> typing.List[str]:
         )
     stable = (
         _persona()
-        + "\n\nYou are an intelligent agent with access to tools for music (Spotify),"
-        " email (Gmail), calendar (Google Calendar), Google Drive, contacts, maps and places, web search,"
-        " desktop control,"
-        " persistent memory, reminders, and general knowledge."
+        + "\n\nYou are an intelligent agent with access to tools for"
+        f"{features} persistent memory, and general knowledge."
         " Follow these rules for every user request:"
         "\n\n1. GREET AND ORIENT: If the user greets you (hello, hi, hey, good morning,"
         " good afternoon, good evening, greetings, what's up, morning briefing, daily briefing),"
