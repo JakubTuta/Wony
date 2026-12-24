@@ -42,5 +42,36 @@ class TestFindShortcut(unittest.TestCase):
         self.assertIsNone(self._find("league"))
 
 
+class TestOpenAsksBeforeRunningAFile(unittest.TestCase):
+    """A path is never an "installed app", so running one is always asked."""
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+
+    def _file(self, name: str) -> str:
+        path = os.path.join(self._tmp.name, name)
+        open(path, "w").close()
+        return path
+
+    def test_a_full_path_to_a_program_asks(self) -> None:
+        from modules import desktop
+
+        for name in ("setup.exe", "run.cmd", "macro.vbs", "tweak.reg", "tool.jar"):
+            path = self._file(name)
+            self.assertIsNone(desktop._resolve_app_by_name(path), name)
+            self.assertTrue(desktop._open_needs_confirm({"target": path}), name)
+
+    def test_a_trailing_dot_does_not_slip_past(self) -> None:
+        from modules import desktop
+
+        self.assertTrue(desktop._runs_when_opened(self._file("setup.exe") + "."))
+
+    def test_a_document_is_opened_without_asking(self) -> None:
+        from modules import desktop
+
+        self.assertFalse(desktop._open_needs_confirm({"target": self._file("notes.txt")}))
+
+
 if __name__ == "__main__":
     unittest.main()
