@@ -92,6 +92,7 @@ def run_doctor(voice_mode: bool = False) -> str:
             if req.setup_hint:
                 lines.append(f"    Fix: {req.setup_hint}")
 
+    lines.extend(_ollama_check())
     lines.extend(_compute_selftest())
     lines.extend(_location_check())
     lines.extend(_browsing_check())
@@ -101,6 +102,34 @@ def run_doctor(voice_mode: bool = False) -> str:
         lines.extend(_wakeword_selftest())
 
     return "\n".join(lines)
+
+
+def _ollama_check() -> list:
+    """Whether the local model can hold what Wony sends it."""
+    from helpers.config import Config
+
+    if (Config.get("ai.provider") or "") != "ollama":
+        return []
+    name = Config.get("ai.ollama_model") or ""
+    if not name:
+        return []
+    try:
+        import ollama
+
+        from helpers.model import _OLLAMA_CONTEXT_STEPS
+
+        info = ollama.Client().show(name).modelinfo or {}
+        limit = next((int(v) for k, v in info.items() if k.endswith(".context_length")), 0)
+    except Exception as e:
+        return [f"\n  Ollama: couldn't ask about '{name}' ({e}). Is the Ollama app running?"]
+    wanted = _OLLAMA_CONTEXT_STEPS[0]
+    if limit and limit < wanted:
+        return [
+            f"\n  Ollama: ✗ '{name}' holds only {limit} tokens; Wony needs {wanted} or more. "
+            "Pick a model with a longer context."
+        ]
+    holds = f"; the model holds up to {limit}" if limit else ""
+    return [f"\n  Ollama: ✓ Wony asks '{name}' for a context of {wanted} tokens or more{holds}."]
 
 
 def _location_check() -> list:
