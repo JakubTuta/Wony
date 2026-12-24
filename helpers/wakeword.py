@@ -37,6 +37,7 @@ Required pip packages: openwakeword onnxruntime sounddevice soxr numpy
 No account or API key required.
 """
 
+import collections
 import os
 import queue
 import re
@@ -58,9 +59,18 @@ _BUILTIN_PHRASES = {"hey jarvis", "alexa", "hey mycroft", "hey rhasspy"}
 # wake word stays confident across frames; a clack or chirp spikes one. Preferred over a
 # higher `threshold`, which the hey_wony model is too weak on real voice to survive.
 _PATIENCE_FRAMES = 2
-# Silero speech pre-gate (openWakeWord's own): audio it scores below this never
-# reaches the wake-word model. Raise toward 0.7 if music or game audio triggers.
+# Silero speech check (openWakeWord's own): a score is zeroed when it heard no
+# speech around it. The wake-word model still runs on that audio, so this cuts
+# false triggers, not CPU. Raise toward 0.7 if music or game audio triggers.
 _VAD_THRESHOLD = 0.5
+# The CPU saver is _SpeechGate below: webrtcvad, far cheaper than the models, keeps
+# silence from reaching them. Mode 1 of 0-3 leans towards calling a sound speech.
+_GATE_MODE = 1
+# How much is held back while quiet and replayed when speech starts, and how long
+# the models keep running after it stops, in 80 ms frames (about 1.6 s each). The
+# models look back that far, so both decide whether "hey" is still in view.
+_PREROLL_FRAMES = 20
+_HANGOVER_FRAMES = 20
 # Ignore further detections for this long after one fires — covers the tail of
 # the spoken phrase still sitting in the model's buffer.
 _COOLDOWN_SECONDS = 2.0
@@ -68,6 +78,42 @@ _COOLDOWN_SECONDS = 2.0
 # package is effectively Linux-only, so it is off by default and the Model
 # construction below falls back when it isn't available.
 _NOISE_SUPPRESSION = False
+
+
+class _SpeechGate:
+    """Which frames the wake-word models need to see: speech, what led up to it
+    and what trails after. Without webrtcvad, all of them."""
+
+    def __init__(self) -> None:
+        try:
+            import webrtcvad
+
+            self._vad: typing.Any = webrtcvad.Vad(_GATE_MODE)
+        except ImportError:
+            self._vad = None
+        self._held: typing.Deque[typing.Any] = collections.deque(maxlen=_PREROLL_FRAMES)
+        self._quiet = 0  # frames since speech; opens awake so the models fill up
+
+    def feed(self, pcm16: typing.Any) -> typing.List[typing.Any]:
+        """The frames to run now, oldest first: none while it stays quiet."""
+        if self._vad is None:
+            return [pcm16]
+        # webrtcvad takes 10, 20 or 30 ms; a frame is four 20 ms pieces.
+        heard = any(
+            self._vad.is_speech(pcm16[start:start + 320].tobytes(), 16000)
+            for start in range(0, len(pcm16) - 319, 320)
+        )
+        self._quiet = 0 if heard else self._quiet + 1
+        if self._quiet > _HANGOVER_FRAMES:
+            self._held.append(pcm16)
+            return []
+        frames = list(self._held) + [pcm16]
+        self._held.clear()
+        return frames
+
+    def reset(self) -> None:
+        self._held.clear()
+        self._quiet = 0
 
 
 def custom_model_path(phrase: str) -> typing.Optional[str]:
@@ -182,7 +228,7 @@ class WakeWordListener:
             # would false-fire constantly on a different model — don't carry it over.
             self._threshold = max(self._threshold, 0.5)
 
-        # Silero VAD pre-gate cuts false triggers from non-speech noise.
+        # Silero VAD check cuts false triggers from non-speech noise.
         vad_threshold = _VAD_THRESHOLD
         noise_suppression = _NOISE_SUPPRESSION
         models = [model_path] if model_path else [phrase]
@@ -339,6 +385,7 @@ class WakeWordListener:
 
         failures = 0
         streak = 0  # consecutive frames at/above threshold (see _PATIENCE_FRAMES)
+        gate = _SpeechGate()
         last_degraded_check = time.monotonic()
         read_timeouts = 0
 
@@ -374,6 +421,7 @@ class WakeWordListener:
                     if self._paused.is_set():
                         if self._reader is not None:
                             self._close_stream()
+                            gate.reset()
                             streak = 0
                             read_timeouts = 0
                         # Serve reinit requests while paused too: a voice turn
@@ -447,19 +495,14 @@ class WakeWordListener:
 
                     frame16 = mic.to_16k_mono_f32(mono, self._native_rate)
                     pcm16 = np.clip(frame16 * 32768.0, -32768, 32767).astype(np.int16)
-                    scores = self._oww.predict(pcm16)
+                    frames = gate.feed(pcm16)
+                    if not frames:
+                        streak = 0
+                        continue
 
-                    # Pick score for our target model key
-                    score = scores.get(self._model_key)
-                    if score is None:
-                        score = max(scores.values()) if scores else 0.0
+                    detected, score, streak = self._score_frames(frames, streak)
 
-                    # Require the score to hold across consecutive frames —
-                    # see _PATIENCE_FRAMES. This is what stops "Wony woke up
-                    # on its own".
-                    streak = streak + 1 if score >= self._threshold else 0
-
-                    if streak >= _PATIENCE_FRAMES:
+                    if detected:
                         streak = 0
                         trigger_now = time.monotonic()
                         if trigger_now - self._last_trigger < self._cooldown:
@@ -484,6 +527,7 @@ class WakeWordListener:
                         finally:
                             mic.voice_session.release()
                             if not self._stop_event.is_set() and not self._paused.is_set():
+                                gate.reset()
                                 try:
                                     self._oww.reset()
                                 except Exception:
@@ -503,6 +547,27 @@ class WakeWordListener:
                     _recover()
         finally:
             self._close_stream()
+
+    def _score_frames(
+        self, frames: typing.List[typing.Any], streak: int
+    ) -> typing.Tuple[bool, float, int]:
+        """(wake word heard, the score that said so, the streak so far)."""
+        score = 0.0
+        for frame in frames:
+            scores = self._oww.predict(frame)
+
+            # Pick score for our target model key
+            score = scores.get(self._model_key)
+            if score is None:
+                score = max(scores.values()) if scores else 0.0
+
+            # Require the score to hold across consecutive frames —
+            # see _PATIENCE_FRAMES. This is what stops "Wony woke up
+            # on its own".
+            streak = streak + 1 if score >= self._threshold else 0
+            if streak >= _PATIENCE_FRAMES:
+                return True, score, 0
+        return False, score, streak
 
     def _handle_detection(self) -> None:
         from helpers.audio import Audio, acknowledge_wake

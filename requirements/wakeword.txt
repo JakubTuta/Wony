@@ -9,3 +9,5 @@ onnxruntime<2
 sounddevice<1
 soxr<2
 numpy<3
+# Keeps silence away from the wake-word models (helpers/wakeword.py).
+webrtcvad-wheels<3
