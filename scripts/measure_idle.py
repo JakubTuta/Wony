@@ -41,13 +41,13 @@ def _reading(process: "psutil.Process") -> tuple:
     with process.oneshot():
         times = process.cpu_times()
         switches = process.num_ctx_switches()
-        memory = process.memory_info()
         return (
             times.user + times.system,
             switches.voluntary + switches.involuntary,
-            memory.rss,
-            # Private memory is what closing Wony would give back.
-            getattr(memory, "private", memory.rss),
+            process.memory_info().rss,
+            # RAM only this process holds, what closing Wony would free. Not
+            # "private bytes", which counts space merely set aside.
+            process.memory_full_info().uss,
             process.num_threads(),
         )
 
@@ -89,7 +89,7 @@ def measure(pid: int, seconds: float) -> dict:
         "CPU (% of one core)": f"{100 * cpu / elapsed:.2f}",
         "thread switches / s": f"{switches / elapsed:.0f}",
         "memory, resident (MB)": f"{sum(memory) / len(memory) / _MB:.0f}",
-        "memory, private (MB)": f"{sum(private) / len(private) / _MB:.0f}",
+        "memory, its own (MB)": f"{sum(private) / len(private) / _MB:.0f}",
         "threads": f"{max(threads)}",
         "processes": f"{max(processes)}",
         "network, whole PC (KB/min)": f"{(after.bytes_sent + after.bytes_recv - network.bytes_sent - network.bytes_recv) / 1024 / elapsed * 60:.0f}",
