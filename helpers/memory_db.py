@@ -286,12 +286,15 @@ def turns_on_date(date_str: str, limit: int = 50) -> typing.List[typing.Dict]:
         return [dict(r) for r in reversed(rows)]
 
 
-def recent_turns(limit: int = 10) -> typing.List[typing.Dict]:
+def recent_turns(limit: int = 10, asked_only: bool = False) -> typing.List[typing.Dict]:
+    """The last `limit` turns, oldest first. asked_only leaves out what Wony
+    said on its own, before the limit is counted."""
     conn = _get_conn()
+    where = " WHERE COALESCE(source, '') = ''" if asked_only else ""
     with _lock:
         rows = conn.execute(
             "SELECT id, session_id, ts, user_text, assistant_text, calls, source"
-            " FROM turns ORDER BY id DESC LIMIT ?",
+            f" FROM turns{where} ORDER BY id DESC LIMIT ?",
             (limit,),
         ).fetchall()
         result = []

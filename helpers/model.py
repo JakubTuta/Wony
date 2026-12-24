@@ -36,7 +36,7 @@ _PRO_NAME = re.compile(r"^(?:models/)?gemini-(\d+(?:\.\d+)?)-pro(-preview)?$")
 # key is kept. Only ever one step up from what answers every day: Sonnet from
 # Haiku, Pro from Flash.
 _SMARTER_KEYS = (("anthropic", "ANTHROPIC_API_KEY"), ("gemini", "GEMINI_API_KEY"))
-_FALLBACK_SONNET = "claude-sonnet-5-5"
+_FALLBACK_SONNET = "claude-sonnet-5-6"
 _FALLBACK_GEMINI_PRO = "gemini-2.5-pro"
 # Thinking counts towards this, so it is roomier than a spoken answer needs.
 _SMARTER_MAX_TOKENS = 4096

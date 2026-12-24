@@ -32,6 +32,12 @@ class TestMeter(_Kv):
         self.assertAlmostEqual(rows["claude-haiku-5-5"], 0.60)
         self.assertAlmostEqual(rows["claude-sonnet-5-5"], 0.2 + 1.0)
 
+    def test_the_model_a_hard_question_goes_to_is_priced(self) -> None:
+        from helpers import model, usage
+
+        usage.record(model._FALLBACK_SONNET, 1_000_000, 0)
+        self.assertAlmostEqual(usage.summary()["cost"], 2.0)
+
     def test_each_month_is_its_own_count(self) -> None:
         from helpers import usage
 
