@@ -52,6 +52,17 @@ start anything, and a second copy says so and exits — a second one would resto
 every reminder from `wony.db` and fire it again. Stop the service before you use
 `text`. A new entry point that starts the assistant must claim the lock too.
 
+What it costs while idle (CPU, memory, threads, network over ten minutes), to
+compare before and after a change that runs in the background (needs `psutil`,
+from `requirements/system.txt`):
+
+```bash
+venv/bin/python scripts/measure_idle.py --label "screen asleep"
+```
+
+It finds the assistant by itself. The panel is a separate process tree: give its
+`labwc` or `qml6` process with `--pid` to measure that.
+
 Working on the panel (there is nothing to build; QML is read as it is):
 
 ```bash
