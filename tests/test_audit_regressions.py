@@ -925,6 +925,20 @@ class TestSystemPromptCapabilityClaims(unittest.TestCase):
             self.assertEqual(settings.working_modules(), {"gmail"})
 
 
+class TestSystemPromptNamesWhatWorks(unittest.TestCase):
+    def test_only_working_features_are_named(self) -> None:
+        from unittest import mock
+
+        from modules.ai import build_agent_system_prompt
+
+        with mock.patch("helpers.settings.working_modules", return_value={"outlook", "todo"}):
+            stable, _ = build_agent_system_prompt()
+
+        self.assertIn("tools for Outlook mail, Microsoft To Do, persistent memory", stable)
+        for absent in ("Spotify", "Gmail", "Google Calendar", "Google Drive"):
+            self.assertNotIn(absent, stable.split("Follow these rules")[0])
+
+
 class TestWatchers(unittest.TestCase):
     def setUp(self) -> None:
         import helpers.memory_db as db
