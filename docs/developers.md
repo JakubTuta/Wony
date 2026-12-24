@@ -44,6 +44,13 @@ Only one Wony runs per checkout. `tray`, `web`, `voice` and `text` claim
 Wony dies) before they start anything, and a second copy says so and exits. A
 new entry point that starts the assistant must claim it too.
 
+What it costs while idle (CPU, memory, threads, network over ten minutes), to
+compare before and after a change that runs in the background:
+
+```powershell
+python scripts/measure_idle.py --label "wake word on"
+```
+
 Build or hot-reload the UI:
 
 ```powershell
