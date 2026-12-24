@@ -47,17 +47,6 @@ def select_onnx_provider(preference: str = "auto") -> typing.Optional[str]:
     return None
 
 
-def torch_cuda_available() -> bool:
-    """True if a CUDA-capable torch install is present and detects a GPU.
-    Used by CPU/GPU-optional libraries (e.g. easyocr) that take their own
-    gpu=bool flag rather than an onnxruntime/ctranslate2 provider."""
-    try:
-        import torch
-        return bool(torch.cuda.is_available())
-    except Exception:
-        return False
-
-
 def compute_status() -> typing.Dict:
     """Return a dict with stt_device, tts_device, cuda_ok, and hint."""
     stt_cuda = ctranslate2_cuda_count() > 0

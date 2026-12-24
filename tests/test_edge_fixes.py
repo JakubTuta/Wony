@@ -119,5 +119,32 @@ class TestMemoryModelUnloads(unittest.TestCase):
                 self.assertEqual(load.call_count, 2)
 
 
+class TestScreenText(unittest.TestCase):
+    """Windows reads a whole row as one line; buttons on it must stay apart."""
+
+    def test_a_row_of_buttons_is_read_as_separate_buttons(self) -> None:
+        try:
+            from helpers import screenReader
+
+            screenReader._windows_engine()
+        except ImportError:
+            self.skipTest("Windows text recognition is not available here")
+        from PIL import Image, ImageDraw, ImageFont
+        import numpy as np
+
+        image = Image.new("RGB", (900, 120), (255, 255, 255))
+        draw = ImageDraw.Draw(image)
+        font = ImageFont.truetype("segoeui.ttf", 16)
+        for x, label in ((40, "Accept all cookies"), (320, "Cancel"), (500, "Settings")):
+            draw.text((x, 40), label, font=font, fill=(0, 0, 0))
+
+        matches = screenReader.ScreenReader.find_text_matches(np.asarray(image), "Cancel")
+
+        self.assertEqual([m["caption"] for m in matches], ["Cancel"])
+        # Where it is on the screenshot, not on the enlarged copy that was read.
+        left, top = matches[0]["box"]["top_left"]
+        self.assertTrue(310 <= left <= 340 and 35 <= top <= 55, (left, top))
+
+
 if __name__ == "__main__":
     unittest.main()

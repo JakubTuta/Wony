@@ -1,3 +1,11 @@
 # Screen capture and OCR dependencies (screen module).
 mss<11
-easyocr<2
+# Reading text on screen with Windows' own recognition. All winrt-* packages
+# must come from one release line (see pc.txt).
+winrt-runtime>=3.2.1,<4 ; platform_system == "Windows"
+winrt-Windows.Foundation>=3.2.1,<4 ; platform_system == "Windows"
+winrt-Windows.Foundation.Collections>=3.2.1,<4 ; platform_system == "Windows"
+winrt-Windows.Globalization>=3.2.1,<4 ; platform_system == "Windows"
+winrt-Windows.Graphics.Imaging>=3.2.1,<4 ; platform_system == "Windows"
+winrt-Windows.Media.Ocr>=3.2.1,<4 ; platform_system == "Windows"
+winrt-Windows.Storage.Streams>=3.2.1,<4 ; platform_system == "Windows"

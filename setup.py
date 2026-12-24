@@ -341,7 +341,7 @@ FEATURES = [
         "module": "screen",
         "default": False,
         "desc": "Answer questions about the front window. Its screenshot goes to your AI provider.",
-        "needs": "Downloads a text-reading model (tens of MB) the first time it is used.",
+        "needs": "",
     },
     {
         "key": "desktop",

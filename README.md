@@ -579,7 +579,7 @@ is re-saved without the location and camera details a phone photo carries. Speec
 your voice has to leave this computer for those to work. Looking at the screen
 (_"what does this error say"_) sends a screenshot of the front window to your
 AI provider, and nowhere at all with Ollama; reading text to click it uses
-[easyocr](https://github.com/JaidedAI/EasyOCR) on this computer when it is installed.
+Windows' own text recognition, on this computer.
 
 **Wipe data** (Settings page) deletes `wony.db`, the Spotify sign-in cache and
 every log file for good. It does **not** remove your API keys or sign you out
