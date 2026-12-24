@@ -1,12 +1,9 @@
 import typing
 
-import anthropic
 import numpy as np
-import ollama
-from google import genai
-from google.genai import types as genai_types
 
 import helpers.model as helpers_model
+from helpers.model import anthropic, genai, genai_types, ollama
 from helpers.conversation import Conversation
 from helpers.decorators import capture_response
 from helpers.registry import register_job, simple_service

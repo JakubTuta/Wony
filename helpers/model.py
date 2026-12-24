@@ -1,16 +1,20 @@
+from __future__ import annotations  # so that naming a client type imports nothing
+
 import base64
 import os
 import re
 import typing
 import uuid
 
-import anthropic
 import numpy as np
-import ollama
-from google import genai
-from google.genai import types as genai_types
 
 import helpers.tools as helpers_tools
+from helpers.lazy import LazyModule, is_instance
+
+anthropic = LazyModule("anthropic")
+ollama = LazyModule("ollama")
+genai = LazyModule("google.genai")
+genai_types = LazyModule("google.genai.types")
 
 # Callers may pass system instructions as a plain string, or as a list of blocks
 # ordered stable-first (see modules.ai.build_agent_system_prompt). Only Anthropic
@@ -203,11 +207,11 @@ def current_model_name(provider: str) -> typing.Optional[str]:
 
 
 def _provider_of(client: typing.Any) -> str:
-    if isinstance(client, anthropic.Anthropic):
+    if is_instance(client, "anthropic", "Anthropic"):
         return "anthropic"
-    if isinstance(client, genai.Client):
+    if is_instance(client, "google.genai", "Client"):
         return "gemini"
-    if isinstance(client, ollama.Client):
+    if is_instance(client, "ollama", "Client"):
         return "ollama"
     raise Exception("Invalid client type. Expected genai.Client, anthropic.Anthropic or ollama.Client.")
 
@@ -347,7 +351,7 @@ def _drop_stale_thinking(options: typing.Dict[str, typing.Any]) -> typing.Dict[s
 
 def keeps_history_unchanged(client: typing.Any) -> bool:
     """Whether what was already sent in a turn must go back as it was."""
-    return isinstance(client, anthropic.Anthropic)
+    return is_instance(client, "anthropic", "Anthropic")
 
 
 def _note_usage(model: str, usage: typing.Any) -> None:
@@ -519,7 +523,7 @@ def send_message(
         # than relying on each SDK's implicit bytes→str coercion.
         base64_image = encoded.decode("ascii") if encoded is not None else None
 
-    if isinstance(client, genai.Client):
+    if is_instance(client, "google.genai", "Client"):
         model = _get_gemini_model(client)
         config = _gemini_config(system_instructions, parsed_tools, model, quick=quick)
 
@@ -551,7 +555,7 @@ def send_message(
 
         return _gemini_generate(client, model, contents, config)
 
-    elif isinstance(client, anthropic.Anthropic):
+    elif is_instance(client, "anthropic", "Anthropic"):
         messages_content: typing.Any = message
         if base64_image is not None:
             messages_content = [
@@ -591,7 +595,7 @@ def send_message(
                 return _create({})
             raise
 
-    elif isinstance(client, ollama.Client):
+    elif is_instance(client, "ollama", "Client"):
         ollama_messages: typing.List[typing.Dict[str, typing.Any]] = []
 
         system_text = _system_text(system_instructions)
@@ -794,12 +798,12 @@ def send_agent_messages(
 
     parsed_tools = _tool_schemas(client, available_tools)
 
-    if isinstance(client, genai.Client):
+    if is_instance(client, "google.genai", "Client"):
         model = _get_gemini_model(client)
         config = _gemini_config(system_instructions, parsed_tools, model, think)
         return _gemini_generate(client, model, _to_gemini_contents(messages), config)
 
-    elif isinstance(client, anthropic.Anthropic):
+    elif is_instance(client, "anthropic", "Anthropic"):
 
         model = _get_anthropic_model(client)
         options = _anthropic_options(bool(parsed_tools), think)
@@ -825,7 +829,7 @@ def send_agent_messages(
                 return _create({})
             raise
 
-    elif isinstance(client, ollama.Client):
+    elif is_instance(client, "ollama", "Client"):
         sent = _to_ollama_messages(messages, system_instructions)
         reply = client.chat(
             model=_require_ollama_model(),
@@ -900,7 +904,7 @@ def stream_agent_step(
 
     parsed_tools = _tool_schemas(client, available_tools)
 
-    if isinstance(client, anthropic.Anthropic):
+    if is_instance(client, "anthropic", "Anthropic"):
 
         model = _get_anthropic_model(client)
         options = _anthropic_options(bool(parsed_tools), think)
@@ -937,7 +941,7 @@ def stream_agent_step(
             emit(note)
         return "".join(text_parts), _anthropic_tool_calls(final)
 
-    elif isinstance(client, genai.Client):
+    elif is_instance(client, "google.genai", "Client"):
         model = _get_gemini_model(client)
         contents = _to_gemini_contents(messages)
         config = _gemini_config(system_instructions, parsed_tools, model, think)
@@ -995,7 +999,7 @@ def stream_agent_step(
             )
         return "".join(text_parts), tool_calls
 
-    elif isinstance(client, ollama.Client):
+    elif is_instance(client, "ollama", "Client"):
         text_parts = []
         tool_calls = []
         chunk = None
@@ -1031,16 +1035,16 @@ def get_text_from_response(
         ollama.ChatResponse,
     ],
 ) -> typing.Optional[str]:
-    if isinstance(response, genai_types.GenerateContentResponse):
+    if is_instance(response, "google.genai.types", "GenerateContentResponse"):
         return response.text
 
-    elif isinstance(response, anthropic.types.Message):
+    elif is_instance(response, "anthropic.types", "Message"):
         said = "".join(
             block.text for block in response.content if getattr(block, "type", None) == "text"
         )
         return said + _stop_note(response.stop_reason, said) or None
 
-    elif isinstance(response, ollama.ChatResponse):
+    elif is_instance(response, "ollama", "ChatResponse"):
         return response.message.content
 
 

@@ -11,6 +11,7 @@ import typing
 import uuid
 
 import helpers.model as helpers_model
+from helpers.lazy import is_instance
 from helpers import private_data, private_numbers
 from helpers.decorators import record_tool_outcome
 from helpers.errors import explain_api_error, not_worth_retrying
@@ -480,53 +481,40 @@ def _extract_all_tool_calls(
     """Extract all tool calls from any provider's response as a list."""
     results = []
 
-    try:
-        from google.genai import types as genai_types
-        if isinstance(response, genai_types.GenerateContentResponse):
-            try:
-                raw_content = response.candidates[0].content
-                parts = raw_content.parts or []
-            except (AttributeError, IndexError):
-                return []
-            first = True
-            for part in parts:
-                fc = getattr(part, "function_call", None)
-                if fc and getattr(fc, "name", None):
-                    entry: typing.Dict[str, typing.Any] = {
-                        "id": str(uuid.uuid4())[:16],
-                        # Gemini sometimes pads names with whitespace,
-                        # which would fail the job-registry lookup.
-                        "name": fc.name.strip(),
-                        "args": dict(fc.args) if fc.args else {},
-                    }
-                    if first:
-                        entry["_gemini_content"] = raw_content
-                        first = False
-                    results.append(entry)
-            return results
-    except ImportError:
-        pass
-
-    try:
-        import anthropic as _anthropic
-        if isinstance(response, _anthropic.types.Message):
-            return helpers_model._anthropic_tool_calls(response)
-    except ImportError:
-        pass
-
-    try:
-        import ollama as _ollama
-        if isinstance(response, _ollama.ChatResponse):
-            tool_calls = getattr(response.message, "tool_calls", None) or []
-            for tc in tool_calls:
-                fn = tc.function
-                results.append({
+    if is_instance(response, "google.genai.types", "GenerateContentResponse"):
+        try:
+            raw_content = response.candidates[0].content
+            parts = raw_content.parts or []
+        except (AttributeError, IndexError):
+            return []
+        first = True
+        for part in parts:
+            fc = getattr(part, "function_call", None)
+            if fc and getattr(fc, "name", None):
+                entry: typing.Dict[str, typing.Any] = {
                     "id": str(uuid.uuid4())[:16],
-                    "name": fn.name.strip(),
-                    "args": dict(fn.arguments) if fn.arguments else {},
-                })
-            return results
-    except ImportError:
-        pass
+                    # Gemini sometimes pads names with whitespace,
+                    # which would fail the job-registry lookup.
+                    "name": fc.name.strip(),
+                    "args": dict(fc.args) if fc.args else {},
+                }
+                if first:
+                    entry["_gemini_content"] = raw_content
+                    first = False
+                results.append(entry)
+        return results
+
+    if is_instance(response, "anthropic.types", "Message"):
+        return helpers_model._anthropic_tool_calls(response)
+
+    if is_instance(response, "ollama", "ChatResponse"):
+        for tc in getattr(response.message, "tool_calls", None) or []:
+            fn = tc.function
+            results.append({
+                "id": str(uuid.uuid4())[:16],
+                "name": fn.name.strip(),
+                "args": dict(fn.arguments) if fn.arguments else {},
+            })
+        return results
 
     return results

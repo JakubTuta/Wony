@@ -146,5 +146,21 @@ class TestScreenText(unittest.TestCase):
         self.assertTrue(310 <= left <= 340 and 35 <= top <= 55, (left, top))
 
 
+class TestOnlyTheChosenServiceLoads(unittest.TestCase):
+    def test_starting_up_imports_no_ai_library(self) -> None:
+        import subprocess
+
+        code = (
+            "import sys\n"
+            "from helpers.config import Config\n"
+            "Config.load('config.example.yaml')\n"
+            "import modules, helpers.agent, helpers.turn, helpers.web_app\n"
+            "print([m for m in ('anthropic', 'google.genai', 'ollama') if m in sys.modules])\n"
+        )
+        done = subprocess.run([sys.executable, "-c", code], cwd=_REPO_ROOT, capture_output=True,
+                              text=True, timeout=90, stdin=subprocess.DEVNULL)
+        self.assertEqual(done.stdout.strip().splitlines()[-1:], ["[]"], done.stderr[-2000:])
+
+
 if __name__ == "__main__":
     unittest.main()
