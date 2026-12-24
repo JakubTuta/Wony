@@ -7,6 +7,7 @@ import socket
 import socketserver
 import time
 import typing
+import unicodedata
 import urllib.parse
 import webbrowser
 
@@ -21,6 +22,27 @@ from helpers.registry import method_job, register_service
 from helpers.requirements import Requirement
 
 auth_code = None
+
+
+def _artist_key(name: str) -> str:
+    """An artist's name with what people leave out or cannot type taken off:
+    accents, punctuation and a leading "the"."""
+    plain = "".join(
+        c for c in unicodedata.normalize("NFKD", name.casefold()) if not unicodedata.combining(c)
+    )
+    words = re.findall(r"\w+", plain.replace("&", " and "))
+    if len(words) > 1 and words[0] == "the":
+        words = words[1:]
+    return "".join(words)
+
+
+def _same_artist(asked: str, found: str) -> bool:
+    asked, found = _artist_key(asked), _artist_key(found)
+    if not asked or not found:
+        return False
+    # Part of a longer name counts ("Florence" for Florence + The Machine), but
+    # not a fragment so short it is in half of all names.
+    return asked == found or (len(asked) >= 4 and asked in found)
 
 
 def _plain(name: str) -> str:
@@ -141,12 +163,15 @@ class Spotify:
         if not search_response:
             return f"Could not find '{title}'" + (f" by {artist}" if artist else "") + "."
 
-        songs = self._get_songs_from_search(search_response)
+        # An album or an artist is played as a whole by naming it; only a single
+        # song is sent as a list.
+        if search_response["type"] == "tracks":
+            body: typing.Dict[str, typing.Any] = {"uris": [search_response["uri"]]}
+        else:
+            body = {"context_uri": search_response["uri"]}
 
         self._set_shuffle(False)
-        self._device_call(
-            "put", "https://api.spotify.com/v1/me/player/play", json={"uris": songs}
-        )
+        self._device_call("put", "https://api.spotify.com/v1/me/player/play", json=body)
         if search_response.get("type") == "artists":
             return f"Playing {search_response['name']}."
         return f"Playing {search_response['name']} by {search_response['artist']}."
@@ -182,7 +207,8 @@ class Spotify:
                 "&",
             )
 
-        return f"Added {search_response['name']} by {search_response['artist']} to the queue."
+        by = f" by {search_response['artist']}" if search_response.get("artist") else ""
+        return f"Added {search_response['name']}{by} to the queue."
 
 
 
@@ -296,10 +322,7 @@ class Spotify:
         track_id = self._get_current_track_id()
         if not track_id:
             return "Nothing is currently playing."
-        self._make_spotify_request(
-            "put" if liked else "delete",
-            f"https://api.spotify.com/v1/me/tracks?ids={track_id}",
-        )
+        self._library("put" if liked else "delete", f"spotify:track:{track_id}")
         self._liked_cache()[track_id] = liked
         state = self._get_playback_state()
         name = state["item"]["name"] if state and state.get("item") else "Track"
@@ -315,12 +338,13 @@ class Spotify:
     @retry_on_unauthorized("_refresh_access_token")
     def _is_liked(self, track_id: str) -> bool:
         """Whether the current track is in Liked Songs, cached per track id so
-        a 5-second panel poll does not hit /tracks/contains every time."""
+        a 5-second panel poll does not hit /library/contains every time."""
         cache = self._liked_cache()
         if track_id in cache:
             return cache[track_id]
+        uri = urllib.parse.quote(f"spotify:track:{track_id}")
         response = self._make_spotify_request(
-            "get", f"https://api.spotify.com/v1/me/tracks/contains?ids={track_id}"
+            "get", f"https://api.spotify.com/v1/me/library/contains?uris={uri}"
         )
         liked = bool(response.json()[0]) if response.content else False
         cache[track_id] = liked
@@ -675,11 +699,11 @@ class Spotify:
     def _change_tracks(
         self, playlist: typing.Dict[str, str], uris: typing.List[str], label: str, add: bool
     ) -> str:
-        url = f"https://api.spotify.com/v1/playlists/{playlist['id']}/tracks"
+        url = f"https://api.spotify.com/v1/playlists/{playlist['id']}/items"
         if add:
             self._make_spotify_request("post", url, json={"uris": uris})
             return f"Added {label} to {playlist['name']}."
-        self._make_spotify_request("delete", url, json={"tracks": [{"uri": uri} for uri in uris]})
+        self._make_spotify_request("delete", url, json={"items": [{"uri": uri} for uri in uris]})
         return f"Removed {label} from {playlist['name']}."
 
     def _resolve_track(
@@ -701,10 +725,9 @@ class Spotify:
         return [f"spotify:track:{track_id}"], item.get("name", "Current track")
 
     def _create_playlist(self, name: str) -> str:
-        me = self._make_spotify_request("get", "https://api.spotify.com/v1/me").json()
         created = self._make_spotify_request(
             "post",
-            f"https://api.spotify.com/v1/users/{me['id']}/playlists",
+            "https://api.spotify.com/v1/me/playlists",
             json={"name": name, "public": False},
         ).json()
         return f"Created playlist '{created.get('name', name)}'."
@@ -715,12 +738,17 @@ class Spotify:
             return f"Playlist '{name}' not found."
         # Spotify has no delete: unfollowing your own playlist is what the app's
         # "Delete" button does, and it is what makes it disappear from the list.
-        self._make_spotify_request(
-            "delete",
-            f"https://api.spotify.com/v1/playlists/{playlist['id']}/followers",
-        )
+        self._library("delete", f"spotify:playlist:{playlist['id']}")
         return f"Deleted playlist '{playlist['name']}'."
 
+
+    def _library(self, method: str, uri: str) -> None:
+        """Save something to the user's library (put) or take it out (delete):
+        a liked song, a playlist on their list."""
+        self._make_spotify_request(
+            method,
+            f"https://api.spotify.com/v1/me/library?uris={urllib.parse.quote(uri)}",
+        )
 
     def _set_shuffle(self, state: bool) -> str:
         base_url = (
@@ -1005,68 +1033,56 @@ class Spotify:
     def _search(
         self, query: str, artist: str = "", content_type: str = ""
     ) -> typing.Optional[typing.Dict[str, typing.Any]]:
-        final_query = query or artist
+        query, artist = (query or "").replace('"', " ").strip(), (artist or "").strip()
+        if artist and not query:
+            query, content_type = artist, "artist"
+        query = query or artist
 
         # Map user-facing type to Spotify API type param and search order
         TYPE_MAP = {
-            "track": ("track", ["tracks"]),
-            "album": ("album", ["albums"]),
-            "artist": ("artist", ["artists"]),
+            "track": ("track", ["tracks"], "track:"),
+            "album": ("album", ["albums"], "album:"),
+            "artist": ("artist", ["artists"], ""),
         }
         if content_type in TYPE_MAP:
-            api_type, search_order = TYPE_MAP[content_type]
+            api_type, search_order, field = TYPE_MAP[content_type]
         else:
             # "Play <title>" means the song: an album of the same name came first.
-            api_type = "track,album,artist"
+            api_type, field = "track,album,artist", ""
             search_order = ["tracks", "albums", "artists"]
 
-        url = f"https://api.spotify.com/v1/search?q={urllib.parse.quote(final_query)}&limit=10&type={urllib.parse.quote(api_type)}"
-        response = self._make_spotify_request("get", url)
-        response_data = response.json()
+        queries = [query]
+        if artist and content_type != "artist":
+            # Narrowed by artist first; a title Spotify files differently
+            # ("... - Remastered") is then found by plain words.
+            queries = [f"{field}{query} artist:{artist}", f"{query} {artist}"]
+
+        for wanted in queries:
+            found = self._search_once(wanted, api_type, search_order, artist)
+            if found:
+                return found
+        return None
+
+    def _search_once(
+        self, query: str, api_type: str, search_order: typing.List[str], artist: str
+    ) -> typing.Optional[typing.Dict[str, typing.Any]]:
+        url = f"https://api.spotify.com/v1/search?q={urllib.parse.quote(query)}&limit=10&type={urllib.parse.quote(api_type)}"
+        response_data = self._make_spotify_request("get", url).json()
 
         for result_type in search_order:
-            if result_type in ("albums", "tracks"):
-                if result_type not in response_data:
-                    continue
-
-                items = response_data[result_type]["items"]
-                if not items:
-                    continue
-
-                if artist:
-                    for item in items:
-                        if any(
-                            a["name"].lower() == artist.lower() for a in item["artists"]
-                        ):
-                            found_item = item
-                            break
-                    else:
-                        continue
-                else:
-                    found_item = items[0]
-
-                return {
-                    "uri": found_item["uri"],
-                    "name": found_item["name"],
-                    "artist": artist or found_item["artists"][0]["name"],
-                    "type": result_type,
-                }
-
-            elif result_type == "artists":
-                if "artists" not in response_data:
-                    return None
-
-                items = response_data["artists"]["items"]
-                if not items:
-                    return None
-
-                return {
-                    "uri": items[0]["uri"],
-                    "id": items[0]["id"],
-                    "name": items[0]["name"],
-                    "type": "artists",
-                }
-
+            items = [i for i in (response_data.get(result_type) or {}).get("items", []) if i]
+            if result_type == "artists":
+                if items:
+                    return {
+                        "uri": items[0]["uri"], "id": items[0]["id"],
+                        "name": items[0]["name"], "type": "artists",
+                    }
+                continue
+            for item in items:
+                names = [a["name"] for a in item["artists"]]
+                match = next((n for n in names if _same_artist(artist, n)), None) if artist else names[0]
+                if match:
+                    return {"uri": item["uri"], "name": item["name"], "artist": match, "type": result_type}
         return None
 
     def _get_tracks_from_album(self, album_id: str) -> typing.List[str]:
@@ -1079,50 +1095,19 @@ class Spotify:
         except requests.exceptions.HTTPError:
             return []
 
-    def _get_artists_top_tracks(self, artist_id: str) -> typing.List[str]:
-        url = f"https://api.spotify.com/v1/artists/{artist_id}/top-tracks"
-
-        try:
-            response = self._make_spotify_request("get", url)
-            artist_data = response.json()
-            return [track["uri"] for track in artist_data["tracks"]]
-        except requests.exceptions.HTTPError:
-            return []
-
-    def _get_artists_albums(self, artist_id: str) -> typing.List[str]:
-        url = f"https://api.spotify.com/v1/artists/{artist_id}/albums"
-
-        try:
-            response = self._make_spotify_request("get", url)
-            artist_data = response.json()
-            return [album["uri"] for album in artist_data["items"]]
-        except requests.exceptions.HTTPError:
-            return []
-
     def _get_songs_from_search(
         self, search_response: typing.Dict[str, str]
     ) -> typing.List[str]:
-        play_uri = search_response["uri"]
+        """The songs to queue for a search result: the queue takes them one by one."""
         play_type = search_response["type"]
-
-        songs = []
         if play_type == "albums":
-            songs = self._get_tracks_from_album(play_uri.split(":")[-1])
-
-        elif play_type == "tracks":
-            songs = [play_uri]
-
-        elif play_type == "artists":
-            top_songs = self._get_artists_top_tracks(search_response["id"])
-            albums = self._get_artists_albums(search_response["id"])
-
-            songs_on_albums = [
-                self._get_tracks_from_album(album.split(":")[-1]) for album in albums
-            ]
-
-            songs = [
-                *top_songs,
-                *[song for album in songs_on_albums for song in album],
-            ]
-
-        return songs
+            return self._get_tracks_from_album(search_response["uri"].split(":")[-1])
+        if play_type == "artists":
+            name = search_response["name"].replace('"', " ")
+            url = (
+                "https://api.spotify.com/v1/search?type=track&limit=10&q="
+                + urllib.parse.quote(f'artist:"{name}"')
+            )
+            found = self._make_spotify_request("get", url).json()
+            return [item["uri"] for item in (found.get("tracks") or {}).get("items", []) if item]
+        return [search_response["uri"]]
