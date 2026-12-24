@@ -390,6 +390,16 @@ def _gemini_generate(
     return reply
 
 
+def _rejects_options(error: Exception) -> bool:
+    """Whether Claude refused the request over `thinking` or `output_config`.
+    Only that is worth a second try without them: repeating a timeout, a bad key
+    or a rate limit just makes the user wait for the same failure twice."""
+    said = str(error).lower()
+    return getattr(error, "status_code", None) == 400 and any(
+        word in said for word in ("think", "effort", "output_config")
+    )
+
+
 def _rejects_thinking(error: Exception) -> bool:
     """Whether the provider refused the request over its thinking setting. A
     rate limit or a timeout says nothing about the model, and treating it as
@@ -530,9 +540,9 @@ def send_message(
 
         try:
             return _create(options)
-        except Exception:
-            if options:
-                return _create({})  # model rejected thinking or effort
+        except Exception as e:
+            if options and _rejects_options(e):
+                return _create({})
             raise
 
     elif isinstance(client, ollama.Client):
@@ -761,9 +771,9 @@ def send_agent_messages(
 
         try:
             return _create(options)
-        except Exception:
-            if options:
-                return _create({})  # model rejected thinking or effort
+        except Exception as e:
+            if options and _rejects_options(e):
+                return _create({})
             raise
 
     elif isinstance(client, ollama.Client):
@@ -860,10 +870,10 @@ def stream_agent_step(
                     final = stream.get_final_message()
                 _note_usage(model, final.usage)
                 break
-            except Exception:
+            except Exception as e:
                 # The model rejected thinking or effort: retry once without,
                 # but only if nothing was said yet, so no text repeats.
-                if attempt or not options or text_parts:
+                if attempt or not options or text_parts or not _rejects_options(e):
                     raise
                 options = {}
 
