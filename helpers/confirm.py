@@ -103,15 +103,20 @@ def _applies(declared: typing.Any, args: typing.Dict[str, typing.Any]) -> bool:
     return action in {str(value).lower() for value in declared}
 
 
+def needed(job_name: str, args: typing.Dict[str, typing.Any]) -> bool:
+    """Whether this call of this job is one that asks first."""
+    from helpers.registry import ServiceRegistry
+
+    return _applies(ServiceRegistry.get_job_confirms().get(job_name), args)
+
+
 def check(job_name: str, args: typing.Dict[str, typing.Any]) -> typing.Optional[str]:
     """Return None to let the call through, or the message to hand the model.
 
     Consumes the armed confirmation when it matches, so one "yes" authorises
     one action.
     """
-    from helpers.registry import ServiceRegistry
-
-    if not _applies(ServiceRegistry.get_job_confirms().get(job_name), args):
+    if not needed(job_name, args):
         return None
 
     from helpers import turn_context

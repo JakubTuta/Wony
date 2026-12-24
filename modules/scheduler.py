@@ -2,7 +2,7 @@ import json
 import re
 import typing
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from helpers.notify import notify
 from helpers.decorators import capture_response
@@ -15,6 +15,13 @@ from helpers.requirements import Requirement
 # still what the user wants; ten hours later it is a surprise, so Wony asks
 # instead of acting.
 _MISSED_ACTION_GRACE_MINUTES = 60
+
+# A timer that fires this long after it was due is told as a missed one rather
+# than as if it were on time.
+_LATE_SECONDS = 60
+
+# A missed one-off action is kept this long for a "yes".
+_MISSED_KEEP_HOURS = 24
 
 _WEEKDAYS: typing.Dict[str, str] = {
     "monday": "mon", "tuesday": "tue", "wednesday": "wed",
@@ -216,6 +223,16 @@ def _infer_repetition(meta: typing.Dict) -> None:
         meta["repeat"] = "daily"
 
 
+def _reminder_needs_confirm(args: typing.Dict[str, typing.Any]) -> bool:
+    action = str(args.get("action", "")).strip().lower()
+    if action in ("edit", "cancel"):
+        return True
+    if action != "run":
+        return False
+    service = ServiceRegistry.get_service_instance("scheduler")
+    return service is not None and service.run_needs_confirm(str(args.get("id_or_text", "")))
+
+
 @register_service(
     module_name="scheduler",
     requires=_scheduler_requirement(),
@@ -224,7 +241,11 @@ class Scheduler:
     def __init__(self) -> None:
         from apscheduler.schedulers.background import BackgroundScheduler
 
-        self._sched = BackgroundScheduler(daemon=True)
+        # APScheduler's default drops anything more than a second late, silently.
+        # A late timer still has to be told.
+        self._sched = BackgroundScheduler(
+            daemon=True, job_defaults={"misfire_grace_time": None, "coalesce": True},
+        )
         self._reminders: typing.Dict[str, typing.Dict] = {}
         # (meta, due_datetime) — the whole meta, not a rendered label: the
         # action lives in it, and the old 3-tuple threw it away before anything
@@ -243,6 +264,12 @@ class Scheduler:
                 for meta, due in missed:
                     self._fire_missed_reminder(meta, due)
             threading.Thread(target=_fire_missed, daemon=True, name="scheduler-missed").start()
+
+    def wake(self) -> None:
+        """Have APScheduler look at the clock again (bootstrap calls this every
+        minute). Its wait does not notice the clock being set, so without this a
+        timer fires late by however far the time was moved."""
+        self._sched.wakeup()
 
     def reminders_snapshot(self) -> typing.Dict[str, typing.Any]:
         """Scheduled timers as data, for the reminders panel.
@@ -392,10 +419,10 @@ class Scheduler:
         return meta, shown
 
     @capture_response
-    @method_job(confirms={"edit", "cancel"})
+    @method_job(confirms=_reminder_needs_confirm)
     def manage_reminders(
         self,
-        action: typing.Literal["list", "edit", "cancel"] = "list",
+        action: typing.Literal["list", "edit", "cancel", "run"] = "list",
         id_or_text: str = "",
         new_when: str = "",
         new_text: str = "",
@@ -406,12 +433,13 @@ class Scheduler:
         new_every: int = 0,
     ) -> str:
         """
-        [TIMER JOB] Lists the running timers, alarms and reminders, changes one, or
-        cancels one. Use this for "how long is left", "make it 10 minutes instead" and
-        "forget that timer". Setting a new one is add_reminder.
+        [TIMER JOB] Lists the running timers, alarms and reminders, changes one,
+        cancels one, or runs a reminder's action now. Use this for "how long is left",
+        "make it 10 minutes instead", "forget that timer" and a "yes" to a missed
+        one. Setting a new one is add_reminder.
 
         Args:
-            action (str): "list" (the default), "edit" or "cancel".
+            action (str): "list" (the default), "edit", "cancel" or "run".
             id_or_text (str): Which timer — its 8-character id, part of its message,
                 or "all" to cancel everything. (required for edit and cancel)
             new_when (str): New time, as add_reminder reads `when`, e.g. "tomorrow at 9am".
@@ -433,12 +461,18 @@ class Scheduler:
             )
         if wanted == "cancel":
             return self._cancel_reminder(id_or_text)
+        if wanted == "run":
+            return self._run_now(id_or_text)
         if wanted != "list":
-            return f"Unknown action '{action}'. Use list, edit or cancel."
+            return f"Unknown action '{action}'. Use list, edit, cancel or run."
 
         jobs = self._sched.get_jobs()
+        missed = [
+            f"  [{meta['id']}] {_label(meta)} — missed, waiting for your yes"
+            for meta in self._waiting()
+        ]
         if not jobs:
-            return "Nothing scheduled."
+            return "\n".join(missed) if missed else "Nothing scheduled."
 
         lines = [f"{len(jobs)} active:"]
         for job in jobs:
@@ -453,7 +487,7 @@ class Scheduler:
                 else ""
             )
             lines.append(f"  [{job.id}] {_label(meta)} — next: {next_str}{recurrence}")
-        return "\n".join(lines)
+        return "\n".join(lines + missed)
 
     def _edit_reminder(
         self, id_or_text: str = "", new_when: str = "", new_text: str = "",
@@ -569,6 +603,12 @@ class Scheduler:
 
     def _fire_reminder(self, reminder_id: str, text: str) -> None:
         meta = self._reminders.get(reminder_id, {})
+        due = meta.get("due")
+        if due and (datetime.now() - datetime.fromisoformat(due)).total_seconds() > _LATE_SECONDS:
+            self._fire_missed_reminder(meta, datetime.fromisoformat(due))
+            if meta.get("trigger_type") != "date":
+                self._note_due(reminder_id)
+            return
         action = meta.get("action")
         if text:
             msg = f"Reminder: {text}"
@@ -622,8 +662,25 @@ class Scheduler:
                 f"I missed {_label(meta)} — it was due at {due_str}. "
                 "Want me to do it now?"
             )
-            notify(msg, kind="reminder", source="scheduler")
+            notify(
+                msg, kind="reminder", source="scheduler",
+                context=(
+                    f"Missed action, not run: job {action.get('job')} with "
+                    f"{json.dumps(action.get('args') or {})}. If the user says yes, call "
+                    f"manage_reminders(action='run', id_or_text='{reminder_id}'); if no, "
+                    "action='cancel' with the same id."
+                ),
+            )
             logger.log_system_event("reminder_missed_stale", msg)
+            if meta.get("trigger_type") == "date":
+                # Kept, unscheduled, so a "yes" still has something to run.
+                meta["missed"] = datetime.now().isoformat(timespec="seconds")
+                try:
+                    from helpers.memory_db import save_reminder
+                    save_reminder(meta)
+                except Exception as e:
+                    logger.log_error(str(e), "scheduler.keep_missed")
+                return
         else:
             msg = f"Reminder (missed, was due {due_str}): {_label(meta)}"
             notify(msg, kind="reminder", source="scheduler")
@@ -631,6 +688,78 @@ class Scheduler:
 
         if meta.get("trigger_type") == "date":
             self._forget_reminder(reminder_id)
+
+    def _waiting(self) -> typing.List[typing.Dict]:
+        """Missed one-offs still waiting for a yes or a no. Past a day they are
+        dropped: nobody means yes to something that old."""
+        waiting = []
+        for reminder_id, meta in list(self._reminders.items()):
+            missed = meta.get("missed")
+            if not missed:
+                continue
+            if datetime.now() - datetime.fromisoformat(missed) > timedelta(hours=_MISSED_KEEP_HOURS):
+                self._forget_reminder(reminder_id)
+            else:
+                waiting.append(meta)
+        return waiting
+
+    def _find(self, id_or_text: str) -> typing.Optional[str]:
+        if id_or_text in self._reminders:
+            return id_or_text
+        needle = id_or_text.lower().strip()
+        for reminder_id, meta in self._reminders.items():
+            job = (meta.get("action") or {}).get("job", "")
+            if needle and any(
+                needle in str(value).lower()
+                for value in (meta.get("text", ""), meta.get("when_str", ""), job)
+            ):
+                return reminder_id
+        return None
+
+    def run_needs_confirm(self, id_or_text: str) -> bool:
+        """Running a reminder's action now skips that job's own gate, so ask
+        here whenever the job would have."""
+        from helpers import confirm
+
+        rid = self._find(id_or_text)
+        action = self._reminders.get(rid, {}).get("action") if rid else None
+        return bool(action) and confirm.needed(action.get("job", ""), action.get("args") or {})
+
+    def _run_now(self, id_or_text: str) -> str:
+        if not id_or_text:
+            return "Error: Which one? Give its id or some of the text."
+        rid = self._find(id_or_text)
+        if rid is None:
+            return f"Nothing scheduled matching '{id_or_text}'."
+        meta = self._reminders[rid]
+        action = meta.get("action")
+        if not action:
+            return f"{_label(meta)} only announces something; there is nothing to run."
+
+        from helpers.agent import _resolve_job_name
+        from helpers.decorators import is_agent_active, set_agent_active
+
+        jobs = ServiceRegistry.get_all_jobs()
+        resolved = _resolve_job_name(action.get("job", ""), jobs)
+        if resolved is None:
+            return f"Error: Unknown action job '{action.get('job')}'."
+
+        # Already inside a turn, which holds agent_lock: _run_action would wait
+        # on it for ever. Active, so only this job's answer is spoken.
+        previous = is_agent_active()
+        set_agent_active(True)
+        try:
+            result = jobs[resolved](**(action.get("args") or {}))
+        finally:
+            set_agent_active(previous)
+
+        if meta.get("trigger_type") == "date":
+            try:
+                self._sched.remove_job(rid)
+            except Exception:
+                pass
+            self._forget_reminder(rid)
+        return str(result or f"Ran {resolved}.")
 
     def _forget_reminder(self, reminder_id: str) -> None:
         self._reminders.pop(reminder_id, None)
@@ -713,6 +842,10 @@ class Scheduler:
         now = datetime.now()
         for meta in stored:
             reminder_id = meta["id"]
+            if meta.get("missed"):
+                # Already told; waiting for the user, not for the clock.
+                self._reminders[reminder_id] = meta
+                continue
             trigger_type = meta.get("trigger_type")
             trigger_kw = dict(meta.get("trigger_kwargs", {}))
             text = meta.get("text", "")

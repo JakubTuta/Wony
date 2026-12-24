@@ -517,7 +517,7 @@ def delete_routine(name: str) -> bool:
 # ------------------------------------------------------------------ reminders
 
 # What a timer remembers beyond the columns of its own: see modules/scheduler.py.
-_REMINDER_EXTRA = ("repeat", "days", "every", "due")
+_REMINDER_EXTRA = ("repeat", "days", "every", "due", "missed")
 
 
 def save_reminder(meta: typing.Dict) -> None:

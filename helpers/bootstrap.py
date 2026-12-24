@@ -25,6 +25,9 @@ except Exception:
 _shutdown_done = False
 _shutdown_lock = threading.Lock()
 
+_clock_thread: typing.Optional[threading.Thread] = None
+_clock_stop = threading.Event()
+
 # How often failed modules are retried (helpers/health_watcher.py).
 _HEALTH_CHECK_INTERVAL_MINUTES = 5.0
 
@@ -51,6 +54,8 @@ def shutdown() -> None:
         if _shutdown_done:
             return
         _shutdown_done = True
+
+    _clock_stop.set()
 
     try:
         from helpers.health_watcher import stop as _watcher_stop
@@ -208,6 +213,7 @@ def bootstrap(
     _start_triggers(quiet)
     _start_learning(quiet)
     _start_telegram(quiet)
+    _start_clock_check()
 
     if not quiet:
         print()
@@ -303,3 +309,32 @@ def _start_learning(quiet: bool) -> None:
     except Exception:
         pass
 
+
+def _start_clock_check() -> None:
+    """Have the scheduler look at the clock again every minute. Its wait does
+    not notice the time being set, and a Pi has no battery-backed clock: once
+    NTP moves it forward, every timer restored before that would fire late by as
+    much."""
+    global _clock_thread
+    if _clock_thread is not None and _clock_thread.is_alive():
+        return
+
+    _clock_stop.clear()
+
+    def _loop() -> None:
+        while not _clock_stop.wait(60):
+            _wake_scheduler()
+
+    _clock_thread = threading.Thread(target=_loop, daemon=True, name="scheduler-clock")
+    _clock_thread.start()
+
+
+def _wake_scheduler() -> None:
+    try:
+        from helpers.registry import ServiceRegistry
+
+        scheduler = ServiceRegistry.get_service_instance("scheduler")
+        if scheduler is not None:
+            scheduler.wake()
+    except Exception:
+        pass
