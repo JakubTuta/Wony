@@ -72,8 +72,7 @@ def _pack(vec: typing.List[float]) -> bytes:
 
 
 def _unpack(blob: bytes) -> np.ndarray:
-    n = len(blob) // 4
-    return np.array(struct.unpack(f"{n}f", blob), dtype=np.float32)
+    return np.frombuffer(blob, dtype=np.float32)
 
 
 def retrieve(
@@ -90,9 +89,9 @@ def retrieve(
     min_score: drop anything less similar than this, so "nothing matches" can
     be an answer.
     """
-    from helpers.memory_db import all_embeddings
+    from helpers.memory_db import all_embeddings, embedding_texts
 
-    rows = all_embeddings(source_types=source_types)
+    rows = all_embeddings(source_types=source_types, with_text=False)
     if not rows:
         return []
 
@@ -127,12 +126,13 @@ def retrieve(
     )
 
     top = [i for i in np.argsort(scores)[::-1][:k] if scores[i] >= min_score]
+    texts = embedding_texts([usable[i]["id"] for i in top])
     return [
         {
             "source_type": usable[i]["source_type"],
             "ref_id": usable[i]["ref_id"],
             "ref_key": usable[i]["ref_key"],
-            "text": usable[i]["text"],
+            "text": texts.get(usable[i]["id"], ""),
             "score": round(float(scores[i]), 4),
         }
         for i in top

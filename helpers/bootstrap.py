@@ -33,6 +33,8 @@ _HEALTH_CHECK_INTERVAL_MINUTES = 5.0
 
 # Two weeks covers "it broke last week" without logs growing forever.
 _LOG_KEEP_DAYS = 14
+# Notifications and what tools returned; the words said are kept.
+_DATA_KEEP_DAYS = 90
 
 
 class BootstrapError(Exception):
@@ -131,12 +133,7 @@ def bootstrap(
 
     Config.load()
 
-    try:
-        from helpers.logger import logger
-
-        logger.cleanup_old_logs(_LOG_KEEP_DAYS)
-    except Exception:
-        pass
+    _housekeeping()
 
     from helpers.cache import Cache
 
@@ -324,9 +321,36 @@ def _start_clock_check() -> None:
     def _loop() -> None:
         while not _clock_stop.wait(60):
             _wake_scheduler()
+            _housekeeping()
 
     _clock_thread = threading.Thread(target=_loop, daemon=True, name="scheduler-clock")
     _clock_thread.start()
+
+
+_housekeeping_day: typing.Optional[datetime.date] = None
+
+
+def _housekeeping() -> None:
+    """Once a day, and at start: new log files, old ones removed, and old
+    notifications and tool results dropped from the database."""
+    global _housekeeping_day
+    today = datetime.date.today()
+    if _housekeeping_day == today:
+        return
+    _housekeeping_day = today
+    try:
+        from helpers.logger import logger
+
+        logger.roll_over()
+        logger.cleanup_old_logs(_LOG_KEEP_DAYS)
+    except Exception:
+        pass
+    try:
+        from helpers.memory_db import prune_old
+
+        prune_old(_DATA_KEEP_DAYS)
+    except Exception:
+        pass
 
 
 def _wake_scheduler() -> None:

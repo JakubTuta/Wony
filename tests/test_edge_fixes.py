@@ -119,5 +119,82 @@ class TestKeptConnections(unittest.TestCase):
         self.assertIsNot(net._session(), mine)
 
 
+class TestOldDataAndLogs(unittest.TestCase):
+    def setUp(self) -> None:
+        import tempfile
+
+        from helpers import memory_db
+
+        self.db = memory_db
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        for patch in (mock.patch.object(memory_db, "_DB_FILE", os.path.join(folder.name, "t.db")),
+                      mock.patch.object(memory_db, "_conn", None)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        # Before the folder goes: an open database cannot be deleted on Windows.
+        self.addCleanup(memory_db.close)
+
+    def test_old_notices_and_tool_results_go_and_the_words_stay(self) -> None:
+        conn = self.db._get_conn()
+        old = self.db.insert_turn("what is in my inbox", "Two emails.", calls=[{"name": "find_emails"}])
+        new = self.db.insert_turn("and today", "One.", calls=[{"name": "find_emails"}])
+        conn.execute("UPDATE turns SET ts = '2020-01-01T00:00:00' WHERE id = ?", (old,))
+        conn.execute("INSERT INTO notifications (ts, text) VALUES ('2020-01-01T00:00:00', 'old')")
+        self.db.insert_notification("new")
+
+        self.db.prune_old(90)
+
+        rows = {r["id"]: r for r in conn.execute("SELECT * FROM turns")}
+        self.assertEqual((rows[old]["user_text"], rows[old]["calls"]), ("what is in my inbox", None))
+        self.assertIsNotNone(rows[new]["calls"])
+        self.assertEqual([n["text"] for n in self.db.all_notifications()], ["new"])
+        self.assertEqual(conn.execute("PRAGMA journal_mode").fetchone()[0], "wal")
+
+    def test_what_is_wiped_does_not_linger_in_the_side_log(self) -> None:
+        self.db.insert_turn("my secret is zanzibar", "Noted.")
+        self.db.wipe_all()
+
+        left = b""
+        for name in (self.db._DB_FILE, self.db._DB_FILE + "-wal"):
+            if os.path.exists(name):
+                with open(name, "rb") as handle:
+                    left += handle.read()
+        self.assertNotIn(b"zanzibar", left)
+
+    def test_a_search_still_says_what_it_found(self) -> None:
+        import numpy as np
+
+        from helpers import semantic
+
+        for key, vector in (("near", [1.0, 0.0]), ("far", [0.0, 1.0])):
+            self.db.upsert_embedding("fact", None, key, f"about {key}", semantic._pack(vector))
+        with mock.patch.object(semantic, "embed", return_value=list(np.float32([1.0, 0.1]))):
+            found = semantic.retrieve("x", k=1)
+        self.assertEqual([(h["ref_key"], h["text"]) for h in found], [("near", "about near")])
+
+    def test_logs_start_afresh_on_a_new_day(self) -> None:
+        import datetime
+        import pathlib
+        import tempfile
+
+        from helpers.logger import logger
+
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.object(logger, "get_logs_directory", return_value=pathlib.Path(folder)):
+            today = logger._day
+            logger.roll_over()
+            self.assertEqual(os.listdir(folder), [])
+            logger._day = today - datetime.timedelta(days=1)
+            logger.roll_over()
+            self.assertEqual(len(os.listdir(folder)), 2)
+            self.assertEqual(logger._day, today)
+            for log in (logger.logger, logger.csv_logger):
+                for handler in list(log.handlers):
+                    log.removeHandler(handler)
+                    handler.close()
+        logger._setup_logging()
+
+
 if __name__ == "__main__":
     unittest.main()
