@@ -384,5 +384,56 @@ class TestSleptThrough(unittest.TestCase):
         self.assertEqual(self.sched._reminders, {})
 
 
+class TestUndoingReminderChanges(unittest.TestCase):
+    tearDown = TestReminders.tearDown
+    _add = TestReminders._add
+
+    def setUp(self) -> None:
+        TestReminders.setUp(self)
+        from helpers import undo
+
+        undo.reset()
+        self.addCleanup(undo.reset)
+
+    def _listing(self) -> str:
+        from modules.scheduler import Scheduler
+
+        return Scheduler.manage_reminders(self.sched)
+
+    def test_cancel_all_and_an_edit_are_taken_back(self) -> None:
+        from helpers import undo
+        from helpers.turn_context import user_request
+        from modules.scheduler import Scheduler
+
+        self._add(when="in 5 minutes", text="tea")
+        self._add(when="08:00", repeat="daily", text="pills")
+        before = self._listing()
+
+        with user_request("forget everything"):
+            Scheduler.manage_reminders(self.sched, "cancel", "all")
+            self.assertEqual(self._listing(), "Nothing scheduled.")
+            self.assertIn("Undid", undo.undo())
+        self.assertEqual(self._listing(), before)
+
+        with user_request("make the tea later"):
+            Scheduler.manage_reminders(self.sched, "edit", "tea", new_when="in 2 hours", new_text="coffee")
+            self.assertIn("coffee", self._listing())
+            undo.undo()
+        self.assertEqual(self._listing(), before)
+
+    def test_it_asks_only_where_undo_is_no_answer(self) -> None:
+        from helpers import turn_context
+        from modules.scheduler import _reminder_needs_confirm as asks
+
+        with turn_context.user_request("x"):
+            self.assertFalse(asks({"action": "cancel", "id_or_text": "all"}))
+            self.assertFalse(asks({"action": "edit", "new_when": "9am"}))
+            self.assertTrue(asks({"action": "edit", "new_action_job": "power"}))
+            turn_context.mark_untrusted_read()
+            self.assertTrue(asks({"action": "cancel", "id_or_text": "all"}))
+        with turn_context.unattended():
+            self.assertTrue(asks({"action": "cancel", "id_or_text": "all"}))
+
+
 if __name__ == "__main__":
     sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)
