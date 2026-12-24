@@ -94,7 +94,7 @@ class TestWatchedFolders(unittest.TestCase):
         ]:
             patcher.start()
             self.addCleanup(patcher.stop)
-        doc_folders._last_sync = 0.0
+        doc_folders._last_sync = float("-inf")
         self._dir = tempfile.TemporaryDirectory()
         self.addCleanup(self._dir.cleanup)
         self.folder = self._dir.name

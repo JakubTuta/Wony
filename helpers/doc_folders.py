@@ -24,7 +24,8 @@ _SKIP_DIRS = {"node_modules", "__pycache__", "venv", "site-packages"}
 _SYNC_EVERY_SECONDS = 60.0
 
 _lock = threading.Lock()
-_last_sync = 0.0
+# Not 0: monotonic() may count from boot, and would look recently synced.
+_last_sync = float("-inf")
 
 
 def watched() -> typing.List[str]:
