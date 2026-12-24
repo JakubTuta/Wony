@@ -36,6 +36,10 @@ _SEARCH_DAYS_BACK = 30
 _SEARCH_DAYS_AHEAD = 90
 # A single day, or the pool an edit picks its one event from.
 _DAY_LIMIT = 50
+# How far ahead the new_event watcher looks for things added to the calendar,
+# and how many events that window may hold.
+_NEW_EVENT_DAYS_AHEAD = 90
+_NEW_EVENT_LIMIT = 500
 
 # What the user says to repeat an event; each backend turns it into its own rule.
 REPEATS = ("daily", "weekdays", "weekly", "monthly", "yearly")
@@ -75,6 +79,10 @@ class Event:
     web_link: str = ""
     account: str = ""
     calendar_id: str = ""
+    # When it was put on the calendar, as aware ISO; "" when the provider
+    # did not say. `series` ties the occurrences of a repeating event together.
+    created: str = ""
+    series: str = ""
 
 
 class CalendarInfo(typing.NamedTuple):
@@ -260,11 +268,27 @@ class CalendarCore(ProviderCore):
         start = day.replace(hour=0, minute=0, second=0, microsecond=0, tzinfo=local_tz())
         return self._range(account, start, start + timedelta(days=1), calendar_id=calendar_id, limit=_DAY_LIMIT)
 
-    def new_events(self, seen: typing.Set[str]) -> typing.List[Event]:
-        """Upcoming events whose ids are not in `seen`, for the new_event trigger."""
+    def new_events(self, seen: typing.Set[str], since: datetime) -> typing.List[Event]:
+        """Events put on the calendar after `since` whose ids are not in `seen`,
+        for the new_event trigger. One for a whole repeating series."""
         now = now_local()
-        events = self._range("", now, now + timedelta(hours=_DEFAULT_LOOKAHEAD_HOURS))
-        return [e for e in events if e.id and e.id not in seen]
+        events = self._range(
+            "", now, now + timedelta(days=_NEW_EVENT_DAYS_AHEAD), limit=_NEW_EVENT_LIMIT,
+        )
+        found: typing.List[Event] = []
+        series: typing.Set[str] = set()
+        for event in events:
+            # Looking far ahead, "not seen before" is no sign of being new: an
+            # old event moves into the window every day. When it was made is.
+            created = as_datetime(event.created) if event.created else None
+            if not event.id or event.id in seen or created is None or created <= since:
+                continue
+            if event.series:
+                if event.series in series:
+                    continue
+                series.add(event.series)
+            found.append(event)
+        return found
 
     def events_with(self, who: str, days: int = 30, limit: int = 5) -> typing.List[Event]:
         """Events within `days` either side of today that mention `who` — a name
@@ -293,6 +317,7 @@ class CalendarCore(ProviderCore):
                     "location": e.location,
                     "account": e.account,
                     "attendees": other_people(e),
+                    "declined": any(a.is_self and a.response == "declined" for a in e.attendees),
                 }
                 for e in events
             ],

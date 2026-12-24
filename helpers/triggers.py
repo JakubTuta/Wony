@@ -37,6 +37,10 @@ _MIN_GAP_SECONDS = 300.0
 _LOW_DISK_PERCENT = 10
 _EVENT_SOON_MINUTES = 15
 
+# Slack between a calendar server's clock and this one, so an event made just
+# before a check is not dated before it.
+_CLOCK_SKEW_MINUTES = 10
+
 # Subjects named in one announcement. A backlog of important mail is a backlog,
 # not four separate interruptions.
 _EMAIL_SCAN = 5
@@ -209,13 +213,16 @@ def _tick() -> None:
         # re-announce itself every time its cooldown expired.
         if fact == _last_fact.get(trigger.name):
             continue
-        if now - _last_fired.get(trigger.name, 0.0) < trigger.cooldown:
-            continue
-        if now - _last_any_fire < _MIN_GAP_SECONDS:
-            continue
-        # Someone is mid-conversation. Interrupting a turn in progress is worse
-        # than being a minute late; the next tick will still have the fact.
-        if agent_lock.locked():
+        # Too soon after the last thing said, or someone is mid-conversation
+        # (interrupting a turn is worse than being a minute late). Forget that
+        # it was checked, so the next tick asks again instead of the next
+        # interval — which for a meeting can be too late.
+        if (
+            now - _last_fired.get(trigger.name, 0.0) < trigger.cooldown
+            or now - _last_any_fire < _MIN_GAP_SECONDS
+            or agent_lock.locked()
+        ):
+            _last_polled.pop(trigger.name, None)
             continue
 
         _fire(trigger, fact)
@@ -328,8 +335,9 @@ def _event_soon() -> typing.Optional[str]:
     now = now_local()
     horizon = now + timedelta(minutes=_EVENT_SOON_MINUTES)
     announced = _soon_seen.seen() or set()
-    for event in calendar_core.agenda_all(days=1).get("events", []):
-        if event.get("all_day"):
+    # Two days: a meeting just after midnight is soon at 23:50.
+    for event in calendar_core.agenda_all(days=2).get("events", []):
+        if event.get("all_day") or event.get("declined"):
             continue
         try:
             from datetime import datetime
@@ -403,6 +411,8 @@ def _notes_mentioning(title: str) -> str:
 _soon_seen = _Watermark("event_soon")
 _mail_seen = _Watermark("new_email")
 _events_seen = _Watermark("new_event")
+# When the calendar was last checked with nothing left to tell.
+_EVENTS_SINCE_KV = "trigger.new_event.since"
 
 
 def _new_email() -> typing.Optional[str]:
@@ -439,12 +449,23 @@ def _new_event() -> typing.Optional[str]:
     if not cores:
         return None
 
+    from datetime import datetime, timedelta
+
+    from helpers.memory_db import get_kv, set_kv
+    from helpers.timeutil import now_local
+
     seen = _events_seen.seen()
-    events = [e for core in cores for e in core.new_events(seen or set())]
-    if seen is None:
-        _events_seen.record(e.id for e in events)
+    checked = get_kv(_EVENTS_SINCE_KV, "")
+    now = now_local()
+    if seen is None or not checked:
+        # Switched on just now: everything already there is old.
+        _events_seen.record([])
+        set_kv(_EVENTS_SINCE_KV, now.isoformat())
         return None
+    since = datetime.fromisoformat(checked)
+    events = [e for core in cores for e in core.new_events(seen, since)]
     if not events:
+        set_kv(_EVENTS_SINCE_KV, max(since, now - timedelta(minutes=_CLOCK_SKEW_MINUTES)).isoformat())
         return None
     _events_seen.hold([e.id for e in events])
     titles = ", ".join(

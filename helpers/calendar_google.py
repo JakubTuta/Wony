@@ -71,6 +71,8 @@ def _event(raw: dict, account: str, calendar_id: str) -> Event:
         web_link=raw.get("htmlLink", ""),
         account=account,
         calendar_id=calendar_id,
+        created=raw.get("created", ""),
+        series=raw.get("recurringEventId", ""),
     )
 
 

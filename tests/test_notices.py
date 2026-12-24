@@ -139,7 +139,7 @@ class TestWatcherWithoutTheModel(_NoticeTest):
         cal = mock.Mock()
         cal.new_events.return_value = [Event(id="e1", title="Train to Warszawa", start="2026-10-17T12:16:00+02:00")]
         with mock.patch("helpers.calendar_core.services", return_value=[cal]):
-            triggers._events_seen.record([])  # past the first poll, which only records
+            self.assertIsNone(triggers._new_event())  # the first poll only records
             self.assertEqual(triggers._new_event(), "New on the calendar: 'Train to Warszawa' (2026-10-17 12:16).")
 
 
