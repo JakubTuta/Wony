@@ -186,5 +186,37 @@ class TestPeople(unittest.TestCase):
             self.assertEqual(people.about("Zed"), "I have nothing on Zed.")
 
 
+class TestAlertsDoNotPushTheChatOut(unittest.TestCase):
+    def setUp(self) -> None:
+        from helpers.conversation import Conversation
+
+        _in_memory_kv(self)
+        for patcher in (
+            mock.patch("helpers.conversation._try_persist", return_value=None),
+            mock.patch.object(Conversation, "_max_turns", return_value=2),
+            mock.patch("helpers.model.ask_plain", return_value="Notes."),
+            mock.patch("threading.Thread", _Inline),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        Conversation.clear()
+        self.addCleanup(Conversation.clear)
+
+    def test_the_question_and_its_results_outlast_a_run_of_alerts(self) -> None:
+        from helpers.conversation import Conversation
+
+        calls = [{"name": "find_emails", "args": {}, "result": "one from Anna"}]
+        Conversation.record_turn("any mail?", "One from Anna.", calls=calls, emit=False)
+        for i in range(8):
+            Conversation.record_notice(f"alert {i}", "scheduler")
+
+        history = " ".join(m["content"] for m in Conversation.get_messages())
+        self.assertIn("any mail?", history)
+        self.assertIn("one from Anna", history)
+        self.assertNotIn("alert 4", history)
+        self.assertIn("alert 7", history)
+        self.assertEqual(Conversation.recent_job_names(), ["find_emails"])
+
+
 if __name__ == "__main__":
     sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)

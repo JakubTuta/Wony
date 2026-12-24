@@ -15,7 +15,7 @@ _SELECT_ABOVE = 25
 # Features picked by what the request says, on top of the ones always sent.
 _TOP_FEATURES = 3
 # Any turn may need these. "" is a job registered outside any feature.
-_ALWAYS = {"", "employer", "status", "ai", "routines", "scheduler", "notes", "basics"}
+_ALWAYS = {"", "employer", "status", "ai", "routines", "scheduler", "notes", "basics", "telegram"}
 
 _vectors: typing.Dict[str, typing.Any] = {}  # feature text -> its embedding
 

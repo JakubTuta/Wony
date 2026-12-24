@@ -48,6 +48,13 @@ class TestMemoryDb(unittest.TestCase):
         recent = self.db.recent_turns(10)
         self.assertEqual([t["user_text"] for t in recent], [f"turn {i}" for i in range(5)])
 
+    def test_alerts_do_not_use_up_the_limit_for_what_you_said(self) -> None:
+        self.db.insert_turn("I moved to Oslo", "Noted.")
+        for i in range(5):
+            self.db.insert_turn("", f"reminder {i}", source="scheduler")
+        self.assertEqual(
+            [t["user_text"] for t in self.db.recent_turns(3, asked_only=True)], ["I moved to Oslo"])
+
     def test_embedding_upsert_replaces_in_place(self) -> None:
         """The unique indexes are partial, and SQLite only matches an
         ON CONFLICT target to a partial index when the WHERE clause is

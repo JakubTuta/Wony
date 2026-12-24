@@ -148,5 +148,46 @@ class TestNoSurpriseBrowser(AccountsTestCase):
         self.assertFalse(Accounts.record("work")["needs_sign_in"])
 
 
+class TestClientIsKept(AccountsTestCase):
+    """The client is built once per version of the token, not on every call."""
+
+    def _write_token(self, path: str, token: str) -> None:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fh:
+            # An expiry far ahead: without one the library refreshes over the network.
+            json.dump({"token": token, "refresh_token": "r", "client_id": "c", "expiry": "2099-01-01T00:00:00Z",
+                       "client_secret": "s", "scopes": [_API + "gmail.readonly"]}, fh)
+
+    def test_one_client_until_the_token_file_changes(self) -> None:
+        from helpers import google_auth
+
+        path = os.path.join(self.dir, "token.json")
+        self._write_token(path, "first")
+        google_auth._services.clear()
+        with mock.patch.object(google_auth, "_token_path", return_value=path), \
+                mock.patch.object(google_auth, "scopes_wanted", return_value=[]), \
+                mock.patch.object(google_auth.Accounts, "resolve", return_value="me"):
+            first = google_auth.service("gmail", "v1")
+            self.assertIs(google_auth.service("gmail", "v1"), first)
+            self._write_token(path, "second, and longer")
+            self.assertIsNot(google_auth.service("gmail", "v1"), first)
+
+    def test_threads_do_not_share_a_connection(self) -> None:
+        import threading
+
+        from google.oauth2.credentials import Credentials
+
+        from helpers import google_auth
+
+        api = google_auth._build("gmail", "v1", Credentials(token="t"))
+        mine = api.users().getProfile(userId="me").http
+        theirs: list = []
+        worker = threading.Thread(target=lambda: theirs.append(api.users().getProfile(userId="me").http))
+        worker.start()
+        worker.join()
+        self.assertIs(api.users().getProfile(userId="me").http, mine)
+        self.assertIsNot(theirs[0], mine)
+
+
 if __name__ == "__main__":
     sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)

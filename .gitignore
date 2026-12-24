@@ -10,6 +10,8 @@ config.yaml.bak
 logs/
 .vscode/
 *.db
+*.db-wal
+*.db-shm
 *.onnx
 *.tflite
 

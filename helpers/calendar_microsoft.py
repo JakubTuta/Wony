@@ -81,6 +81,9 @@ def _event(raw: dict, account: str, calendar_id: str, account_email: str) -> Eve
         web_link=raw.get("webLink", ""),
         account=account,
         calendar_id=calendar_id,
+        # "2026-03-02T13:00:00.1234567Z": to the second, which is all that is asked.
+        created=raw["createdDateTime"][:19] + "+00:00" if raw.get("createdDateTime") else "",
+        series=raw.get("seriesMasterId") or "",
     )
 
 

@@ -1,4 +1,6 @@
 # Google: Gmail, Calendar, Drive and Contacts share one sign-in (helpers/google_auth.py).
-google-api-python-client
-google-auth
-google-auth-oauthlib
+google-api-python-client<3
+google-auth<3
+google-auth-oauthlib<2
+# Each API client gets its own connection per thread (helpers/google_auth.py).
+google-auth-httplib2<1

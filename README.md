@@ -255,12 +255,13 @@ that"_ throws one away. _"What's going on with Anna"_ gathers what you told it
 about her, your recent mail and meetings with her, and past chats that name her.
 
 Separately from those switches, anything that changes something you care about —
-sending or deleting mail, changing your calendar, cancelling a timer, powering
-the device down — is read back to you first and only happens once you say yes.
-Tapping it on a screen gives you a confirm dialog; asking for it in words means
-Wony tells you what it is about to do and waits for an answer — a plain _"yes"_
-or _"no"_ is enough. Small changes — a light, a list, a playlist, a timer — just
-happen; _"undo"_ takes back the last one from the past 15 minutes.
+sending or deleting mail, changing your calendar, powering the device down — is
+read back to you first and only happens once you say yes. Tapping it on a screen
+gives you a confirm dialog; asking for it in words means Wony tells you what it
+is about to do and waits for an answer — a plain _"yes"_ or _"no"_ is enough.
+Small changes — a light, a list, a playlist, setting or cancelling a timer — just
+happen; _"undo"_ takes back the last one from the past 15 minutes. (The timer
+tile on the panel still asks before it cancels: a tap has no _"undo"_ beside it.)
 
 ## Connecting your services
 
@@ -408,6 +409,14 @@ Then write to it the way you would type in `./wony.sh text`: lists, timers, the
 weather, routines, _"is the garage open"_. It keeps answering while the screen
 sleeps. A message that asks for something risky ("delete that email") gets the
 same question it would anywhere else — reply _yes_.
+
+While it is working on something long, the chat shows "typing…", and _stop_
+calls it off.
+
+It works the other way round too. Tell Wony _"send this to my phone"_ and its
+last answer or alert arrives in the chat word for word. Name something else —
+_"send the shopping list to my phone"_, _"send the details of my 3pm
+meeting"_ — and Wony looks it up and sends that.
 
 What it can't do:
 

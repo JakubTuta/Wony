@@ -139,7 +139,7 @@ class TestWatcherWithoutTheModel(_NoticeTest):
         cal = mock.Mock()
         cal.new_events.return_value = [Event(id="e1", title="Train to Warszawa", start="2026-10-17T12:16:00+02:00")]
         with mock.patch("helpers.calendar_core.services", return_value=[cal]):
-            triggers._events_seen.record([])  # past the first poll, which only records
+            self.assertIsNone(triggers._new_event())  # the first poll only records
             self.assertEqual(triggers._new_event(), "New on the calendar: 'Train to Warszawa' (2026-10-17 12:16).")
 
 
@@ -155,6 +155,16 @@ class TestNoticesAreNotTheUsersWords(_NoticeTest):
             self.assertEqual(learn.learn_facts(), 0)
         ask.assert_not_called()
         self.assertEqual(people._talks("Anna"), "")
+
+
+class TestNoticeContext(_NoticeTest):
+    def test_the_model_reads_it_and_nobody_else_does(self) -> None:
+        from helpers.notify import notify
+
+        notify("I missed the lights.", source="scheduler", context="job lights off, id abc")
+
+        self.assertIn("job lights off, id abc", self.history()[-1]["content"])
+        self.assertNotIn("job lights off", str(self.events))
 
 
 if __name__ == "__main__":

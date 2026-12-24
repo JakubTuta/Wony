@@ -1,11 +1,7 @@
 import typing
 
-import anthropic
-import ollama
-from google import genai
-from google.genai import types as genai_types
-
 import helpers.model as helpers_model
+from helpers.model import anthropic, genai, genai_types, ollama
 from helpers.conversation import Conversation
 from helpers.decorators import capture_response
 from helpers.registry import register_job, simple_service
@@ -49,9 +45,12 @@ def build_agent_system_prompt(request: str = "") -> typing.List[str]:
 
     from helpers import private_data
     from helpers.profile import Profile
-    from helpers.settings import working_modules
+    from helpers.settings import MODULES, working_modules
 
     working = working_modules()
+    # Named from what is switched on and working, so it never claims an
+    # account that isn't there or leaves out one that is.
+    features = "".join(f" {label}," for key, label, _ in MODULES if key in working)
     now = datetime.datetime.now().astimezone()
     volatile = (
         f"Current local date and time: {now.strftime('%A, %B %d, %Y, %H:%M')} ({now.tzname()})."
@@ -69,9 +68,8 @@ def build_agent_system_prompt(request: str = "") -> typing.List[str]:
         volatile += f"\n{relevant}"
     stable = (
         _persona()
-        + "\n\nYou are an intelligent agent with access to tools for music (Spotify),"
-        " email (Gmail), calendar (Google Calendar), the smart home,"
-        " persistent memory, reminders, and general knowledge."
+        + "\n\nYou are an intelligent agent with access to tools for"
+        f"{features} persistent memory, and general knowledge."
         " Follow these rules for every user request:"
         "\n\n1. GREET AND ORIENT: If the user greets you (hello, hi, hey, good morning,"
         " good afternoon, good evening, greetings, what's up, morning briefing, daily briefing),"

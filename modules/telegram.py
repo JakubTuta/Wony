@@ -1,15 +1,17 @@
-"""Telegram: talk to Wony from a phone.
+"""Telegram: talk to Wony from a phone, and send things to it from the panel.
 
 Wony polls Telegram over outbound HTTPS, so nothing listens on this device and
 no public address is needed. Messages from the paired chat run through the same
 run_turn() as everything else; timers, reminders and alerts are pushed back to
-that chat. It registers no jobs, so it costs the model nothing. It keeps
+that chat. Its one job, send_to_phone, puts anything else there. It keeps
 listening while the screen sleeps.
 
 Telegram holds messages for 24 hours, and one older than _STALE_SECONDS gets
 "I was off" instead of being acted on — "turn off the lights" sent before a
 power cut must not run when the device comes back.
 """
+import collections
+import contextlib
 import datetime
 import html
 import os
@@ -23,17 +25,24 @@ import requests
 
 from helpers import events, net
 from helpers.config import Config
+from helpers.decorators import capture_response
 from helpers.jobs import BackgroundJobs
 from helpers.logger import logger
 from helpers.memory_db import get_kv, set_kv
 from helpers.notify import notify
-from helpers.registry import ServiceRegistry, register_service
+from helpers.registry import ServiceRegistry, method_job, register_service
 from helpers.requirements import Requirement
 
 _TOKEN_ENV = "TELEGRAM_BOT_TOKEN"
 _JOB = "telegram"
 _API = "https://api.telegram.org"
 _OFFSET_KEY = "telegram.offset"
+# Which bot the offset belongs to.
+_BOT_KEY = "telegram.bot"
+# Telegram shows "typing..." for about five seconds per request.
+_TYPING_SECONDS = 4.0
+# Said while something is running, these call it off instead of queueing.
+_STOP_WORDS = {"stop", "/stop", "stop it", "stop that", "cancel", "cancel that", "abort"}
 _CODE_KEY = "telegram.pairing_code"
 
 # Telegram holds a getUpdates request open this long waiting for a message, so
@@ -160,8 +169,14 @@ def _forward(payload: typing.Dict[str, typing.Any]) -> None:
 )
 class Telegram:
     def __init__(self) -> None:
-        self._token = os.environ[_TOKEN_ENV]
+        self._seen_token = os.environ[_TOKEN_ENV]
         self._username = ""
+        # Messages waiting their turn, and the thread working through them: the
+        # poll loop stays free to hear "stop".
+        self._queue: typing.Deque[typing.Dict[str, typing.Any]] = collections.deque()
+        self._queue_lock = threading.Lock()
+        self._working = False
+        self._halted = threading.Event()
         self._code: typing.Optional[str] = None
         self._wrong_codes = 0
         self._warned: typing.Set[str] = set()
@@ -170,12 +185,52 @@ class Telegram:
         events.unsubscribe(_forward)
         events.subscribe(_forward)
 
+    @property
+    def _token(self) -> str:
+        return os.environ.get(_TOKEN_ENV, "")
+
     def start(self) -> bool:
         """Begin polling. Called from bootstrap, not __init__: any process that
         merely imports modules (the tests, `doctor`) would otherwise start
         taking the real bot's messages."""
         # Not suspendable: the phone is how you reach Wony while the screen sleeps.
         return BackgroundJobs.start(_JOB, self._run, pass_stop_event=True, suspendable=False)
+
+    # --------------------------------------------------------- sending
+
+    @capture_response
+    @method_job
+    def send_to_phone(self, text: str = "") -> str:
+        """
+        [PHONE MESSAGE JOB] Sends something to the user's own phone, in their Telegram
+        chat with Wony: "send this to my phone", "send the shopping list to Telegram",
+        meeting details, an address, a link. It goes to the user only. If you
+        do not have the content yet, look it up first, then pass all of it in `text`
+        — the content itself, not a description of it.
+
+        Args:
+            text (str): What to send, in full. Leave empty to send your previous
+                message exactly as the user saw it ("send this to my phone").
+
+        Returns:
+            str: Confirmation, or why it could not be sent.
+        """
+        owner = _owner()
+        if not owner:
+            return "Telegram isn't connected to your phone yet. Pair it under Settings → Telegram."
+        text = (text or "").strip()
+        if not text:
+            from helpers.conversation import Conversation
+
+            text = Conversation.last_said(skipping="send_to_phone")
+            if not text:
+                return "There's nothing to send yet. Tell me what to send."
+        try:
+            self._send(owner, text)
+        except TelegramError as exc:
+            logger.log_error(str(exc), "telegram.send_to_phone")
+            return "Error: I couldn't reach Telegram. Check the connection and try again."
+        return "Sent to your phone."
 
     # ------------------------------------------------------------ Bot API
 
@@ -279,9 +334,17 @@ class Telegram:
             delay = min(delay * 2, _MAX_BACKOFF)
 
     def _poll_once(self, stop: threading.Event) -> None:
+        # A token replaced in Settings is another bot with another name.
+        if self._token != self._seen_token:
+            self._seen_token, self._username, self._warned = self._token, "", set()
         # Resolved here, not at startup: no network at boot must not end this.
         if not self._username:
             self._username = str(self._call("getMe")["username"])
+            # A new bot numbers its updates afresh; the old offset would skip them.
+            bot_id = self._token.split(":", 1)[0]
+            if get_kv(_BOT_KEY, bot_id) != bot_id:
+                set_kv(_OFFSET_KEY, "0")
+            set_kv(_BOT_KEY, bot_id)
         self._offer_pairing()
 
         params: typing.Dict[str, typing.Any] = {
@@ -297,13 +360,74 @@ class Telegram:
             return
 
         for update in updates:
+            self._dispatch(update)
+            # Advanced as soon as it is taken on, or one bad message is
+            # redelivered forever.
+            set_kv(_OFFSET_KEY, str(int(update["update_id"]) + 1))
+
+    # ----------------------------------------------------------- queue
+
+    def _dispatch(self, update: typing.Dict[str, typing.Any]) -> None:
+        if self._is_stop(update) and self._stop_work():
+            return
+        with self._queue_lock:
+            self._queue.append(update)
+            if self._working:
+                return
+            self._working = True
+        threading.Thread(target=self._work, daemon=True, name="telegram-work").start()
+
+    def _work(self) -> None:
+        while True:
+            with self._queue_lock:
+                if not self._queue:
+                    self._working = False
+                    return
+                update = self._queue.popleft()
+                self._halted.clear()
             try:
                 self._handle(update)
             except Exception as exc:
                 logger.log_error(str(exc), "telegram.handle")
-            # Advance even when handling failed, or one bad message is
-            # redelivered forever.
-            set_kv(_OFFSET_KEY, str(int(update["update_id"]) + 1))
+
+    @staticmethod
+    def _is_stop(update: typing.Dict[str, typing.Any]) -> bool:
+        message = update.get("message") or {}
+        said = str(message.get("text") or "").strip().lower().rstrip(".!")
+        return said in _STOP_WORDS and str((message.get("chat") or {}).get("id", "")) == _owner()
+
+    def _stop_work(self) -> bool:
+        """Call off what is running and what is queued. False when idle, so a
+        "cancel" answering a question reaches the assistant as usual."""
+        with self._queue_lock:
+            if not self._working:
+                return False
+            self._queue.clear()
+            self._halted.set()
+        events.request_cancel()
+        return True
+
+    @contextlib.contextmanager
+    def _typing(self, chat_id: str) -> typing.Iterator[None]:
+        """Show "typing..." on the phone for as long as the block runs."""
+        done = threading.Event()
+
+        def keep_showing() -> None:
+            while True:
+                try:
+                    self._call("sendChatAction", chat_id=chat_id, action="typing")
+                except TelegramError:
+                    pass  # cosmetic
+                if done.wait(_TYPING_SECONDS):
+                    return
+
+        thread = threading.Thread(target=keep_showing, daemon=True, name="telegram-typing")
+        thread.start()
+        try:
+            yield
+        finally:
+            done.set()
+            thread.join(timeout=_TYPING_SECONDS)
 
     def _warn_once(self, key: str, text: str) -> None:
         if key in self._warned:
@@ -401,18 +525,16 @@ class Telegram:
             self._tell_stale(chat_id, sent_at)
             return
 
-        request = self._read(chat_id, message)
-        if request is None:
-            return
-
-        try:
-            self._call("sendChatAction", chat_id=chat_id, action="typing")
-        except TelegramError:
-            pass  # cosmetic
-
-        result = run_turn(
-            request.text, at_machine=False, quoted=request.quoted, think=True, attachments=request.files
-        )
+        with self._typing(chat_id):
+            request = self._read(chat_id, message)
+            if request is None:
+                return
+            if self._halted.is_set():
+                self._send(chat_id, "Stopped.")
+                return
+            result = run_turn(
+                request.text, at_machine=False, quoted=request.quoted, think=True, attachments=request.files
+            )
         self._send(chat_id, result.text.strip() or "Done.")
         if result.error:
             return

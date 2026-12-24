@@ -25,11 +25,18 @@ except Exception:
 _shutdown_done = False
 _shutdown_lock = threading.Lock()
 
+_clock_thread: typing.Optional[threading.Thread] = None
+_clock_stop = threading.Event()
+
 # How often failed modules are retried (helpers/health_watcher.py).
 _HEALTH_CHECK_INTERVAL_MINUTES = 5.0
 
 # Two weeks covers "it broke last week" without logs growing forever.
 _LOG_KEEP_DAYS = 14
+# Notifications and what tools returned; the words said are kept.
+_DATA_KEEP_DAYS = 90
+# How long memory search keeps its model loaded after the last use.
+_MEMORY_MODEL_IDLE_SECONDS = 15 * 60.0
 
 
 class BootstrapError(Exception):
@@ -51,6 +58,8 @@ def shutdown() -> None:
         if _shutdown_done:
             return
         _shutdown_done = True
+
+    _clock_stop.set()
 
     try:
         from helpers.health_watcher import stop as _watcher_stop
@@ -126,12 +135,7 @@ def bootstrap(
 
     Config.load()
 
-    try:
-        from helpers.logger import logger
-
-        logger.cleanup_old_logs(_LOG_KEEP_DAYS)
-    except Exception:
-        pass
+    _housekeeping()
 
     from helpers.cache import Cache
 
@@ -208,6 +212,7 @@ def bootstrap(
     _start_triggers(quiet)
     _start_learning(quiet)
     _start_telegram(quiet)
+    _start_clock_check()
 
     if not quiet:
         print()
@@ -303,3 +308,71 @@ def _start_learning(quiet: bool) -> None:
     except Exception:
         pass
 
+
+def _start_clock_check() -> None:
+    """Have the scheduler look at the clock again every minute. Its wait does
+    not notice the time being set, and a Pi has no battery-backed clock: once
+    NTP moves it forward, every timer restored before that would fire late by as
+    much."""
+    global _clock_thread
+    if _clock_thread is not None and _clock_thread.is_alive():
+        return
+
+    _clock_stop.clear()
+
+    def _loop() -> None:
+        while not _clock_stop.wait(60):
+            _wake_scheduler()
+            _housekeeping()
+            _unload_idle_memory_model()
+
+    _clock_thread = threading.Thread(target=_loop, daemon=True, name="scheduler-clock")
+    _clock_thread.start()
+
+
+_housekeeping_day: typing.Optional[datetime.date] = None
+
+
+def _housekeeping() -> None:
+    """Once a day, and at start: new log files, old ones removed, and old
+    notifications and tool results dropped from the database."""
+    global _housekeeping_day
+    today = datetime.date.today()
+    if _housekeeping_day == today:
+        return
+    _housekeeping_day = today
+    try:
+        from helpers.logger import logger
+
+        logger.roll_over()
+        logger.cleanup_old_logs(_LOG_KEEP_DAYS)
+    except Exception:
+        pass
+    try:
+        from helpers.memory_db import prune_old
+
+        prune_old(_DATA_KEEP_DAYS)
+    except Exception:
+        pass
+
+
+def _wake_scheduler() -> None:
+    try:
+        from helpers.registry import ServiceRegistry
+
+        scheduler = ServiceRegistry.get_service_instance("scheduler")
+        if scheduler is not None:
+            scheduler.wake()
+    except Exception:
+        pass
+
+
+def _unload_idle_memory_model() -> None:
+    # Only what something else already imported can hold a model.
+    semantic = sys.modules.get("helpers.semantic")
+    if semantic is None:
+        return
+    try:
+        semantic.unload_if_idle(_MEMORY_MODEL_IDLE_SECONDS)
+    except Exception:
+        pass

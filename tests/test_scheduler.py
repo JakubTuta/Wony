@@ -316,5 +316,124 @@ class TestAddReminderConfirms(unittest.TestCase):
         self.assertFalse(declared({"when": "in 5 minutes", "text": "tea is ready"}))
 
 
+class TestSleptThrough(unittest.TestCase):
+    """A timer comes due late; it must still be told, and a yes must still work."""
+
+    def setUp(self) -> None:
+        _fired.clear()
+        for name in ("save_reminder", "delete_reminder"):
+            patcher = mock.patch(f"helpers.memory_db.{name}")
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        notify = mock.patch("modules.scheduler.notify")
+        self.notify = notify.start()
+        self.addCleanup(notify.stop)
+        self.sched = _bare_scheduler()
+        self.addCleanup(self.sched._sched.shutdown, False)
+
+    def _meta(self, late: timedelta, action: bool = False) -> dict:
+        due = (datetime.now() - late).isoformat(timespec="seconds")
+        job = {"job": "_fake_device", "args": {"target": "fan", "action": "on"}}
+        meta = {
+            "id": "abc", "text": "tea", "trigger_type": "date", "due": due,
+            "trigger_kwargs": {"run_date": due}, "action": job if action else None,
+        }
+        self.sched._reminders["abc"] = meta
+        return meta
+
+    def test_nothing_is_thrown_away_for_being_late(self) -> None:
+        from modules.scheduler import Scheduler
+
+        with mock.patch.object(Scheduler, "_load_and_restore"):
+            scheduler = Scheduler()
+        self.addCleanup(scheduler._sched.shutdown, False)
+        ran = []
+        scheduler._sched.add_job(
+            lambda: ran.append(1), "date", run_date=datetime.now() - timedelta(minutes=10))
+        for _ in range(50):
+            if ran:
+                break
+            time.sleep(0.05)
+        self.assertEqual(ran, [1])
+
+    def test_a_late_one_says_it_was_missed(self) -> None:
+        self._meta(timedelta(minutes=10))
+        self.sched._fire_reminder("abc", "tea")
+        self.assertIn("missed", self.notify.call_args.args[0])
+        self.assertNotIn("abc", self.sched._reminders)
+
+    def test_a_stale_action_waits_for_a_yes_and_then_runs(self) -> None:
+        from modules.scheduler import Scheduler
+
+        self._meta(timedelta(hours=3), action=True)
+        self.sched._fire_reminder("abc", "tea")
+        self.assertEqual(_fired, [])
+        self.assertIn("'abc'", self.notify.call_args.kwargs["context"])
+        self.assertIn("waiting for your yes", Scheduler.manage_reminders(self.sched))
+
+        out = Scheduler.manage_reminders(self.sched, "run", "abc")
+        self.assertEqual((out, _fired), ("Turned on fan.", [("fan", "on")]))
+        self.assertNotIn("abc", self.sched._reminders)
+
+    def test_it_is_not_waited_on_for_ever(self) -> None:
+        from modules.scheduler import Scheduler
+
+        meta = self._meta(timedelta(hours=3), action=True)
+        meta["missed"] = (datetime.now() - timedelta(hours=25)).isoformat()
+        self.assertEqual(Scheduler.manage_reminders(self.sched), "Nothing scheduled.")
+        self.assertEqual(self.sched._reminders, {})
+
+
+class TestUndoingReminderChanges(unittest.TestCase):
+    tearDown = TestReminders.tearDown
+    _add = TestReminders._add
+
+    def setUp(self) -> None:
+        TestReminders.setUp(self)
+        from helpers import undo
+
+        undo.reset()
+        self.addCleanup(undo.reset)
+
+    def _listing(self) -> str:
+        from modules.scheduler import Scheduler
+
+        return Scheduler.manage_reminders(self.sched)
+
+    def test_cancel_all_and_an_edit_are_taken_back(self) -> None:
+        from helpers import undo
+        from helpers.turn_context import user_request
+        from modules.scheduler import Scheduler
+
+        self._add(when="in 5 minutes", text="tea")
+        self._add(when="08:00", repeat="daily", text="pills")
+        before = self._listing()
+
+        with user_request("forget everything"):
+            Scheduler.manage_reminders(self.sched, "cancel", "all")
+            self.assertEqual(self._listing(), "Nothing scheduled.")
+            self.assertIn("Undid", undo.undo())
+        self.assertEqual(self._listing(), before)
+
+        with user_request("make the tea later"):
+            Scheduler.manage_reminders(self.sched, "edit", "tea", new_when="in 2 hours", new_text="coffee")
+            self.assertIn("coffee", self._listing())
+            undo.undo()
+        self.assertEqual(self._listing(), before)
+
+    def test_it_asks_only_where_undo_is_no_answer(self) -> None:
+        from helpers import turn_context
+        from modules.scheduler import _reminder_needs_confirm as asks
+
+        with turn_context.user_request("x"):
+            self.assertFalse(asks({"action": "cancel", "id_or_text": "all"}))
+            self.assertFalse(asks({"action": "edit", "new_when": "9am"}))
+            self.assertTrue(asks({"action": "edit", "new_action_job": "power"}))
+            turn_context.mark_untrusted_read()
+            self.assertTrue(asks({"action": "cancel", "id_or_text": "all"}))
+        with turn_context.unattended():
+            self.assertTrue(asks({"action": "cancel", "id_or_text": "all"}))
+
+
 if __name__ == "__main__":
     sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)

@@ -118,8 +118,8 @@ def learn_facts() -> int:
     since = int(get_kv(_CURSOR_KEY, "0") or 0)
     # What Wony said on its own (a reminder, a watcher) says nothing about the user.
     turns = [
-        t for t in recent_turns(limit=_MAX_TURNS_PER_PASS)
-        if int(t["id"]) > since and not t.get("source")
+        t for t in recent_turns(limit=_MAX_TURNS_PER_PASS, asked_only=True)
+        if int(t["id"]) > since
     ]
     if len(turns) < _MIN_NEW_TURNS:
         return 0

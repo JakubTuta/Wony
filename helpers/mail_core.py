@@ -342,9 +342,22 @@ class MailCore(ProviderCore):
     def new_messages(self, seen: typing.Set[str], important_only: bool = False) -> typing.List[Msg]:
         """Unread inbox mail from the last day whose ids are not in `seen`, across
         every account — for the new_email trigger. `important_only` keeps to
-        what the provider itself marks important."""
+        what the provider itself marks important.
+
+        This runs every few minutes, so it asks for ids first and reads only as
+        far down the list as the oldest new one, without the bodies."""
         query = MailQuery(unread=True, days=1, important=important_only)
-        return [m for m in self._search(query, _POLL_SCAN_LIMIT, "") if m.id not in seen]
+        out: typing.List[Msg] = []
+        for name, ids in self._find_ids(query, "", _POLL_SCAN_LIMIT):
+            new = {message_id for message_id in ids if message_id not in seen}
+            if not new:
+                continue
+            upto = max(i for i, message_id in enumerate(ids) if message_id in new) + 1
+            for msg in self.backend.search(name, query, upto, detail=False):
+                if msg.id in new:
+                    msg.account = name
+                    out.append(msg)
+        return self._sorted_desc(out)
 
     def search_messages(self, query: MailQuery, max_results: int = 0, account: str = "") -> typing.List[Msg]:
         """A search for callers outside the jobs: the same lookup before it

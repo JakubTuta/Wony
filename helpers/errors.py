@@ -45,6 +45,17 @@ def classify_api_error(e: Exception) -> typing.Optional[typing.Tuple[str, str]]:
     return None
 
 
+# Asking again the same way gives the same answer, after the same wait.
+_FINAL_STATUSES = {401, 403, 429}
+_TIMEOUT_ERRORS = {"APITimeoutError", "ReadTimeout", "ConnectTimeout", "TimeoutException"}
+
+
+def not_worth_retrying(e: Exception) -> bool:
+    """A refused key, a rate limit or a timeout."""
+    status = getattr(e, "status_code", None) or getattr(e, "code", None)
+    return status in _FINAL_STATUSES or type(e).__name__ in _TIMEOUT_ERRORS
+
+
 def explain_api_error(e: Exception) -> typing.Optional[str]:
     """What went wrong and what to do about it, for a failure classify_api_error knows; else None."""
     known = classify_api_error(e)
