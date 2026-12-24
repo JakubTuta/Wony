@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { fetchPanel } from '../../api';
 import type { ForecastPanel, WeatherPanel } from '../../api';
+import { usePolling } from '../../lib/usePolling';
 import { CARD, SectionLabel } from '../../components/ui';
 
 const REFRESH_MS = 10 * 60 * 1000;
@@ -9,15 +10,10 @@ export function Weather() {
   const [panel, setPanel] = useState<WeatherPanel | null>(null);
   const [forecast, setForecast] = useState<ForecastPanel | null>(null);
 
-  useEffect(() => {
-    const load = () => {
-      fetchPanel<WeatherPanel>('weather').then((r) => setPanel(r.data));
-      fetchPanel<ForecastPanel>('forecast').then((r) => setForecast(r.data));
-    };
-    load();
-    const timer = setInterval(load, REFRESH_MS);
-    return () => clearInterval(timer);
-  }, []);
+  usePolling(() => {
+    fetchPanel<WeatherPanel>('weather').then((r) => setPanel(r.data));
+    fetchPanel<ForecastPanel>('forecast').then((r) => setForecast(r.data));
+  }, REFRESH_MS);
 
   if (!panel || panel.error) {
     return (

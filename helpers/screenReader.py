@@ -1,3 +1,4 @@
+import asyncio
 import difflib
 import typing
 
@@ -10,6 +11,63 @@ from helpers import model as helper_model
 # character or two ("Accepl", "Setlings"), so equality never matched real UI
 # text; below this, though, it is a different word and clicking it is a misfire.
 _FUZZY_CUTOFF = 0.75
+# A screenshot is read at twice its size up to this width or height: menu-sized
+# text is too small for Windows otherwise (11 of 20 words read at 12 px, 19 at
+# twice that). Above it, screens run scaled up and the text is already large.
+_UPSCALE_LIMIT = 2600
+
+
+def _windows_engine() -> typing.Any:
+    """Windows' own text recognition. ImportError where there is none: not
+    Windows, the packages missing, or no language with text recognition installed."""
+    from winrt.windows.media.ocr import OcrEngine
+
+    engine = OcrEngine.try_create_from_user_profile_languages()
+    if engine is None:
+        raise ImportError("Windows has no text recognition for your languages")
+    return engine
+
+
+def _read_text(screenshot: np.ndarray) -> typing.List[typing.Tuple[typing.Any, str, float]]:
+    """The words on screen as [(corners, caption, confidence)], one entry per
+    button or label. Windows gives a whole row as one line, so a line is split
+    where the gap between words is wider than the words are tall."""
+    from winrt.windows.graphics.imaging import BitmapPixelFormat, SoftwareBitmap
+    from winrt.windows.storage.streams import DataWriter
+
+    engine = _windows_engine()
+    image = Image.fromarray(screenshot).convert("RGBA")
+    scale = 2 if max(image.size) <= _UPSCALE_LIMIT else 1
+    if scale > 1:
+        image = image.resize((image.width * scale, image.height * scale), Image.BICUBIC)
+    writer = DataWriter()
+    writer.write_bytes(image.tobytes("raw", "BGRA"))
+    bitmap = SoftwareBitmap.create_copy_from_buffer(
+        writer.detach_buffer(), BitmapPixelFormat.BGRA8, image.width, image.height
+    )
+
+    async def recognize() -> typing.Any:
+        return await engine.recognize_async(bitmap)
+
+    detections = []
+    for line in asyncio.run(recognize()).lines:
+        phrases: typing.List[typing.List[typing.Any]] = []
+        right = 0.0
+        for word in line.words:
+            box = word.bounding_rect
+            if not phrases or box.x - right > box.height:
+                phrases.append([])
+            phrases[-1].append(word)
+            right = box.x + box.width
+        for words in phrases:
+            boxes = [w.bounding_rect for w in words]
+            left = min(b.x for b in boxes) / scale
+            top = min(b.y for b in boxes) / scale
+            end = max(b.x + b.width for b in boxes) / scale
+            bottom = max(b.y + b.height for b in boxes) / scale
+            corners = [(left, top), (end, top), (end, bottom), (left, bottom)]
+            detections.append((corners, " ".join(w.text for w in words), 1.0))
+    return detections
 
 
 def _is_real_box(box: typing.Any) -> bool:
@@ -31,21 +89,6 @@ def _is_real_box(box: typing.Any) -> bool:
 
 
 class ScreenReader:
-    _reader: typing.Any = None
-
-    @staticmethod
-    def _get_reader() -> typing.Any:
-        if ScreenReader._reader is None:
-            import easyocr
-
-            from helpers.compute import torch_cuda_available
-
-            use_gpu = torch_cuda_available()
-            import helpers.diagnostics
-            helpers.diagnostics.add("info", "ScreenReader", f"OCR using {'GPU' if use_gpu else 'CPU'}.")
-            ScreenReader._reader = easyocr.Reader(["en"], gpu=use_gpu, verbose=False)
-        return ScreenReader._reader
-
     # Providers whose send_message() accepts an image. Anthropic was excluded
     # for no reason: AI.find_text_in_screenshot goes through the provider-
     # agnostic send_message(image=...), so it works on both.
@@ -133,28 +176,24 @@ class ScreenReader:
         More than one entry means the words really are on screen more than once
         — the caller decides whether that is safe to act on.
 
-        Local OCR first: the screen can show anything a camera could, and
-        reading it never has to leave this PC when easyocr is installed. The
-        AI provider's vision is the fallback, not the default, for whenever
-        it isn't.
+        Windows reads the screen itself first: it can show anything a camera
+        could, and reading it then never leaves this PC. The AI provider's vision
+        is the fallback only where Windows has no text recognition.
         """
         try:
-            reader = ScreenReader._get_reader()
+            detections = _read_text(screenshot)
         except ImportError:
-            reader = None
+            detections = None
+        except Exception as e:
+            import helpers.diagnostics
+            helpers.diagnostics.add("error", "ScreenReader", f"OCR failed: {e}")
+            detections = None
 
-        if reader is not None:
-            try:
-                detections = reader.readtext(screenshot)
-            except Exception as e:
-                import helpers.diagnostics
-                helpers.diagnostics.add("error", "ScreenReader", f"OCR failed: {e}")
-                detections = None
-            if detections is not None:
-                return [
-                    {"caption": str(detection[1]), "box": _bbox_from_ocr(detection[0])}
-                    for detection in _rank_detections(detections, text)
-                ]
+        if detections is not None:
+            return [
+                {"caption": str(detection[1]), "box": _bbox_from_ocr(detection[0])}
+                for detection in _rank_detections(detections, text)
+            ]
 
         if ScreenReader._vision_capable():
             box = ScreenReader._ask_model(screenshot, text)

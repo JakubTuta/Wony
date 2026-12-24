@@ -1,16 +1,20 @@
+from __future__ import annotations  # so that naming a client type imports nothing
+
 import base64
 import os
 import re
 import typing
 import uuid
 
-import anthropic
 import numpy as np
-import ollama
-from google import genai
-from google.genai import types as genai_types
 
 import helpers.tools as helpers_tools
+from helpers.lazy import LazyModule, is_instance
+
+anthropic = LazyModule("anthropic")
+ollama = LazyModule("ollama")
+genai = LazyModule("google.genai")
+genai_types = LazyModule("google.genai.types")
 
 # Callers may pass system instructions as a plain string, or as a list of blocks
 # ordered stable-first (see modules.ai.build_agent_system_prompt). Only Anthropic
@@ -36,7 +40,7 @@ _PRO_NAME = re.compile(r"^(?:models/)?gemini-(\d+(?:\.\d+)?)-pro(-preview)?$")
 # key is kept. Only ever one step up from what answers every day: Sonnet from
 # Haiku, Pro from Flash.
 _SMARTER_KEYS = (("anthropic", "ANTHROPIC_API_KEY"), ("gemini", "GEMINI_API_KEY"))
-_FALLBACK_SONNET = "claude-sonnet-5-5"
+_FALLBACK_SONNET = "claude-sonnet-5-6"
 _FALLBACK_GEMINI_PRO = "gemini-2.5-pro"
 # Thinking counts towards this, so it is roomier than a spoken answer needs.
 _SMARTER_MAX_TOKENS = 4096
@@ -203,11 +207,11 @@ def current_model_name(provider: str) -> typing.Optional[str]:
 
 
 def _provider_of(client: typing.Any) -> str:
-    if isinstance(client, anthropic.Anthropic):
+    if is_instance(client, "anthropic", "Anthropic"):
         return "anthropic"
-    if isinstance(client, genai.Client):
+    if is_instance(client, "google.genai", "Client"):
         return "gemini"
-    if isinstance(client, ollama.Client):
+    if is_instance(client, "ollama", "Client"):
         return "ollama"
     raise Exception("Invalid client type. Expected genai.Client, anthropic.Anthropic or ollama.Client.")
 
@@ -331,6 +335,25 @@ def _anthropic_options(has_tools: bool, think: bool = False, quick: bool = False
     return {"output_config": {"effort": "low"}}
 
 
+# Claude ties a thinking block to everything sent before it, the tools included.
+_BINDING_BETA = "thinking-binding-controls-2026-08-01"
+
+
+def _drop_stale_thinking(options: typing.Dict[str, typing.Any]) -> typing.Dict[str, typing.Any]:
+    """For a request whose tool list grew halfway through the turn: have Claude
+    drop the thinking blocks that no longer match rather than refuse it."""
+    return {
+        **options,
+        "thinking": {"type": "adaptive", "block_binding": {"prefix_mismatch_behavior": "drop_block"}},
+        "extra_headers": {"anthropic-beta": _BINDING_BETA},
+    }
+
+
+def keeps_history_unchanged(client: typing.Any) -> bool:
+    """Whether what was already sent in a turn must go back as it was."""
+    return is_instance(client, "anthropic", "Anthropic")
+
+
 def _note_usage(model: str, usage: typing.Any) -> None:
     """Count one call towards this month (helpers/usage.py). Reads the token
     counts whichever provider named them."""
@@ -360,8 +383,35 @@ def _ollama_think(has_tools: bool, quick: bool = False) -> typing.Optional[bool]
     return True if _should_think(has_tools, quick=quick) else None
 
 
+# Ollama gives a model about 4k tokens of context on most PCs and cuts a longer
+# prompt without saying so — and Wony's instructions and tools alone are longer.
+# Sizes are coarse and only grow: asking for a different one reloads the model.
+_OLLAMA_CONTEXT_STEPS = (8192, 16384, 32768)
+_OLLAMA_REPLY_TOKENS = 2048
+# Rough on purpose, and on the generous side.
+_CHARS_PER_TOKEN = 3
+_TOKENS_PER_IMAGE = 800
+_ollama_context = _OLLAMA_CONTEXT_STEPS[0]
+
+
+def _ollama_options(
+    messages: typing.List[typing.Dict[str, typing.Any]], tools: typing.Optional[typing.List[dict]] = None
+) -> typing.Dict[str, int]:
+    """The `options` for a chat call: a context window the whole prompt fits in."""
+    global _ollama_context
+
+    images = sum(len(m.get("images") or []) for m in messages)
+    chars = sum(len(str(m.get("content") or "")) + len(str(m.get("tool_calls") or "")) for m in messages)
+    chars += len(str(tools or ""))
+    needed = chars // _CHARS_PER_TOKEN + images * _TOKENS_PER_IMAGE + _OLLAMA_REPLY_TOKENS
+    fitting = next((size for size in _OLLAMA_CONTEXT_STEPS if size >= needed), _OLLAMA_CONTEXT_STEPS[-1])
+    _ollama_context = max(_ollama_context, fitting)
+    return {"num_ctx": _ollama_context}
+
+
 def _ollama_chat(client: "ollama.Client", *, think: typing.Optional[bool], **kwargs: typing.Any) -> typing.Any:
     """client.chat with one retry dropping `think` if the model rejects it."""
+    kwargs.setdefault("options", _ollama_options(kwargs.get("messages") or [], kwargs.get("tools")))
     if think is not None:
         try:
             return client.chat(think=think, **kwargs)
@@ -388,6 +438,16 @@ def _gemini_generate(
             raise
     _note_usage(model, reply.usage_metadata)
     return reply
+
+
+def _rejects_options(error: Exception) -> bool:
+    """Whether Claude refused the request over `thinking` or `output_config`.
+    Only that is worth a second try without them: repeating a timeout, a bad key
+    or a rate limit just makes the user wait for the same failure twice."""
+    said = str(error).lower()
+    return getattr(error, "status_code", None) == 400 and any(
+        word in said for word in ("think", "effort", "output_config")
+    )
 
 
 def _rejects_thinking(error: Exception) -> bool:
@@ -463,7 +523,7 @@ def send_message(
         # than relying on each SDK's implicit bytes→str coercion.
         base64_image = encoded.decode("ascii") if encoded is not None else None
 
-    if isinstance(client, genai.Client):
+    if is_instance(client, "google.genai", "Client"):
         model = _get_gemini_model(client)
         config = _gemini_config(system_instructions, parsed_tools, model, quick=quick)
 
@@ -495,7 +555,7 @@ def send_message(
 
         return _gemini_generate(client, model, contents, config)
 
-    elif isinstance(client, anthropic.Anthropic):
+    elif is_instance(client, "anthropic", "Anthropic"):
         messages_content: typing.Any = message
         if base64_image is not None:
             messages_content = [
@@ -530,12 +590,12 @@ def send_message(
 
         try:
             return _create(options)
-        except Exception:
-            if options:
-                return _create({})  # model rejected thinking or effort
+        except Exception as e:
+            if options and _rejects_options(e):
+                return _create({})
             raise
 
-    elif isinstance(client, ollama.Client):
+    elif is_instance(client, "ollama", "Client"):
         ollama_messages: typing.List[typing.Dict[str, typing.Any]] = []
 
         system_text = _system_text(system_instructions)
@@ -719,6 +779,7 @@ def send_agent_messages(
     system_instructions: SystemInstructions = None,
     available_tools: typing.Optional[typing.List[typing.Callable]] = None,
     think: bool = False,
+    tools_added: bool = False,
 ) -> typing.Union[
     genai_types.GenerateContentResponse, anthropic.types.Message, ollama.ChatResponse
 ]:
@@ -737,15 +798,17 @@ def send_agent_messages(
 
     parsed_tools = _tool_schemas(client, available_tools)
 
-    if isinstance(client, genai.Client):
+    if is_instance(client, "google.genai", "Client"):
         model = _get_gemini_model(client)
         config = _gemini_config(system_instructions, parsed_tools, model, think)
         return _gemini_generate(client, model, _to_gemini_contents(messages), config)
 
-    elif isinstance(client, anthropic.Anthropic):
+    elif is_instance(client, "anthropic", "Anthropic"):
 
         model = _get_anthropic_model(client)
         options = _anthropic_options(bool(parsed_tools), think)
+        if tools_added:
+            options = _drop_stale_thinking(options)
 
         def _create(extra: typing.Dict[str, typing.Any]) -> typing.Any:
             reply = client.messages.create(
@@ -761,16 +824,18 @@ def send_agent_messages(
 
         try:
             return _create(options)
-        except Exception:
-            if options:
-                return _create({})  # model rejected thinking or effort
+        except Exception as e:
+            if options and _rejects_options(e):
+                return _create({})
             raise
 
-    elif isinstance(client, ollama.Client):
+    elif is_instance(client, "ollama", "Client"):
+        sent = _to_ollama_messages(messages, system_instructions)
         reply = client.chat(
             model=_require_ollama_model(),
-            messages=_to_ollama_messages(messages, system_instructions),
+            messages=sent,
             tools=parsed_tools if parsed_tools else None,
+            options=_ollama_options(sent, parsed_tools),
             stream=False,
         )
         _note_usage(_require_ollama_model(), reply)
@@ -820,6 +885,7 @@ def stream_agent_step(
     available_tools: typing.Optional[typing.List[typing.Callable]] = None,
     on_text: typing.Optional[typing.Callable[[str], None]] = None,
     think: bool = False,
+    tools_added: bool = False,
 ) -> typing.Tuple[str, typing.List[typing.Dict[str, typing.Any]]]:
     """Run one agent step with streaming: text deltas are emitted through
     on_text the moment they arrive, so TTS can start before the model finishes.
@@ -838,10 +904,12 @@ def stream_agent_step(
 
     parsed_tools = _tool_schemas(client, available_tools)
 
-    if isinstance(client, anthropic.Anthropic):
+    if is_instance(client, "anthropic", "Anthropic"):
 
         model = _get_anthropic_model(client)
         options = _anthropic_options(bool(parsed_tools), think)
+        if tools_added:
+            options = _drop_stale_thinking(options)
         for attempt in range(2):
             text_parts: typing.List[str] = []
             try:
@@ -860,10 +928,10 @@ def stream_agent_step(
                     final = stream.get_final_message()
                 _note_usage(model, final.usage)
                 break
-            except Exception:
+            except Exception as e:
                 # The model rejected thinking or effort: retry once without,
                 # but only if nothing was said yet, so no text repeats.
-                if attempt or not options or text_parts:
+                if attempt or not options or text_parts or not _rejects_options(e):
                     raise
                 options = {}
 
@@ -873,7 +941,7 @@ def stream_agent_step(
             emit(note)
         return "".join(text_parts), _anthropic_tool_calls(final)
 
-    elif isinstance(client, genai.Client):
+    elif is_instance(client, "google.genai", "Client"):
         model = _get_gemini_model(client)
         contents = _to_gemini_contents(messages)
         config = _gemini_config(system_instructions, parsed_tools, model, think)
@@ -931,14 +999,16 @@ def stream_agent_step(
             )
         return "".join(text_parts), tool_calls
 
-    elif isinstance(client, ollama.Client):
+    elif is_instance(client, "ollama", "Client"):
         text_parts = []
         tool_calls = []
         chunk = None
+        sent = _to_ollama_messages(messages, system_instructions)
         for chunk in client.chat(
             model=_require_ollama_model(),
-            messages=_to_ollama_messages(messages, system_instructions),
+            messages=sent,
             tools=parsed_tools if parsed_tools else None,
+            options=_ollama_options(sent, parsed_tools),
             stream=True,
         ):
             content = chunk.message.content
@@ -965,16 +1035,16 @@ def get_text_from_response(
         ollama.ChatResponse,
     ],
 ) -> typing.Optional[str]:
-    if isinstance(response, genai_types.GenerateContentResponse):
+    if is_instance(response, "google.genai.types", "GenerateContentResponse"):
         return response.text
 
-    elif isinstance(response, anthropic.types.Message):
+    elif is_instance(response, "anthropic.types", "Message"):
         said = "".join(
             block.text for block in response.content if getattr(block, "type", None) == "text"
         )
         return said + _stop_note(response.stop_reason, said) or None
 
-    elif isinstance(response, ollama.ChatResponse):
+    elif is_instance(response, "ollama", "ChatResponse"):
         return response.message.content
 
 

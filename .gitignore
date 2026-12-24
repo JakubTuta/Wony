@@ -13,6 +13,8 @@ screenshots/
 logs/
 .vscode/
 *.db
+*.db-wal
+*.db-shm
 *.onnx
 *.tflite
 models/*.bin

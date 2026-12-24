@@ -51,11 +51,11 @@ def _inside(path: str, folder: str) -> bool:
 
 def indexed_files() -> typing.Dict[str, int]:
     """{file path: chunk count} for everything in the document index."""
-    from helpers.memory_db import all_embeddings
+    from helpers.memory_db import embedding_keys
 
     counts: typing.Dict[str, int] = {}
-    for row in all_embeddings(source_types=["doc"]):
-        source = str(row.get("ref_key") or "").rsplit("#", 1)[0]
+    for key in embedding_keys("doc"):
+        source = key.rsplit("#", 1)[0]
         if source:
             counts[source] = counts.get(source, 0) + 1
     return counts

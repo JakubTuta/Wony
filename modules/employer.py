@@ -30,6 +30,14 @@ def _default_args(func: typing.Callable) -> typing.Dict[str, typing.Any]:
     }
 
 
+def _needs_arguments(func: typing.Callable) -> bool:
+    return any(
+        param.default is inspect.Parameter.empty
+        and param.kind not in (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD)
+        for param in inspect.signature(func).parameters.values()
+    )
+
+
 class Employer:
     available_jobs: typing.Dict[str, typing.Callable] = {}
     _services = {}
@@ -412,6 +420,10 @@ class Employer:
                 continue
             if func.__name__ == "exit" and not Cache.get_audio():
                 return func
+            # One that needs to be told something ("add reminder") is for the
+            # model, which asks what: called bare it only raises.
+            if _needs_arguments(func):
+                return None
             # Called bare, a job runs with its defaults: a job whose default
             # action is one that confirms must not slip through with no action.
             if confirm._applies(confirms.get(func.__name__), _default_args(func)):

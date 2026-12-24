@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { fetchPanel } from '../../api';
 import type { PcPanel } from '../../api';
 import { useWony } from '../../lib/wonyContext';
+import { usePolling } from '../../lib/usePolling';
 import { CARD, SectionLabel, Switch } from '../../components/ui';
 
 const POLL_MS = 30 * 1000;
@@ -56,11 +57,7 @@ export function PC() {
     });
   }, []);
 
-  useEffect(() => {
-    load();
-    const poll = setInterval(load, POLL_MS);
-    return () => clearInterval(poll);
-  }, [load, jobRanAt]);
+  usePolling(load, POLL_MS, jobRanAt);
 
   // Shown at once, then read back: the machine has the last word.
   const act = (args: Record<string, unknown>, patch: Partial<PcPanel>) => {

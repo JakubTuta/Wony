@@ -51,6 +51,8 @@ interface PendingSession {
 
 const nowIso = () => new Date().toISOString();
 
+const CONNECTION_LOST = 'Connection lost. Please try again.';
+
 // Something Wony said on its own: no question above it, and a tag saying so.
 function noticeMessage(turn: HistoryTurn): ChatMessage {
   return {
@@ -60,6 +62,33 @@ function noticeMessage(turn: HistoryTurn): ChatMessage {
     at: turn.ts,
     turnId: turn.id,
   };
+}
+
+// A turn read back from the server, as the transcript shows it.
+function historyMessages(turn: HistoryTurn): ChatMessage[] {
+  if (turn.source) return [{ ...noticeMessage(turn), fromHistory: true }];
+  const asked: ChatMessage = { role: 'user', text: turn.user, at: turn.ts, fromHistory: true };
+  if (!turn.assistant) return [asked];
+  return [
+    asked,
+    {
+      role: 'assistant',
+      text: turn.assistant,
+      at: turn.ts,
+      calls: turn.calls ?? [],
+      turnId: turn.id,
+      fromHistory: true,
+    },
+  ];
+}
+
+// A question whose answer was lost with the connection, and that the server
+// finished anyway, is about to be shown again with its answer: drop the stub.
+function withoutAnswered(messages: ChatMessage[], answered: HistoryTurn[]): ChatMessage[] {
+  const last = messages[messages.length - 1];
+  const asked = messages[messages.length - 2];
+  if (last?.text !== CONNECTION_LOST || !answered.some((t) => t.user === asked?.text)) return messages;
+  return messages.slice(0, -2);
 }
 
 export function WonyProvider({ children }: { children: ReactNode }) {
@@ -288,7 +317,7 @@ export function WonyProvider({ children }: { children: ReactNode }) {
       const idx = prev.findIndex((m) => m.streamKey === streamKey);
       if (idx === -1) return prev;
       const next = [...prev];
-      next[idx] = { role: 'assistant', text: 'Connection lost. Please try again.', at: nowIso() };
+      next[idx] = { role: 'assistant', text: CONNECTION_LOST, at: nowIso() };
       return next;
     });
   }, []);
@@ -305,35 +334,34 @@ export function WonyProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     fetchHistory(50)
       .then((turns) => {
-        const msgs: ChatMessage[] = [];
         for (const t of turns) {
           if (t.id != null) seenTurnIds.current.add(t.id);
-          if (t.source) {
-            msgs.push({ ...noticeMessage(t), fromHistory: true });
-            continue;
-          }
-          msgs.push({ role: 'user', text: t.user, at: t.ts, fromHistory: true });
-          if (t.assistant) {
-            msgs.push({
-              role: 'assistant',
-              text: t.assistant,
-              at: t.ts,
-              calls: t.calls ?? [],
-              turnId: t.id,
-              fromHistory: true,
-            });
-          }
         }
-        setMessages(msgs);
+        setMessages(turns.flatMap(historyMessages));
       })
       .finally(() => setHistoryLoading(false));
   }, []);
+
+  // The socket only carries what happens while it is open, so whatever was said
+  // or raised in the gap (Wony restarting, the PC asleep) is read back.
+  const catchUp = useCallback(() => {
+    reloadNotifications();
+    fetchHistory(50)
+      .then((turns) => {
+        const missed = turns.filter((t) => t.id != null && !seenTurnIds.current.has(t.id));
+        if (!missed.length) return;
+        for (const t of missed) seenTurnIds.current.add(t.id!);
+        setMessages((prev) => [...withoutAnswered(prev, missed), ...missed.flatMap(historyMessages)]);
+      })
+      .catch(() => {});
+  }, [reloadNotifications]);
 
   useEffect(() => {
     const socket = connectSocket({
       onTurn: handleTurn,
       onDelta: handleDelta,
       onError: handleError,
+      onConnect: catchUp,
       onDisconnect: handleDisconnect,
       onNotification: handleNotification,
       onDiagnostic: (d) => setDiagnostics((prev) => [...prev, d]),
@@ -343,7 +371,7 @@ export function WonyProvider({ children }: { children: ReactNode }) {
       socket.disconnect();
       socketRef.current = null;
     };
-  }, [handleTurn, handleDelta, handleError, handleDisconnect, handleNotification]);
+  }, [handleTurn, handleDelta, handleError, catchUp, handleDisconnect, handleNotification]);
 
   const sendText = useCallback((text: string, attachments: ChatAttachment[] = []) => {
     if ((!text && attachments.length === 0) || !socketRef.current) return;

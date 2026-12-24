@@ -167,12 +167,24 @@ def _powershell(script: str) -> str:
 
 
 def _brightness_now() -> typing.Optional[int]:
-    """The laptop screen's level, None where Windows cannot dim the screen."""
-    current = _powershell(
-        "(Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightness"
-        " -ErrorAction SilentlyContinue | Select-Object -First 1).CurrentBrightness"
-    )
-    return int(current) if current.isdigit() else None
+    """The laptop screen's level, None where Windows cannot dim the screen.
+
+    Asked of WMI in this process: the dashboard reads it every half minute, and
+    starting PowerShell for it takes a second or so each time."""
+    try:
+        import comtypes
+        import comtypes.client
+
+        try:
+            comtypes.CoInitialize()
+        except OSError:
+            pass  # this thread already has COM, set up another way
+        wmi = comtypes.client.CoGetObject("winmgmts:root/WMI", dynamic=True)
+        for screen in wmi.ExecQuery("SELECT CurrentBrightness FROM WmiMonitorBrightness"):
+            return int(screen.Properties_("CurrentBrightness").Value)
+    except Exception:
+        pass  # a desktop's monitor: WMI answers "not supported"
+    return None
 
 
 def _brightness(value: str) -> str:

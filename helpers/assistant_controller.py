@@ -36,6 +36,9 @@ class AssistantController:
                 BackgroundJobs.resume_suspended()
             except Exception:
                 pass
+            from helpers.bootstrap import _start_health_watcher
+
+            _start_health_watcher(quiet=True)
             self._state = "running"
 
     def stop(self) -> None:
@@ -52,6 +55,9 @@ class AssistantController:
                 BackgroundJobs.suspend_all()
             except Exception:
                 pass
+            from helpers import health_watcher
+
+            health_watcher.stop()
             self._web.stop()
             self._state = "stopped"
 

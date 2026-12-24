@@ -19,6 +19,7 @@ _lock = threading.Lock()
 _PRICES: typing.Dict[str, typing.Tuple[float, float]] = {
     "haiku-5-5": (0.10, 0.50),
     "sonnet-5-5": (2.00, 10.00),
+    "sonnet-5-6": (2.00, 10.00),
 }
 _CACHE_READ, _CACHE_WRITE = 0.10, 1.25
 

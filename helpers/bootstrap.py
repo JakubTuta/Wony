@@ -55,6 +55,8 @@ _IDLE_UNLOAD_MINUTES = 15.0
 
 # Two weeks covers "it broke last week" without logs growing forever.
 _LOG_KEEP_DAYS = 14
+# Notifications and what tools returned; the words said are kept.
+_DATA_KEEP_DAYS = 90
 
 
 class BootstrapError(Exception):
@@ -168,12 +170,7 @@ def bootstrap(
 
     Config.load()
 
-    try:
-        from helpers.logger import logger
-
-        logger.cleanup_old_logs(_LOG_KEEP_DAYS)
-    except Exception:
-        pass
+    _housekeeping()
 
     from helpers.cache import Cache
 
@@ -240,8 +237,7 @@ def bootstrap(
     _start_triggers(quiet)
     _start_learning(quiet)
     _start_telegram(quiet)
-    if audio:
-        _start_idle_sweeper()
+    _start_idle_sweeper()
 
     if not quiet:
         print()
@@ -290,13 +286,12 @@ def _start_triggers(quiet: bool) -> None:
 
 
 def _start_telegram(quiet: bool) -> None:
-    """Start listening for Telegram messages. No-op unless the module is on and
-    has its bot token."""
+    """Start listening for Telegram messages. No-op while the module is off or
+    has no bot token; a token saved later starts it then."""
     try:
-        from helpers.registry import ServiceRegistry
+        from modules.telegram import listen
 
-        bot = ServiceRegistry.get_service_instance("telegram")
-        if bot is not None and bot.start() and not quiet:
+        if listen() and not quiet:
             print("[telegram] Listening for messages.")
     except Exception:
         pass
@@ -314,36 +309,77 @@ def _start_learning(quiet: bool) -> None:
 
 
 def _start_idle_sweeper() -> None:
-    """Periodic background thread, ticking every 60s, that unloads the
-    STT/TTS models after _IDLE_UNLOAD_MINUTES of disuse (see
-    helpers.recognizer.unload_if_idle / helpers.audio.unload_tts_if_idle).
-    Nothing else currently needs a periodic sweep (media_pause needs no
-    crash-recovery: it mutates no persistent state, so there's nothing to
-    sweep for)."""
+    """Periodic background thread, ticking every 60s: it unloads models after
+    _IDLE_UNLOAD_MINUTES of disuse, and has the scheduler look at the clock
+    again after the PC has been asleep."""
     global _idle_sweeper_thread
     if _idle_sweeper_thread is not None and _idle_sweeper_thread.is_alive():
         return
 
-    idle_seconds = _IDLE_UNLOAD_MINUTES * 60.0
-    if idle_seconds <= 0:
-        return
     _idle_sweeper_stop.clear()
 
     def _loop() -> None:
         while not _idle_sweeper_stop.wait(60):
-            try:
-                from helpers.recognizer import unload_if_idle as _unload_stt
-                _unload_stt(idle_seconds)
-            except Exception:
-                pass
-            try:
-                from helpers.audio import unload_tts_if_idle as _unload_tts
-                _unload_tts(idle_seconds)
-            except Exception:
-                pass
+            _wake_scheduler()
+            _housekeeping()
+            if _IDLE_UNLOAD_MINUTES > 0:
+                _unload_idle_models(_IDLE_UNLOAD_MINUTES * 60.0)
 
     _idle_sweeper_thread = threading.Thread(target=_loop, daemon=True, name="background-safety-sweeper")
     _idle_sweeper_thread.start()
+
+
+_housekeeping_day: typing.Optional[datetime.date] = None
+
+
+def _housekeeping() -> None:
+    """Once a day, and at start: new log files, old ones removed, and old
+    notifications and tool results dropped from the database."""
+    global _housekeeping_day
+    today = datetime.date.today()
+    if _housekeeping_day == today:
+        return
+    _housekeeping_day = today
+    try:
+        from helpers.logger import logger
+
+        logger.roll_over()
+        logger.cleanup_old_logs(_LOG_KEEP_DAYS)
+    except Exception:
+        pass
+    try:
+        from helpers.memory_db import prune_old
+
+        prune_old(_DATA_KEEP_DAYS)
+    except Exception:
+        pass
+
+
+def _wake_scheduler() -> None:
+    try:
+        from helpers.registry import ServiceRegistry
+
+        scheduler = ServiceRegistry.get_service_instance("scheduler")
+        if scheduler is not None:
+            scheduler.wake()
+    except Exception:
+        pass
+
+
+def _unload_idle_models(idle_seconds: float) -> None:
+    for module, function in (
+        ("helpers.recognizer", "unload_if_idle"),
+        ("helpers.audio", "unload_tts_if_idle"),
+        ("helpers.semantic", "unload_if_idle"),
+    ):
+        # Only what something else already imported can hold a model.
+        loaded = sys.modules.get(module)
+        if loaded is None:
+            continue
+        try:
+            getattr(loaded, function)(idle_seconds)
+        except Exception:
+            pass
 
 
 def _stop_idle_sweeper() -> None:

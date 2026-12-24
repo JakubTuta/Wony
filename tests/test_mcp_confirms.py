@@ -7,6 +7,7 @@ Run directly: python tests/test_mcp_confirms.py
 import os
 import sys
 import unittest
+from unittest import mock
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _REPO_ROOT)
@@ -48,6 +49,39 @@ class TestMcpConfirms(unittest.TestCase):
         _register_tools(_FakeSession())
         _unregister_tools("fake")
         self.assertNotIn("delete_thing", ServiceRegistry.get_job_confirms())
+
+
+class TestMcpRetries(unittest.TestCase):
+    def test_a_server_that_takes_too_long_is_called_off(self) -> None:
+        import asyncio
+        import time
+
+        from helpers import mcp_client
+
+        session = mcp_client.MCPServerSession("slow", {})
+
+        async def hang() -> None:
+            try:
+                await asyncio.sleep(60)
+            finally:
+                session._closed.set()
+
+        session._run = hang
+        with self.assertRaises(TimeoutError):
+            session.connect(timeout=0.2)
+        self.assertTrue(session.wait_closed(5))
+
+    def test_only_failed_servers_are_tried_again(self) -> None:
+        from helpers import mcp_client
+        from helpers.registry import ServiceRegistry
+
+        records = [{"name": "down"}, {"name": "up"}]
+        status = {"mcp:down": ("error", "boom"), "mcp:up": ("enabled", "")}
+        with mock.patch("helpers.memory_db.all_mcp_servers", return_value=records), \
+                mock.patch.dict(ServiceRegistry._module_status, status), \
+                mock.patch.object(mcp_client, "connect_server") as connect:
+            self.assertEqual(mcp_client.retry_failed(), ["down"])
+        connect.assert_called_once_with({"name": "down"})
 
 
 if __name__ == "__main__":

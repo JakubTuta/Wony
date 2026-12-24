@@ -629,13 +629,15 @@ def probe_input_device(
     return True, f"{tag} (rms={rms:.6f})"
 
 
-_HUB_BLOCK_MS = 10.0
+# Every block wakes Python from the audio thread. 30 ms is one speech-detection
+# frame, so interrupting by voice hears a word no later than it did at 10 ms.
+_HUB_BLOCK_MS = 30.0
 # Hold the stream open this long after the last subscriber leaves, so the
 # close-then-immediately-reopen hand-offs in a voice turn reuse it.
 _HUB_LINGER_SECONDS = 5.0
-# ~320ms of slack per subscriber. Dropping is preferable to ever blocking the
+# ~480ms of slack per subscriber. Dropping is preferable to ever blocking the
 # PortAudio callback thread.
-_HUB_QUEUE_BLOCKS = 32
+_HUB_QUEUE_BLOCKS = 16
 
 
 class _Subscription:

@@ -4,6 +4,7 @@ import { chooseMusicDevice, fetchPanel } from '../../api';
 import type { MusicDevices, NowPlaying as NowPlayingData } from '../../api';
 import { useWony } from '../../lib/wonyContext';
 import { Gated } from '../../components/ModuleGate';
+import { usePolling } from '../../lib/usePolling';
 import { CARD, SectionLabel } from '../../components/ui';
 
 const POLL_MS = 5000;
@@ -41,16 +42,16 @@ export function NowPlaying() {
     fetchPanel<MusicDevices>('music_devices').then((result) => setDevices(result.data?.devices ?? []));
   }, []);
 
+  usePolling(refresh, POLL_MS);
   useEffect(() => {
-    refresh();
     refreshDevices();
-    const poll = setInterval(refresh, POLL_MS);
-    return () => clearInterval(poll);
-  }, [refresh, refreshDevices]);
+  }, [refreshDevices]);
 
   useEffect(() => {
     if (!state?.is_playing) return;
-    const tick = setInterval(() => setDrift(Date.now() - lastFetch.current), 500);
+    const tick = setInterval(() => {
+      if (!document.hidden) setDrift(Date.now() - lastFetch.current);
+    }, 500);
     return () => clearInterval(tick);
   }, [state?.is_playing, state?.title]);
 

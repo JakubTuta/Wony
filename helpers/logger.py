@@ -96,6 +96,7 @@ class Logger:
         logs_dir.mkdir(exist_ok=True)
 
         # Generate timestamp for log files
+        self._day = datetime.now().date()
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
 
         # Setup regular logger
@@ -156,7 +157,7 @@ class Logger:
             input_type: Type of input ('text' or 'speech')
         """
         log_name = f"user_input_{input_type}"
-        message = f"User input ({input_type}): {user_input}"
+        message = _redact(f"User input ({input_type}): {user_input}")
 
         self.logger.info(message)
         self._log_csv(log_name, user_input, "", "")
@@ -194,7 +195,7 @@ class Logger:
             user_input: The original user input (optional)
         """
         log_name = "function_response"
-        message = f"Response from {function_name}: {response}"
+        message = _redact(f"Response from {function_name}: {response}")
 
         self.logger.info(message)
         self._log_csv(log_name, user_input, function_name, response)
@@ -284,11 +285,24 @@ class Logger:
 
         # Raw values — CSVFormatter quotes and escapes them via csv.writer.
         record.log_name = log_name
-        record.user_input = user_input or ""
+        # Redacted here as well, where every column passes: a key can be typed
+        # or pasted by the user, not only sit in an error message.
+        record.user_input = _redact(user_input or "")
         record.function_called = function_called
-        record.function_response = function_response or ""
+        record.function_response = _redact(function_response or "")
 
         self.csv_logger.handle(record)
+
+    def roll_over(self) -> None:
+        """Start new files on a new day: a Wony that stays up for weeks would
+        otherwise write one pair forever, which no clean-up can then remove."""
+        if datetime.now().date() == self._day:
+            return
+        for log in (self.logger, self.csv_logger):
+            for handler in list(log.handlers):
+                log.removeHandler(handler)
+                handler.close()
+        self._setup_logging()
 
     def get_logs_directory(self) -> Path:
         """Get the logs directory path (anchored to the repo root)"""

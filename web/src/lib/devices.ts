@@ -1,8 +1,9 @@
 // What the dashboard tile and both Smart home modes share: one live copy of the
 // devices panel, and the one way a click turns into a device command.
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { controlDevice, fetchPanel } from '../api';
 import type { Control, DevicesPanel } from '../api';
+import { usePolling } from './usePolling';
 import { useWony } from './wonyContext';
 
 const DOMAIN_LABELS: Record<string, string> = {
@@ -74,13 +75,7 @@ export function useDevices(refreshMs: number) {
     [],
   );
 
-  useEffect(() => {
-    reload();
-    const timer = setInterval(() => {
-      if (!document.hidden) reload();
-    }, refreshMs);
-    return () => clearInterval(timer);
-  }, [reload, refreshMs]);
+  usePolling(reload, refreshMs);
 
   const act: Act = useCallback(
     async (control, action, value, option) => {

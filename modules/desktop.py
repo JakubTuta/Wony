@@ -101,7 +101,9 @@ def _resolve_app_by_name(name: str) -> typing.Optional[str]:
     installer made — never a literal path. "Open spotify" must not be able to
     resolve to an arbitrary file the user happens to have lying around with
     that name; that risk belongs to the file-path branch in `open`, which
-    confirms for dangerous extensions.
+    confirms for dangerous extensions. That is why a name with a folder in it
+    resolves to nothing here: `shutil.which` would hand a full path straight
+    back, and so call a downloaded installer an "installed program".
 
     Avoids handing a bare name to ShellExecute (os.startfile), which pops a
     Windows error dialog on failure. Returns the full path, or None if
@@ -109,8 +111,14 @@ def _resolve_app_by_name(name: str) -> typing.Optional[str]:
     """
     import shutil
 
+    name = name.strip()
+    if os.path.dirname(name) or name.startswith("~"):
+        return None
+
     found = shutil.which(name)
-    if found:
+    # On Windows `which` also looks in the folder Wony was started from, and
+    # says so with a leading ".\": a file lying there is not an installed app.
+    if found and os.path.dirname(found) != os.curdir:
         return found
 
     import winreg
@@ -193,7 +201,8 @@ def _contains(directory: str, path: str) -> bool:
 
 _SECRET_PATHS = [
     repo_path(".env"), repo_path("credentials"), repo_path("cache.json"),
-    repo_path("wony.db"), repo_path("logs"), repo_path("config.yaml"),
+    repo_path("wony.db"), repo_path("wony.db-wal"), repo_path("wony.db-shm"),
+    repo_path("logs"), repo_path("config.yaml"),
 ]
 
 
@@ -302,9 +311,24 @@ def _resolve_file(path: str) -> typing.Tuple[typing.Optional[str], typing.List[s
     return None, uniq
 
 
+# What Windows runs rather than shows. PATHEXT is added at check time: it is
+# the machine's own list, and may name a script host this one does not.
 _DANGEROUS_OPEN_EXTENSIONS = {
-    ".exe", ".bat", ".cmd", ".ps1", ".vbs", ".js", ".lnk", ".url", ".hta", ".msi", ".scr",
+    ".appref-ms", ".bat", ".cmd", ".com", ".cpl", ".exe", ".hta", ".jar", ".js",
+    ".jse", ".lnk", ".msc", ".msi", ".msp", ".pif", ".ps1", ".reg", ".scr",
+    ".url", ".vbe", ".vbs", ".ws", ".wsf", ".wsh",
 }
+
+
+def _runs_when_opened(path: str) -> bool:
+    # Windows drops trailing dots and spaces, so "setup.exe." still runs; and a
+    # colon past the drive names a data stream, which no honest file needs.
+    trimmed = path.rstrip(". ")
+    if ":" in os.path.splitdrive(trimmed)[1]:
+        return True
+    extension = os.path.splitext(trimmed)[1].lower()
+    listed = os.environ.get("PATHEXT", "").lower().split(os.pathsep)
+    return bool(extension) and (extension in _DANGEROUS_OPEN_EXTENSIONS or extension in listed)
 
 
 def _open_needs_confirm(args: typing.Dict[str, typing.Any]) -> bool:
@@ -317,7 +341,7 @@ def _open_needs_confirm(args: typing.Dict[str, typing.Any]) -> bool:
     resolved, _ = _resolve_file(target)
     if resolved is None:
         return False
-    return os.path.splitext(resolved)[1].lower() in _DANGEROUS_OPEN_EXTENSIONS
+    return _runs_when_opened(resolved)
 
 
 def _file_needs_confirm(args: typing.Dict[str, typing.Any]) -> bool:

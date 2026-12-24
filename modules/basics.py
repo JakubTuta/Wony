@@ -8,11 +8,16 @@ from helpers.decorators import capture_response
 from helpers.logger import logger
 from helpers.registry import register_job
 
-# Seconds before a shutdown or restart, so the spoken reply finishes and other
-# apps get Windows' normal chance to save.
+# Seconds before a shutdown or restart, so the spoken reply finishes and there is
+# time to say "cancel". Wony does the waiting itself: any delay handed to
+# `shutdown /t` implies /f, which closes apps without letting them save.
 _SHUTDOWN_DELAY_SECONDS = 10
 # Sleep cuts the reply off mid-word without a short pause first.
 _SLEEP_DELAY_SECONDS = 3
+
+# The shutdown or restart being waited on, so it can be called off.
+_pending_power: typing.Optional[threading.Timer] = None
+_pending_lock = threading.Lock()
 
 
 # --- clock ---
@@ -70,12 +75,13 @@ def calculate(expression: str) -> str:
 
 @register_job(module_name="basics", confirms={"shutdown", "restart"})
 @capture_response
-def power(action: typing.Literal["shutdown", "restart", "sleep", "lock"]) -> str:
+def power(action: typing.Literal["shutdown", "restart", "sleep", "lock", "cancel"]) -> str:
     """
-    [SYSTEM CONTROL JOB] Shuts down, restarts, puts to sleep or locks this computer.
+    [SYSTEM CONTROL JOB] Shuts down, restarts, puts to sleep or locks this computer,
+    or calls off a shutdown or restart that is counting down.
 
     Args:
-        action (str): "shutdown", "restart", "sleep" or "lock". (required)
+        action (str): "shutdown", "restart", "sleep", "lock" or "cancel". (required)
 
     Returns:
         str: What is about to happen.
@@ -87,11 +93,15 @@ def power(action: typing.Literal["shutdown", "restart", "sleep", "lock"]) -> str
     logger.log_system_event("power", wanted)
 
     if wanted == "shutdown":
-        subprocess.run(["shutdown", "/s", "/t", str(_SHUTDOWN_DELAY_SECONDS)], check=False)
+        _schedule_shutdown("/s")
         return f"Shutting down in {_SHUTDOWN_DELAY_SECONDS} seconds."
     if wanted == "restart":
-        subprocess.run(["shutdown", "/r", "/t", str(_SHUTDOWN_DELAY_SECONDS)], check=False)
+        _schedule_shutdown("/r")
         return f"Restarting in {_SHUTDOWN_DELAY_SECONDS} seconds."
+    if wanted == "cancel":
+        if _cancel_shutdown():
+            return "Cancelled."
+        return "Nothing is waiting to shut down or restart."
     if wanted == "lock":
         import ctypes
 
@@ -100,7 +110,34 @@ def power(action: typing.Literal["shutdown", "restart", "sleep", "lock"]) -> str
     if wanted == "sleep":
         threading.Timer(_SLEEP_DELAY_SECONDS, _sleep_now).start()
         return "Going to sleep."
-    return f"Unknown action '{action}'. Use shutdown, restart, sleep or lock."
+    return f"Unknown action '{action}'. Use shutdown, restart, sleep, lock or cancel."
+
+
+def _schedule_shutdown(flag: str) -> None:
+    global _pending_power
+    _cancel_shutdown()
+    with _pending_lock:
+        _pending_power = threading.Timer(_SHUTDOWN_DELAY_SECONDS, _shutdown_now, args=(flag,))
+        # Quitting Wony in the meantime must not quietly drop what was asked.
+        _pending_power.daemon = False
+        _pending_power.start()
+
+
+def _cancel_shutdown() -> bool:
+    global _pending_power
+    with _pending_lock:
+        pending, _pending_power = _pending_power, None
+    if pending is None or not pending.is_alive():
+        return False
+    pending.cancel()
+    return True
+
+
+def _shutdown_now(flag: str) -> None:
+    # /t 0 and no /f: apps with unsaved work may hold the shutdown and ask.
+    result = subprocess.run(["shutdown", flag, "/t", "0"], check=False, capture_output=True)
+    if result.returncode != 0:
+        logger.log_error(f"shutdown {flag} failed with code {result.returncode}", "power")
 
 
 def _sleep_now() -> None:

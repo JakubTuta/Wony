@@ -12,6 +12,7 @@ Usage:
   python wony.py autostart install
   python wony.py autostart uninstall
 """
+import ntpath
 import os
 import subprocess
 import sys
@@ -99,7 +100,8 @@ def _task_xml(pythonw: str, wony: str, username: str) -> str:
     """The task definition: hidden, restart-on-crash. Every value is escaped — a
     folder or user name with an & in it is otherwise not XML at all."""
     pythonw, wony, username, folder = (
-        escape(value) for value in (pythonw, wony, username, os.path.dirname(wony))
+        # ntpath: the task is always a Windows one, wherever the tests run.
+        escape(value) for value in (pythonw, wony, username, ntpath.dirname(wony))
     )
     return textwrap.dedent(f"""\
         <?xml version="1.0" encoding="UTF-16"?>

@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { fetchPanel } from '../../api';
 import type { NotesPanel } from '../../api';
 import { useWony } from '../../lib/wonyContext';
+import { usePolling } from '../../lib/usePolling';
 import { CARD, SectionLabel } from '../../components/ui';
 
 const POLL_MS = 15000;
@@ -15,11 +16,7 @@ export function Shopping() {
     fetchPanel<NotesPanel>('notes').then((r) => setNotes(r.data));
   }, []);
 
-  useEffect(() => {
-    refresh();
-    const poll = setInterval(refresh, POLL_MS);
-    return () => clearInterval(poll);
-  }, [refresh, jobRanAt]);
+  usePolling(refresh, POLL_MS, jobRanAt);
 
   const add = () => {
     const text = draft.trim();

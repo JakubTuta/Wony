@@ -9,9 +9,10 @@ you switch on, and nothing you don't.
   want, and add more whenever you like.
 - **It cannot change anything important until you allow it.** Sending an email,
   changing your calendar or files, or unlocking a door is switched off at first.
-- **It asks before it acts.** Sending, deleting, cancelling or shutting down is
-  read back to you first, and only happens once you say yes. Small changes —
-  a light, a list, a playlist, a timer — just happen; say _"undo"_ to take one back.
+- **It asks before it acts.** Sending, deleting or shutting down is read back to
+  you first, and only happens once you say yes. Small changes — a light, a list,
+  a playlist, setting or cancelling a timer — just happen; say _"undo"_ to take
+  one back.
 - **Your data stays on your PC** — history, notes and reminders live in a file
   next to the app. Only what you ask goes to your AI service, and with one
   switch your email and calendar never do ([Privacy](#privacy)).
@@ -37,8 +38,8 @@ you switch on, and nothing you don't.
 1. **Get the code.** On [github.com/JakubTuta/Wony](https://github.com/JakubTuta/Wony)
    press **Code → Download ZIP** and unzip it somewhere you will keep it, or
    `git clone` it.
-2. **Double-click `install.bat`.** It checks for Python (and offers to install
-   it), then asks which features you want (arrow keys to move, space to
+2. **Double-click `install.bat`.** It checks for Python 3.12 or 3.13 (and offers
+   to install it), then asks which features you want (arrow keys to move, space to
    tick, Enter to confirm), then for the keys and sign-ins those features need
    and how you want Wony to behave (its personality, whether it may speak up on
    its own or learn about you, its voice). Press Enter to skip anything you do
@@ -478,8 +479,8 @@ you first unless the server says it only reads.
 
 1. In Telegram, message **@BotFather**, send `/newbot`, and follow the questions.
    It gives you a token.
-2. Paste the token when setup asks (or under Settings → Integration keys), and
-   restart Wony.
+2. Paste the token when setup asks, or under Settings → Integration keys (the
+   bot starts right away).
 3. Open **Settings → Telegram**: under **Paired chat** Wony shows what to send,
    like `/start 123456`. Send that to your new bot. The same line is in the bell
    menu (top right), and Wony says it when it starts. That chat is now the only one
@@ -489,6 +490,14 @@ Then type, send a voice note, or send a photo or a document (with a question as 
 caption), and Wony answers like it does on the chat page, with the bold, lists
 and links in place. Timers and reminders arrive there too. A message that asks for something risky
 ("delete that email") gets the same question it would at the PC — reply _yes_.
+While it is working on something long, the chat shows "typing…", and _stop_
+calls it off.
+
+It works the other way round too. At the PC, say or type _"send this to my
+phone"_ (or _"…to Telegram"_) and the last answer or alert arrives in the chat
+word for word. Name something else — _"send the shopping list to my phone"_,
+_"send the details of my 3pm meeting"_, _"send my CV to Telegram"_ — and Wony
+looks it up and sends that, files included (up to 50 MB).
 
 What it can't do:
 
@@ -571,7 +580,7 @@ is re-saved without the location and camera details a phone photo carries. Speec
 your voice has to leave this computer for those to work. Looking at the screen
 (_"what does this error say"_) sends a screenshot of the front window to your
 AI provider, and nowhere at all with Ollama; reading text to click it uses
-[easyocr](https://github.com/JaidedAI/EasyOCR) on this computer when it is installed.
+Windows' own text recognition, on this computer.
 
 **Wipe data** (Settings page) deletes `wony.db`, the Spotify sign-in cache and
 every log file for good. It does **not** remove your API keys or sign you out

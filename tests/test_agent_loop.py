@@ -197,5 +197,42 @@ class TestIndependentCallsRunTogether(unittest.TestCase):
             self.assertTrue(turn_context.untrusted_read())
 
 
+class TestClaudeGetsBackWhatItWasSent(unittest.TestCase):
+    def test_old_results_stay_whole_and_an_added_tool_is_declared(self) -> None:
+        import anthropic
+
+        from helpers import agent
+
+        sent = []
+        steps = iter([
+            ("", [{"id": "1", "name": "read", "args": {}}]),
+            ("", [{"id": "2", "name": "read", "args": {}}]),
+            ("Done.", []),
+        ])
+
+        def step(**kwargs):
+            sent.append(([dict(m) for m in kwargs["messages"]], kwargs.get("tools_added", False)))
+            return next(steps)
+
+        def read() -> str:
+            """Reads."""
+            return "x" * 5000
+
+        def extra() -> str:
+            """Another."""
+            return ""
+
+        with mock.patch("helpers.model.stream_agent_step", side_effect=step):
+            agent.run_agent(
+                client=mock.Mock(spec=anthropic.Anthropic), user_input="t",
+                available_jobs={"read": read}, system_instructions="", on_text=lambda _c: None,
+                isolated=True, keep_full_results=1, more_jobs=lambda n, r: {"extra": extra},
+            )
+
+        results = [m["content"] for m in sent[-1][0] if m["role"] == "tool_result"]
+        self.assertEqual([len(r) for r in results], [5000, 5000])
+        self.assertEqual([added for _, added in sent], [False, True, True])
+
+
 if __name__ == "__main__":
     sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)

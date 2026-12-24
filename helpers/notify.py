@@ -21,6 +21,7 @@ def notify(
     source: str = "",
     private: bool = False,
     untrusted: bool = False,
+    context: str = "",
 ) -> None:
     """Record a proactive message, push it to the UI, and speak it.
 
@@ -31,6 +32,7 @@ def notify(
         Everything else joins the conversation history.
     untrusted: it retells words someone else wrote (an email subject, a web
         page), so the history keeps it fenced (helpers/untrusted.py).
+    context: what the AI needs to act on a reply, never shown or spoken.
 
     Never raises: a poller must not die because the UI or the speaker is gone.
     """
@@ -60,7 +62,9 @@ def notify(
             from helpers.untrusted import wrap
 
             label = source or kind
-            Conversation.record_notice(wrap(combined, label) if untrusted else combined, label)
+            Conversation.record_notice(
+                wrap(combined, label) if untrusted else combined, label, context,
+            )
         except Exception:
             pass
 

@@ -1,0 +1,77 @@
+"""What is sent to Spotify: the endpoints it still has, and searches that find
+the song the user named."""
+import os
+import sys
+import unittest
+import urllib.parse
+from unittest import mock
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def _spotify(*answers):
+    """A Spotify whose requests are recorded and answered in turn."""
+    from modules.spotify import Spotify
+
+    spotify = Spotify.__new__(Spotify)
+    replies = [mock.Mock(**{"json.return_value": a}) for a in answers]
+    spotify._make_spotify_request = mock.Mock(
+        side_effect=replies if replies else lambda *a, **k: mock.Mock())
+    return spotify
+
+
+def _sent(spotify):
+    return [(c.args[0], urllib.parse.unquote(c.args[1]), c.kwargs.get("json"))
+            for c in spotify._make_spotify_request.call_args_list]
+
+
+class TestEndpoints(unittest.TestCase):
+    API = "https://api.spotify.com/v1"
+
+    def test_likes_and_deleted_playlists_go_through_the_library(self) -> None:
+        spotify = _spotify()
+        spotify._library("delete", "spotify:playlist:9")
+        self.assertEqual(_sent(spotify), [("delete", f"{self.API}/me/library?uris=spotify:playlist:9", None)])
+
+    def test_playlist_songs_are_items(self) -> None:
+        spotify = _spotify()
+        playlist = {"id": "9", "name": "Run"}
+        spotify._change_tracks(playlist, ["spotify:track:1"], "x", True)
+        spotify._change_tracks(playlist, ["spotify:track:1"], "x", False)
+        self.assertEqual(_sent(spotify), [
+            ("post", f"{self.API}/playlists/9/items", {"uris": ["spotify:track:1"]}),
+            ("delete", f"{self.API}/playlists/9/items", {"items": [{"uri": "spotify:track:1"}]}),
+        ])
+
+
+def _track(name: str, artist: str) -> dict:
+    return {"uri": f"spotify:track:{name}", "name": name, "artists": [{"name": artist}]}
+
+
+class TestSearch(unittest.TestCase):
+    def _search(self, spotify, *args):
+        from modules.spotify import Spotify
+
+        return Spotify._search.__wrapped__(spotify, *args)
+
+    def test_the_artist_narrows_the_search_and_need_not_be_exact(self) -> None:
+        spotify = _spotify({"tracks": {"items": [_track("Help", "The Beatles")]}})
+        found = self._search(spotify, "Help", "beatles", "track")
+        self.assertEqual(found["artist"], "The Beatles")
+        self.assertIn("track:Help artist:beatles", _sent(spotify)[0][1])
+
+    def test_plain_words_are_tried_when_the_narrow_search_finds_nothing(self) -> None:
+        spotify = _spotify({"tracks": {"items": []}}, {"tracks": {"items": [_track("Halo", "Beyoncé")]}})
+        self.assertEqual(self._search(spotify, "Halo", "Beyonce", "track")["name"], "Halo")
+
+    def test_another_artists_song_is_not_played_instead(self) -> None:
+        other = {"tracks": {"items": [_track("Help", "Someone Else")]}}
+        self.assertIsNone(self._search(_spotify(other, other), "Help", "Beatles", "track"))
+
+    def test_only_an_artist_named_plays_the_artist(self) -> None:
+        spotify = _spotify({"artists": {"items": [{"uri": "spotify:artist:q", "id": "q", "name": "Queen"}]}})
+        self.assertEqual(self._search(spotify, "", "Queen", "")["type"], "artists")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -34,3 +34,29 @@ jobs:
 
       - name: Test
         run: python -m unittest discover -s tests -t . -v
+
+  # Wony is a Windows app, and much of it (PC controls, desktop control, screen
+  # reading, shutdown) only ever runs there. Ubuntu above still covers the path
+  # where those packages are missing.
+  test-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements/*.txt
+
+      # One call, so pip settles the shared WinRT pins together.
+      - name: Install dependencies
+        run: >
+          pip install -r requirements/core.txt -r requirements/web.txt
+          -r requirements/server.txt -r requirements/google.txt
+          -r requirements/microsoft.txt -r requirements/pc.txt
+          -r requirements/desktop.txt -r requirements/system.txt
+          -r requirements/screen.txt -r requirements/wakeword.txt
+
+      - name: Test
+        run: python -m unittest discover -s tests -t . -v

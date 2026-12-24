@@ -4,17 +4,17 @@
 # The CPU build. A machine with an NVIDIA GPU gets onnxruntime-gpu and its CUDA
 # libraries from voice-gpu.txt instead (setup.py), so the others do not download
 # several GB they never use.
-onnxruntime
+onnxruntime<2
 
-kokoro-onnx
-espeakng-loader
-sounddevice
-soundfile
-soxr
-pynput
-faster-whisper
+kokoro-onnx<1
+espeakng-loader<1
+sounddevice<1
+soundfile<1
+soxr<2
+pynput<2
+faster-whisper<2
 # VAD endpointing. Prebuilt wheels; import name is webrtcvad.
-webrtcvad-wheels
+webrtcvad-wheels<3
 
 # Default render endpoint ID (helpers/mic.py) — detects an output device change
 # without re-enumerating PortAudio.

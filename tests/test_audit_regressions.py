@@ -934,6 +934,23 @@ class TestSystemPromptCapabilityClaims(unittest.TestCase):
         self.assertNotIn("DO have access", stable)
 
 
+class TestSystemPromptNamesWhatWorks(unittest.TestCase):
+    def test_only_working_features_are_named(self) -> None:
+        from unittest import mock
+
+        from helpers.settings import Capability
+        from modules.ai import build_agent_system_prompt
+
+        on = {"working": [Capability("outlook", "Outlook mail", "", ""),
+                          Capability("todo", "Microsoft To Do", "", "")], "available": []}
+        with mock.patch("helpers.settings.capabilities", return_value=on):
+            stable, _ = build_agent_system_prompt()
+
+        self.assertIn("tools for Outlook mail, Microsoft To Do, persistent memory", stable)
+        for absent in ("Spotify", "Gmail", "Google Calendar", "Google Drive"):
+            self.assertNotIn(absent, stable.split("Follow these rules")[0])
+
+
 class TestFrontendJobNames(unittest.TestCase):
     def test_every_job_the_web_ui_calls_still_exists(self) -> None:
         """The Tier 2 merges renamed jobs and swept the Python, the docs and the

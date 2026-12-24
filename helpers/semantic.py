@@ -12,12 +12,14 @@ Design:
 """
 import struct
 import threading
+import time
 import typing
 
 import numpy as np
 
 _engine: typing.Any = None
 _engine_lock = threading.Lock()
+_last_used = 0.0
 
 # bge-small-en-v1.5 truncates at 512 tokens; ~1200 chars stays comfortably
 # inside that so nothing handed to it is silently dropped.
@@ -29,18 +31,36 @@ _MAX_DOC_CHUNKS = 400
 
 
 def _get_engine() -> typing.Any:
+    global _engine, _last_used
+    with _engine_lock:
+        _last_used = time.monotonic()
+        if _engine is None:
+            from fastembed import TextEmbedding
+            # CPU on purpose: bge-small embeds in a few ms, and the CUDA provider needs
+            # fastembed-gpu. Left on AUTO it tried CUDA and warned on every load.
+            _engine = TextEmbedding(
+                model_name="BAAI/bge-small-en-v1.5",
+                providers=["CPUExecutionProvider"],
+            )
+        return _engine
+
+
+def unload_if_idle(idle_seconds: float) -> None:
+    """Free the model (about 100 MB) if unused for idle_seconds. A caller in the
+    middle of embedding keeps its own reference until it is done."""
     global _engine
-    if _engine is None:
-        with _engine_lock:
-            if _engine is None:
-                from fastembed import TextEmbedding
-                # CPU on purpose: bge-small embeds in a few ms, and the CUDA provider needs
-                # fastembed-gpu. Left on AUTO it tried CUDA and warned on every load.
-                _engine = TextEmbedding(
-                    model_name="BAAI/bge-small-en-v1.5",
-                    providers=["CPUExecutionProvider"],
-                )
-    return _engine
+    # A load in progress holds the lock: nothing is idle then, so do not wait.
+    if not _engine_lock.acquire(blocking=False):
+        return
+    try:
+        if _engine is None or time.monotonic() - _last_used < idle_seconds:
+            return
+        _engine = None
+    finally:
+        _engine_lock.release()
+    import gc
+
+    gc.collect()
 
 
 _warming = threading.Lock()
@@ -52,16 +72,17 @@ def ready() -> bool:
 
 
 def warm() -> None:
-    """Load the model in the background, once. Callers on the reply path use
-    ready() and fall back to words until it is loaded."""
-    if not is_available() or not _warming.acquire(blocking=False):
+    """Load the model in the background, one load at a time. Callers on the reply
+    path use ready() and fall back to words until it is loaded."""
+    if ready() or not is_available() or not _warming.acquire(blocking=False):
         return
 
     def load() -> None:
         try:
             _get_engine()
         except Exception:
-            pass
+            return  # left held: a model that cannot load is not retried
+        _warming.release()
 
     threading.Thread(target=load, daemon=True, name="embed-warm").start()
 
@@ -76,8 +97,7 @@ def _pack(vec: typing.List[float]) -> bytes:
 
 
 def _unpack(blob: bytes) -> np.ndarray:
-    n = len(blob) // 4
-    return np.array(struct.unpack(f"{n}f", blob), dtype=np.float32)
+    return np.frombuffer(blob, dtype=np.float32)
 
 
 def retrieve(
@@ -94,9 +114,9 @@ def retrieve(
     min_score: drop anything less similar than this, so "nothing matches" can
     be an answer.
     """
-    from helpers.memory_db import all_embeddings
+    from helpers.memory_db import all_embeddings, embedding_texts
 
-    rows = all_embeddings(source_types=source_types)
+    rows = all_embeddings(source_types=source_types, with_text=False)
     if not rows:
         return []
 
@@ -131,12 +151,13 @@ def retrieve(
     )
 
     top = [i for i in np.argsort(scores)[::-1][:k] if scores[i] >= min_score]
+    texts = embedding_texts([usable[i]["id"] for i in top])
     return [
         {
             "source_type": usable[i]["source_type"],
             "ref_id": usable[i]["ref_id"],
             "ref_key": usable[i]["ref_key"],
-            "text": usable[i]["text"],
+            "text": texts.get(usable[i]["id"], ""),
             "score": round(float(scores[i]), 4),
         }
         for i in top

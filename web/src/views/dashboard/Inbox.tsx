@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { fetchPanel } from '../../api';
 import type { InboxPanel } from '../../api';
+import { usePolling } from '../../lib/usePolling';
 import { CARD, SectionLabel } from '../../components/ui';
 
 const REFRESH_MS = 60 * 1000;
@@ -18,12 +19,7 @@ function relativeDay(iso: string): string {
 export function Inbox() {
   const [panel, setPanel] = useState<InboxPanel | null>(null);
 
-  useEffect(() => {
-    const load = () => fetchPanel<InboxPanel>('inbox').then((r) => setPanel(r.data));
-    load();
-    const timer = setInterval(load, REFRESH_MS);
-    return () => clearInterval(timer);
-  }, []);
+  usePolling(() => fetchPanel<InboxPanel>('inbox').then((r) => setPanel(r.data)), REFRESH_MS);
 
   if (!panel || panel.error) {
     return (

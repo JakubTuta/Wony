@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { fetchPanel } from '../../api';
 import type { RemindersPanel } from '../../api';
 import { useWony } from '../../lib/wonyContext';
+import { usePolling } from '../../lib/usePolling';
 import { CARD, SectionLabel } from '../../components/ui';
 
 const QUICK_TIMER_MINUTES = [5, 10, 15, 30];
@@ -24,12 +25,11 @@ export function Reminders() {
   const { jobRanAt, runJob } = useWony();
   const [reminders, setReminders] = useState<RemindersPanel | null>(null);
 
-  useEffect(() => {
-    const load = () => fetchPanel<RemindersPanel>('reminders').then((r) => setReminders(r.data));
-    load();
-    const poll = setInterval(load, POLL_MS);
-    return () => clearInterval(poll);
-  }, [jobRanAt]);
+  usePolling(
+    () => fetchPanel<RemindersPanel>('reminders').then((r) => setReminders(r.data)),
+    POLL_MS,
+    jobRanAt,
+  );
 
   const items = reminders?.reminders ?? [];
 

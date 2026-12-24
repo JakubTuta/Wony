@@ -53,10 +53,19 @@ def emit_notification(notification: typing.Dict) -> None:
 # "Stop everything" (tray Stop / web `stop`): aborts capture, agent turns and speech together.
 # Not barge-in, which stays a private per-stream Event.
 session_cancel = threading.Event()
+_cancels = 0
+
+
+def cancels() -> int:
+    """How many stops there have been. A turn waiting for another to finish
+    compares it: the signal itself is cleared before the turn starts."""
+    return _cancels
 
 
 def request_cancel() -> None:
     """Signal a deliberate stop: aborts capture, the agent turn, and speech."""
+    global _cancels
+    _cancels += 1
     session_cancel.set()
     try:
         from helpers.audio import interrupt_current_speech

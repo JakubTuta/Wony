@@ -1,2 +1,2 @@
 # Battery / disk / memory / CPU / network readings (system module).
-psutil
+psutil<8

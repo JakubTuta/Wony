@@ -372,10 +372,12 @@ def build_app() -> FastAPI:
             declared = confirms.get(name)
             # True (or a truthy anything-but-a-collection) means every call
             # confirms, so there is no fixed word list to hand the UI — only a
-            # set/list of gate words narrows it to specific `action` values.
+            # set/list of gate words narrows it to specific `action` values. A
+            # function that decides per call may name the words for the page.
+            words = getattr(declared, "gate_words", declared)
             confirm_words = (
-                sorted(str(v).lower() for v in declared)
-                if isinstance(declared, (set, frozenset, list, tuple))
+                sorted(str(v).lower() for v in words)
+                if isinstance(words, (set, frozenset, list, tuple))
                 else None
             )
 
@@ -613,6 +615,7 @@ def build_app() -> FastAPI:
     @app.post("/api/invoke")
     def invoke_job(req: InvokeRequest) -> typing.Dict[str, typing.Any]:
         from helpers.logger import logger
+        from helpers.tools import validate_args
 
         all_jobs = ServiceRegistry.get_all_jobs()
         func = all_jobs.get(req.name)
@@ -625,6 +628,12 @@ def build_app() -> FastAPI:
             raise HTTPException(
                 status_code=422, detail=f"Argument coercion failed: {e}"
             )
+
+        # The same check a model's call gets: a job trusts its `action` is one
+        # of the declared ones, and an unknown one can fall through to another.
+        problem = validate_args(func, coerced)
+        if problem:
+            return {"ok": False, "result": "", "error": problem}
 
         gated = ServiceRegistry.job_confirms(req.name)
         if gated:

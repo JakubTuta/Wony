@@ -11,9 +11,10 @@ import typing
 import uuid
 
 import helpers.model as helpers_model
+from helpers.lazy import is_instance
 from helpers import private_data, private_numbers
 from helpers.decorators import record_tool_outcome
-from helpers.errors import explain_api_error
+from helpers.errors import explain_api_error, not_worth_retrying
 from helpers.logger import logger
 from helpers.untrusted import unfence
 
@@ -88,7 +89,8 @@ def run_agent(
     belong to the user's turn and must not be touched off agent_lock.
 
     keep_full_results: cut all but this many latest tool results short before
-    each step — for tools whose every result is a whole page.
+    each step — for tools whose every result is a whole page. Not for Claude,
+    which must get back what it was sent; the tools cap their own results.
 
     think: let the model reason before it calls tools. Off for a spoken turn,
     where it would delay the first word.
@@ -110,15 +112,17 @@ def run_agent(
     record = (lambda *a: None) if isolated else record_tool_outcome
     available_jobs = dict(available_jobs)
     available_functions = list(available_jobs.values())
+    tools_added = False
 
     def _widen(name: str, result: str) -> None:
-        nonlocal available_functions
+        nonlocal available_functions, tools_added
         if more_jobs is None:
             return
         extra = {k: v for k, v in more_jobs(name, result).items() if k not in available_jobs}
         if extra:
             available_jobs.update(extra)
             available_functions = list(available_jobs.values())
+            tools_added = True
 
     # Build initial message list from history + current user input
     messages: typing.List[typing.Dict[str, typing.Any]] = []
@@ -161,8 +165,10 @@ def run_agent(
         text = ""
         tool_calls: typing.List[typing.Dict[str, typing.Any]] = []
         streamed = False
-        if keep_full_results is not None:
+        if keep_full_results is not None and not helpers_model.keeps_history_unchanged(client):
             _trim_old_results(messages, keep_full_results)
+        # Only a turn that added tools needs it, and only Claude reads it.
+        changed: typing.Dict[str, bool] = {"tools_added": True} if tools_added else {}
 
         if on_text is not None:
             heard: typing.List[str] = []
@@ -179,6 +185,7 @@ def run_agent(
                     available_tools=available_functions,
                     on_text=_tracked,
                     think=think,
+                    **changed,
                 )
                 streamed = True
             except Exception as e:
@@ -188,6 +195,10 @@ def run_agent(
                     tail = " — sorry, I lost the connection there."
                     _emit(tail)
                     return _reply("".join(heard) + tail)
+                if not_worth_retrying(e):
+                    error_text = explain_api_error(e) or f"Error communicating with AI: {e}"
+                    _emit(error_text)
+                    return _reply(error_text)
 
         if not streamed:
             try:
@@ -197,6 +208,7 @@ def run_agent(
                     system_instructions=system_instructions,
                     available_tools=available_functions,
                     think=think,
+                    **changed,
                 )
             except Exception as e:
                 logger.log_error(str(e), "agent_loop.send")
@@ -288,6 +300,7 @@ def run_agent(
             "role": "user",
             "content": "Summarize what you found from the tool results above in one or two sentences.",
         })
+        changed = {"tools_added": True} if tools_added else {}
         if on_text is not None:
             text, _ = helpers_model.stream_agent_step(
                 client=client,
@@ -296,6 +309,7 @@ def run_agent(
                 available_tools=available_functions,
                 on_text=_emit,
                 think=think,
+                **changed,
             )
         else:
             final_response = helpers_model.send_agent_messages(
@@ -304,6 +318,7 @@ def run_agent(
                 system_instructions=system_instructions,
                 available_tools=available_functions,
                 think=think,
+                **changed,
             )
             text = helpers_model.get_text_from_response(final_response) or ""
             _emit(text)
@@ -466,53 +481,40 @@ def _extract_all_tool_calls(
     """Extract all tool calls from any provider's response as a list."""
     results = []
 
-    try:
-        from google.genai import types as genai_types
-        if isinstance(response, genai_types.GenerateContentResponse):
-            try:
-                raw_content = response.candidates[0].content
-                parts = raw_content.parts or []
-            except (AttributeError, IndexError):
-                return []
-            first = True
-            for part in parts:
-                fc = getattr(part, "function_call", None)
-                if fc and getattr(fc, "name", None):
-                    entry: typing.Dict[str, typing.Any] = {
-                        "id": str(uuid.uuid4())[:16],
-                        # Gemini sometimes pads names with whitespace,
-                        # which would fail the job-registry lookup.
-                        "name": fc.name.strip(),
-                        "args": dict(fc.args) if fc.args else {},
-                    }
-                    if first:
-                        entry["_gemini_content"] = raw_content
-                        first = False
-                    results.append(entry)
-            return results
-    except ImportError:
-        pass
-
-    try:
-        import anthropic as _anthropic
-        if isinstance(response, _anthropic.types.Message):
-            return helpers_model._anthropic_tool_calls(response)
-    except ImportError:
-        pass
-
-    try:
-        import ollama as _ollama
-        if isinstance(response, _ollama.ChatResponse):
-            tool_calls = getattr(response.message, "tool_calls", None) or []
-            for tc in tool_calls:
-                fn = tc.function
-                results.append({
+    if is_instance(response, "google.genai.types", "GenerateContentResponse"):
+        try:
+            raw_content = response.candidates[0].content
+            parts = raw_content.parts or []
+        except (AttributeError, IndexError):
+            return []
+        first = True
+        for part in parts:
+            fc = getattr(part, "function_call", None)
+            if fc and getattr(fc, "name", None):
+                entry: typing.Dict[str, typing.Any] = {
                     "id": str(uuid.uuid4())[:16],
-                    "name": fn.name.strip(),
-                    "args": dict(fn.arguments) if fn.arguments else {},
-                })
-            return results
-    except ImportError:
-        pass
+                    # Gemini sometimes pads names with whitespace,
+                    # which would fail the job-registry lookup.
+                    "name": fc.name.strip(),
+                    "args": dict(fc.args) if fc.args else {},
+                }
+                if first:
+                    entry["_gemini_content"] = raw_content
+                    first = False
+                results.append(entry)
+        return results
+
+    if is_instance(response, "anthropic.types", "Message"):
+        return helpers_model._anthropic_tool_calls(response)
+
+    if is_instance(response, "ollama", "ChatResponse"):
+        for tc in getattr(response.message, "tool_calls", None) or []:
+            fn = tc.function
+            results.append({
+                "id": str(uuid.uuid4())[:16],
+                "name": fn.name.strip(),
+                "args": dict(fn.arguments) if fn.arguments else {},
+            })
+        return results
 
     return results

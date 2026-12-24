@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { fetchPanel } from '../../api';
 import type { AgendaPanel } from '../../api';
+import { usePolling } from '../../lib/usePolling';
 import { CARD, SectionLabel } from '../../components/ui';
 
 const REFRESH_MS = 5 * 60 * 1000;
@@ -13,12 +14,7 @@ function clock(value: string): string {
 export function Agenda() {
   const [panel, setPanel] = useState<AgendaPanel | null>(null);
 
-  useEffect(() => {
-    const load = () => fetchPanel<AgendaPanel>('agenda').then((r) => setPanel(r.data));
-    load();
-    const timer = setInterval(load, REFRESH_MS);
-    return () => clearInterval(timer);
-  }, []);
+  usePolling(() => fetchPanel<AgendaPanel>('agenda').then((r) => setPanel(r.data)), REFRESH_MS);
 
   const today = panel?.events.filter((e) => e.start.slice(0, 10) === panel.today).slice(0, 4) ?? [];
 
