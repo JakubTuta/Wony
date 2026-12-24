@@ -16,9 +16,10 @@ _thread: typing.Optional[threading.Thread] = None
 
 def start(interval_minutes: float = 5.0) -> None:
     global _thread
+    # Cleared first: a thread still finishing a check after stop() carries on.
+    _stop_event.clear()
     if _thread and _thread.is_alive():
         return
-    _stop_event.clear()
     _thread = threading.Thread(
         target=_loop,
         args=(interval_minutes,),

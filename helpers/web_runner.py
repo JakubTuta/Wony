@@ -14,7 +14,9 @@ class WebServerController:
         import uvicorn
         # A chat message may carry attached files (base64); the default frame limit
         # of 16 MB would close the socket on a few phone photos.
-        self._config = uvicorn.Config(app, host=host, port=port, log_level="warning", ws_max_size=64 * 1024 * 1024)
+        # An open page holds a websocket: without a limit, shutdown waits on it.
+        self._config = uvicorn.Config(app, host=host, port=port, log_level="warning",
+                                      ws_max_size=64 * 1024 * 1024, timeout_graceful_shutdown=3)
         self._server: typing.Optional[typing.Any] = None
         self._thread: typing.Optional[threading.Thread] = None
 

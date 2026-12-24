@@ -76,11 +76,12 @@ def run_turn(
         begin_tool_outcomes,
         set_agent_active,
     )
-    from helpers.events import clear_cancel, session_cancel
+    from helpers.events import cancels, clear_cancel, session_cancel
     from helpers.turn_context import mark_untrusted_read, unattended, user_request
     from helpers.untrusted import OPEN, wrap
     from modules.ai import build_agent_system_prompt
 
+    stops_before = cancels()
     # Before the lock: reading a long PDF must not keep every other turn waiting.
     reading = attached_files.read(attachments) if attachments else None
     if reading is not None:
@@ -105,6 +106,9 @@ def run_turn(
         # it is read back by the voice path to decide whether to speak, and a
         # leftover entry from another turn would answer for this one.
         clear_cancel()
+        # "Stop" pressed while this turn waited its turn means this one too.
+        if cancels() != stops_before:
+            return TurnResult(text="Stopped.", calls=[], timed_out=False, error=None)
         set_agent_active(True)
         begin_tool_outcomes()
         # A confirmation armed in this turn may only be spent in a later one —

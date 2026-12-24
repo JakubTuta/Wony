@@ -315,8 +315,10 @@ def _run_tray() -> None:
     def _on_toggle(icon, item) -> None:
         if controller.is_running():
             controller.stop()
+            _stop_hotkey()
         else:
             controller.start()
+            _start_hotkey()
         icon.update_menu()
 
     def _on_stop_speaking(icon, item) -> None:

@@ -1,0 +1,98 @@
+"""Small things that went wrong at the edges: a stop pressed early, a job name
+typed bare, a button sending a made-up action, a key typed into the chat.
+
+Run directly: python tests/test_edge_fixes.py
+"""
+import os
+import sys
+import threading
+import time
+import unittest
+from unittest import mock
+
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, _REPO_ROOT)
+
+
+class TestStopWhileQueued(unittest.TestCase):
+    def test_a_turn_waiting_for_another_is_stopped_too(self) -> None:
+        from helpers import events
+        from helpers.decorators import agent_lock
+        from helpers.turn import run_turn
+
+        results = []
+        with mock.patch("helpers.agent.run_agent") as model:
+            with agent_lock:
+                waiting = threading.Thread(target=lambda: results.append(run_turn("hello")))
+                waiting.start()
+                time.sleep(0.5)
+                events.request_cancel()
+            waiting.join(10)
+        events.clear_cancel()
+
+        self.assertEqual(results[0].text, "Stopped.")
+        model.assert_not_called()
+
+
+class TestBareJobName(unittest.TestCase):
+    def test_a_job_that_needs_arguments_goes_to_the_model(self) -> None:
+        from modules.employer import Employer
+
+        def add_reminder(message: str, when: str) -> str:
+            return ""
+
+        def get_datetime(zone: str = "") -> str:
+            return ""
+
+        fake = mock.Mock(available_functions=[add_reminder, get_datetime])
+        check = Employer._check_if_user_input_is_command
+        self.assertIsNone(check(fake, "add reminder"))
+        self.assertIs(check(fake, "get datetime"), get_datetime)
+
+
+class TestInvokeChecksArguments(unittest.TestCase):
+    def test_an_action_that_does_not_exist_is_refused(self) -> None:
+        from tests.test_api_contract import _load_app
+
+        client = _load_app()
+        answer = client.post(
+            "/api/invoke", json={"name": "background_jobs", "args": {"action": "explode"}}
+        ).json()
+        self.assertFalse(answer["ok"])
+        self.assertIn("must be one of", answer["error"])
+
+
+class TestLogRedaction(unittest.TestCase):
+    def test_a_key_the_user_typed_is_not_written(self) -> None:
+        from helpers.logger import logger
+
+        secret = "sk-ant-test-0123456789"
+        with mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": secret}), \
+                mock.patch.object(logger.logger, "info") as line, \
+                mock.patch.object(logger.csv_logger, "handle") as row:
+            logger.log_user_input(f"my key is {secret}")
+            logger.log_function_response("web_search", f"found {secret}", f"search {secret}")
+        written = [c.args[0] for c in line.call_args_list]
+        for call in row.call_args_list:
+            written += [call.args[0].user_input, call.args[0].function_response]
+        self.assertTrue(written)
+        self.assertNotIn(secret, " ".join(written))
+
+
+class TestPause(unittest.TestCase):
+    def test_the_health_watcher_stops_and_comes_back(self) -> None:
+        from helpers import health_watcher
+        from helpers.assistant_controller import AssistantController
+
+        controller = AssistantController(mock.Mock(), mock.Mock())
+        with mock.patch("helpers.jobs.BackgroundJobs.suspend_all"), \
+                mock.patch("helpers.jobs.BackgroundJobs.resume_suspended"):
+            controller.start()
+            self.assertFalse(health_watcher._stop_event.is_set())
+            controller.stop()
+            self.assertTrue(health_watcher._stop_event.is_set())
+        self.assertFalse(health_watcher._thread.is_alive())
+
+
+if __name__ == "__main__":
+    unittest.main()
