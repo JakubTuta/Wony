@@ -2,3 +2,5 @@
 google-api-python-client
 google-auth
 google-auth-oauthlib
+# Each API client gets its own connection per thread (helpers/google_auth.py).
+google-auth-httplib2
