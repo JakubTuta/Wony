@@ -167,6 +167,18 @@ class TestWatchers(CoreCase):
         self.assertEqual([m.id for m in found], ["3", "1"])
 
 
+    def test_the_new_mail_check_downloads_nothing_when_nothing_is_new(self) -> None:
+        with mock.patch.object(self.backend, "search", wraps=self.backend.search) as search:
+            self.assertEqual(self.core.new_messages({"1", "2", "3"}), [])
+            search.assert_not_called()
+
+            new = self.core.new_messages({"2", "3"})
+        self.assertEqual([(m.id, m.account) for m in new], [("1", "work")])
+        # Only as far down as the oldest new one, and without the bodies.
+        self.assertEqual(search.call_args.args[2], 1)
+        self.assertFalse(search.call_args.kwargs["detail"])
+
+
 class TestWritingIsGated(CoreCase):
     def test_nothing_changes_while_the_switch_is_off(self) -> None:
         self.write = False
