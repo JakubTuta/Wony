@@ -289,13 +289,12 @@ def _start_triggers(quiet: bool) -> None:
 
 
 def _start_telegram(quiet: bool) -> None:
-    """Start listening for Telegram messages. No-op unless the module is on and
-    has its bot token."""
+    """Start listening for Telegram messages. No-op while the module is off or
+    has no bot token; a token saved later starts it then."""
     try:
-        from helpers.registry import ServiceRegistry
+        from modules.telegram import listen
 
-        bot = ServiceRegistry.get_service_instance("telegram")
-        if bot is not None and bot.start() and not quiet:
+        if listen() and not quiet:
             print("[telegram] Listening for messages.")
     except Exception:
         pass

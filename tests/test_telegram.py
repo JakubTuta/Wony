@@ -528,5 +528,91 @@ class TestQuotedIsFencedInsideTheTurn(unittest.TestCase):
         self.assertTrue(seen["untrusted"])
 
 
+class TestSendToPhone(BotCase):
+    def setUp(self):
+        super().setUp()
+        from helpers.conversation import Conversation
+
+        turns = mock.patch.object(Conversation, "_turns", [
+            {"user": "shopping list?", "assistant": "Milk and eggs.", "source": "", "calls": []},
+        ])
+        turns.start()
+        self.addCleanup(turns.stop)
+
+    def test_the_previous_answer_is_sent_word_for_word(self):
+        self.assertEqual(self.bot.send_to_phone(), "Sent to your phone.")
+        self.assertEqual(self.api.sent(), ["Milk and eggs."])
+
+    def test_named_content_is_sent_as_given(self):
+        self.bot.send_to_phone(text="Standup at 9, room 4")
+        self.assertEqual(self.api.sent(), ["Standup at 9, room 4"])
+
+    def test_nothing_goes_anywhere_before_pairing(self):
+        self.owner = ""
+        self.assertIn("Pair it", self.bot.send_to_phone(text="x"))
+        self.assertEqual(self.api.sent(), [])
+
+    def test_wonys_own_keys_are_never_sent(self):
+        from helpers.paths import repo_path
+
+        with mock.patch("modules.desktop._resolve_file", return_value=(repo_path(".env"), [])):
+            self.assertIn("don't send", self.bot.send_to_phone(file=".env"))
+        self.assertEqual(self.api.calls, [])
+
+    def test_saying_it_needs_no_model(self):
+        from helpers.registry import ServiceRegistry
+        from helpers.turn import _answer_without_model
+
+        jobs = {"send_to_phone": self.bot.send_to_phone}
+        with mock.patch.object(ServiceRegistry, "get_all_jobs", return_value=jobs):
+            for said in ("Send this to Telegram.", "send it to my phone please", "Can you send that to my phone?"):
+                self.assertEqual(_answer_without_model(said).text, "Sent to your phone.", said)
+            self.assertIsNone(_answer_without_model("send the shopping list to my phone"))
+        with mock.patch.object(ServiceRegistry, "get_all_jobs", return_value={}):
+            self.assertIn("isn't set up", _answer_without_model("send this to my phone").text)
+
+
+class TestStopAndTyping(BotCase):
+    def test_stop_calls_off_the_running_turn(self):
+        from helpers import events
+
+        running, stopped = threading.Event(), threading.Event()
+
+        def handle(update):
+            running.set()
+            stopped.wait(5)
+
+        self.bot._handle = handle
+        with mock.patch.object(events, "request_cancel", side_effect=stopped.set) as cancel:
+            self.bot._dispatch(_update("do something long"))
+            self.assertTrue(running.wait(5))
+            self.bot._dispatch(_update("Stop!", update_id=2))
+        cancel.assert_called_once()
+
+    def test_stop_with_nothing_running_is_an_ordinary_message(self):
+        self.assertFalse(self.bot._stop_work())
+
+    def test_typing_is_kept_up_while_it_works(self):
+        with mock.patch.object(self.telegram, "_TYPING_SECONDS", 0.01):
+            with self.bot._typing(OWNER):
+                time.sleep(0.2)
+        self.assertGreater(len([1 for m, _ in self.api.calls if m == "sendChatAction"]), 2)
+
+
+class TestTokenSavedInSettings(BotCase):
+    def test_the_bot_starts_without_a_restart(self):
+        with mock.patch.object(self.telegram, "_listening", True), \
+                mock.patch.object(self.telegram.ServiceRegistry, "get_service_instance", return_value=self.bot), \
+                mock.patch.object(self.bot, "start", return_value=True) as start:
+            self.telegram.token_saved()
+        start.assert_called_once()
+
+    def test_nothing_starts_in_a_process_that_never_listens(self):
+        with mock.patch.object(self.telegram, "_listening", False), \
+                mock.patch.object(self.bot, "start") as start:
+            self.telegram.token_saved()
+        start.assert_not_called()
+
+
 if __name__ == "__main__":
     sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)

@@ -364,7 +364,8 @@ def _dynamic_secret_fields() -> typing.List[Field]:
                 kind="secret",
                 help=getattr(requires, "setup_hint", "") or f"Sets {var} in .env.",
                 module=module_name,
-                restart=True,
+                # The Telegram bot starts as soon as its token is saved (apply).
+                restart=var != "TELEGRAM_BOT_TOKEN",
             ))
     return fields
 
@@ -814,4 +815,8 @@ def apply(
         return {"written": [], "restart_required": False}
 
     Config.load()  # settings read through Config.get() take effect immediately
+    if "TELEGRAM_BOT_TOKEN" in env_updates:
+        from modules.telegram import token_saved
+
+        token_saved()
     return {"written": written, "restart_required": restart}

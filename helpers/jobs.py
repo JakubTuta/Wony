@@ -148,6 +148,11 @@ class BackgroundJobs:
         return names
 
     @classmethod
+    def is_suspended(cls, name: str) -> bool:
+        with cls._lock:
+            return name in cls._suspended
+
+    @classmethod
     def resume_suspended(cls) -> typing.List[str]:
         """Restart everything suspend_all() stopped. Returns restarted names."""
         with cls._lock:

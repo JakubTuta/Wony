@@ -241,6 +241,21 @@ class Conversation:
         return turn_id
 
     @classmethod
+    def last_said(cls, skipping: str = "") -> str:
+        """Wony's latest message as the user saw it — an answer or an alert —
+        for "send this to my phone". `skipping` leaves out turns that ran that
+        job, so asking twice does not send "Sent." the second time."""
+        with cls._lock:
+            turns = list(cls._turns)
+        for turn in reversed(turns):
+            if any(call.get("name") == skipping for call in turn.get("calls") or []):
+                continue
+            said = private_data.show(unfence(turn.get("assistant") or "")).strip()
+            if said:
+                return said
+        return ""
+
+    @classmethod
     def recent_results(cls, max_chars: int) -> typing.Tuple[str, bool]:
         """(what the tools returned in the last turns, whether some was left out).
 

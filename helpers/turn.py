@@ -230,10 +230,17 @@ _YES = {
 }
 _NO = {"no", "nope", "no thanks", "cancel", "don't", "dont", "do not", "never mind", "nevermind"}
 _UNDO = {"undo", "undo that", "undo it", "take that back", "revert that"}
+# "Send this to my phone": the previous message, word for word. Anything named
+# ("send the shopping list ...") goes to the model, which looks it up.
+_SEND_TO_PHONE = (
+    r"(?:(?:can|could|will) you )?(?:please )?(?:send|text|forward|push)(?: me)?"
+    r"(?: this| that| it)?(?: message| answer)? (?:to|on) (?:my )?(?:phone|telegram)(?: please)?"
+)
 
 
 def _answer_without_model(user_input: str) -> typing.Optional[typing.Any]:
-    """An AgentResult for a bare yes / no / undo, or None for the model."""
+    """An AgentResult for a bare yes / no / undo / "send this to my phone", or
+    None for the model."""
     import re
 
     from helpers import confirm, private_data, undo
@@ -243,6 +250,15 @@ def _answer_without_model(user_input: str) -> typing.Optional[typing.Any]:
     from helpers.untrusted import unfence
 
     said = " ".join(re.sub(r"[^\w' ]", " ", user_input.lower()).split())
+
+    if re.fullmatch(_SEND_TO_PHONE, said):
+        func = ServiceRegistry.get_all_jobs().get("send_to_phone")
+        if func is None:
+            result = "Telegram isn't set up. Add a bot token under Settings → Telegram."
+        else:
+            logger.log_function_call("send_to_phone", user_input, {})
+            result = str(func() or "")
+        return AgentResult(text=result, calls=[{"name": "send_to_phone", "args": {}, "result": result}])
 
     if said in _UNDO:
         result = undo.undo()

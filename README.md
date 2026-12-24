@@ -478,8 +478,8 @@ you first unless the server says it only reads.
 
 1. In Telegram, message **@BotFather**, send `/newbot`, and follow the questions.
    It gives you a token.
-2. Paste the token when setup asks (or under Settings → Integration keys), and
-   restart Wony.
+2. Paste the token when setup asks, or under Settings → Integration keys (the
+   bot starts right away).
 3. Open **Settings → Telegram**: under **Paired chat** Wony shows what to send,
    like `/start 123456`. Send that to your new bot. The same line is in the bell
    menu (top right), and Wony says it when it starts. That chat is now the only one
@@ -489,6 +489,14 @@ Then type, send a voice note, or send a photo or a document (with a question as 
 caption), and Wony answers like it does on the chat page, with the bold, lists
 and links in place. Timers and reminders arrive there too. A message that asks for something risky
 ("delete that email") gets the same question it would at the PC — reply _yes_.
+While it is working on something long, the chat shows "typing…", and _stop_
+calls it off.
+
+It works the other way round too. At the PC, say or type _"send this to my
+phone"_ (or _"…to Telegram"_) and the last answer or alert arrives in the chat
+word for word. Name something else — _"send the shopping list to my phone"_,
+_"send the details of my 3pm meeting"_, _"send my CV to Telegram"_ — and Wony
+looks it up and sends that, files included (up to 50 MB).
 
 What it can't do:
 
