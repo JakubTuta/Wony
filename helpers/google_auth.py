@@ -11,6 +11,8 @@ until the user revokes it or Google retires it. When one does end it is a
 normal event: one notification and a "Sign in again" button.
 """
 import os
+import threading
+import time
 import typing
 
 from helpers import accounts
@@ -37,6 +39,12 @@ MODULES = tuple(_MODULE_SCOPES)
 _WRITE_SCOPES = {scope for _, extra, _ in _MODULE_SCOPES.values() for scope in extra}
 
 _services: typing.Dict[typing.Tuple[str, str, str], typing.Any] = {}
+# Token files as last read: path -> (file stamp, credentials). One object per
+# version of the file, so the API client built for it can be told apart and kept.
+_loaded: typing.Dict[str, typing.Tuple[typing.Tuple[int, int], typing.Any]] = {}
+# A connection left alone longer than this is not trusted again: after the PC
+# slept, a request down a dead one hangs for a minute.
+_CONNECTION_IDLE_SECONDS = 60.0
 
 
 def unavailable() -> str:
@@ -62,17 +70,29 @@ def _token_path(name: str) -> str:
     return Accounts.record(name)["token"]
 
 
+def _stamp(path: str) -> typing.Tuple[int, int]:
+    info = os.stat(path)
+    return info.st_mtime_ns, info.st_size
+
+
 def _load(name: str) -> typing.Any:
     from google.oauth2.credentials import Credentials
 
     path = _token_path(name)
-    if not os.path.exists(path):
+    try:
+        stamp = _stamp(path)
+    except OSError:
         return None
+    cached = _loaded.get(path)
+    if cached is not None and cached[0] == stamp:
+        return cached[1]
     try:
         # No scopes argument: keep what Google actually granted.
-        return Credentials.from_authorized_user_file(path)
+        creds = Credentials.from_authorized_user_file(path)
     except (ValueError, KeyError):
         return None
+    _loaded[path] = (stamp, creds)
+    return creds
 
 
 def _save(name: str, creds: typing.Any) -> None:
@@ -80,6 +100,7 @@ def _save(name: str, creds: typing.Any) -> None:
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as fh:
         fh.write(creds.to_json())
+    _loaded[path] = (_stamp(path), creds)
 
 
 def credentials(account: str = "") -> typing.Any:
@@ -216,17 +237,37 @@ def forget(name: str) -> None:
         _services.pop(key, None)
 
 
+def _build(api: str, version: str, creds: typing.Any) -> typing.Any:
+    """A client that may be shared between threads: each gets its own connection,
+    as Google's thread-safety notes ask (httplib2 is not safe to share)."""
+    import google_auth_httplib2
+    from googleapiclient.discovery import build
+    from googleapiclient.http import HttpRequest, build_http
+
+    local = threading.local()
+
+    def own_http() -> typing.Any:
+        now = time.monotonic()
+        if getattr(local, "http", None) is None or now - local.used > _CONNECTION_IDLE_SECONDS:
+            local.http = google_auth_httplib2.AuthorizedHttp(creds, http=build_http())
+        local.used = now
+        return local.http
+
+    def request(_shared: typing.Any, *args: typing.Any, **kwargs: typing.Any) -> typing.Any:
+        return HttpRequest(own_http(), *args, **kwargs)
+
+    return build(api, version, http=own_http(), requestBuilder=request, cache_discovery=False)
+
+
 def service(api: str, version: str, account: str = "") -> typing.Any:
     """A googleapiclient resource for `api` on `account`."""
-    from googleapiclient.discovery import build
-
     name = Accounts.resolve(account or None, "google")
     creds = credentials(name)
     key = (name, api, version)
     cached = _services.get(key)
     if cached is not None and cached[0] is creds:
         return cached[1]
-    resource = build(api, version, credentials=creds, cache_discovery=False)
+    resource = _build(api, version, creds)
     _services[key] = (creds, resource)
     return resource
 
