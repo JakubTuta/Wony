@@ -63,8 +63,11 @@ class MCPServerSession:
 
     def connect(self, timeout: float = 20.0) -> None:
         """Start session in background loop. Blocks until ready or raises."""
-        asyncio.run_coroutine_threadsafe(self._run(), _get_loop())
+        running = asyncio.run_coroutine_threadsafe(self._run(), _get_loop())
         if not self._ready.wait(timeout=timeout):
+            # Given up on: left alone it would finish connecting later and hold a
+            # child process nothing knows about.
+            running.cancel()
             raise TimeoutError(f"MCP server '{self.name}' did not connect within {timeout:.0f}s.")
         if self._error:
             raise self._error
@@ -353,6 +356,29 @@ def reconnect_enabled_servers() -> None:
         except Exception as exc:
             _mark_error(record["name"], str(exc))
             logger.log_error(str(exc), f"mcp.reconnect.{record['name']}")
+
+
+def retry_failed() -> typing.List[str]:
+    """Try again the enabled servers that did not connect (the health watcher:
+    at Windows start-up the network or the server is often not up yet).
+    Returns the names that are connected now."""
+    from helpers.memory_db import all_mcp_servers
+    from helpers.registry import ServiceRegistry
+
+    recovered = []
+    for record in all_mcp_servers(enabled_only=True):
+        name = record["name"]
+        status, _ = ServiceRegistry._module_status.get(f"mcp:{name}", ("", ""))
+        if status != "error":
+            continue
+        try:
+            connect_server(record)
+        except Exception as exc:
+            _mark_error(name, str(exc))
+            continue
+        logger.log_system_event("mcp_reconnected", name)
+        recovered.append(name)
+    return recovered
 
 
 # ------------------------------------------------------------------ registry helpers

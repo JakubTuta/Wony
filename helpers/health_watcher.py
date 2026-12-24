@@ -40,7 +40,23 @@ def _loop(interval_minutes: float) -> None:
         _check_all()
 
 
+def _check_mcp() -> None:
+    import helpers.diagnostics
+    from helpers.config import Config
+
+    if not Config.is_module_enabled("mcp"):
+        return
+    try:
+        from helpers.mcp_client import retry_failed
+
+        for name in retry_failed():
+            helpers.diagnostics.add("info", "Health", f"MCP server '{name}' connected.")
+    except Exception as exc:
+        helpers.diagnostics.add("warning", "Health", f"MCP retry failed: {exc}")
+
+
 def _check_all() -> None:
+    _check_mcp()
     try:
         from helpers.registry import ServiceRegistry
         retryable = ServiceRegistry.get_retryable_modules()
