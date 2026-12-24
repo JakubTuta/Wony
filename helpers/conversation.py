@@ -20,6 +20,9 @@ _STAMP_FORMAT = "%a %b %d, %H:%M"
 # Stands where the user's message would be, ahead of something Wony said on its
 # own, so the model reads what follows as its own words and not as an answer.
 _UNPROMPTED = "(Nobody asked. You said this on your own: {source}.)"
+# How many of those are kept, beside the `max_turns` exchanges the user started:
+# a morning of alerts must not push the conversation out of the window.
+_KEPT_NOTICES = 3
 
 # Turns trimmed off the window are folded into a short summary, a few at a time
 # (one model call per batch), so a long chat does not forget how it started.
@@ -110,6 +113,11 @@ def _format_calls(
     return "\n".join(lines)
 
 
+def _asked(turns: typing.List[typing.Dict[str, typing.Any]]) -> typing.List[typing.Dict[str, typing.Any]]:
+    """The exchanges the user started, without what Wony said on its own."""
+    return [turn for turn in turns if not turn.get("source")]
+
+
 class Conversation:
     _turns: typing.List[typing.Dict[str, typing.Any]] = []
     _dropped: typing.List[typing.Dict[str, typing.Any]] = []
@@ -139,8 +147,8 @@ class Conversation:
 
         messages = []
         turns = cls._turns
-        results_start = max(0, len(turns) - _TOOL_RESULT_TURNS)
-        for i, turn in enumerate(turns):
+        with_results = {id(turn) for turn in _asked(turns)[-_TOOL_RESULT_TURNS:]}
+        for turn in turns:
             if turn.get("source"):
                 user_content = _UNPROMPTED.format(source=turn["source"])
             else:
@@ -151,7 +159,7 @@ class Conversation:
             assistant_content = private_data.strip(turn["assistant"])
             if turn.get("context"):
                 assistant_content = f"{assistant_content}\n[{turn['context']}]"
-            if i >= results_start:
+            if id(turn) in with_results:
                 calls = turn.get("calls") or []
                 block = _format_calls(calls, _TOOL_RESULT_MAX_CHARS)
                 if block:
@@ -204,9 +212,15 @@ class Conversation:
                 "context": context,
             })
             fold = False
-            if len(cls._turns) > max_turns:
-                cls._dropped.extend(cls._turns[:-max_turns])
-                cls._turns = cls._turns[-max_turns:]
+            asked = _asked(cls._turns)
+            noticed = [turn for turn in cls._turns if turn.get("source")]
+            cut = {
+                id(turn) for turn in
+                asked[:max(len(asked) - max_turns, 0)] + noticed[:max(len(noticed) - _KEPT_NOTICES, 0)]
+            }
+            if cut:
+                cls._dropped.extend(turn for turn in cls._turns if id(turn) in cut)
+                cls._turns = [turn for turn in cls._turns if id(turn) not in cut]
                 fold = len(cls._dropped) >= _SUMMARIZE_EVERY
         if fold:
             threading.Thread(target=cls._fold, daemon=True, name="conversation-summary").start()
@@ -235,7 +249,7 @@ class Conversation:
         The newest is kept when it is cut to `max_chars`.
         """
         with cls._lock:
-            turns = list(cls._turns[-_TOOL_RESULT_TURNS:])
+            turns = _asked(cls._turns)[-_TOOL_RESULT_TURNS:]
         parts: typing.List[str] = []
         held_back = False
         for turn in turns:
@@ -255,7 +269,7 @@ class Conversation:
         follow-up ("read it", "yes") is usually about one of them."""
         return [
             call.get("name", "")
-            for turn in cls._turns[-_TOOL_RESULT_TURNS:]
+            for turn in _asked(cls._turns)[-_TOOL_RESULT_TURNS:]
             for call in turn.get("calls") or []
         ]
 
