@@ -346,6 +346,7 @@ def _unload_idle_models(idle_seconds: float) -> None:
     for module, function in (
         ("helpers.recognizer", "unload_if_idle"),
         ("helpers.audio", "unload_tts_if_idle"),
+        ("helpers.semantic", "unload_if_idle"),
     ):
         # Only what something else already imported can hold a model.
         loaded = sys.modules.get(module)
