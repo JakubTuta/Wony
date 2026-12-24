@@ -96,6 +96,7 @@ class Logger:
         logs_dir.mkdir(exist_ok=True)
 
         # Generate timestamp for log files
+        self._day = datetime.now().date()
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
 
         # Setup regular logger
@@ -291,6 +292,17 @@ class Logger:
         record.function_response = _redact(function_response or "")
 
         self.csv_logger.handle(record)
+
+    def roll_over(self) -> None:
+        """Start new files on a new day: a Wony that stays up for weeks would
+        otherwise write one pair forever, which no clean-up can then remove."""
+        if datetime.now().date() == self._day:
+            return
+        for log in (self.logger, self.csv_logger):
+            for handler in list(log.handlers):
+                log.removeHandler(handler)
+                handler.close()
+        self._setup_logging()
 
     def get_logs_directory(self) -> Path:
         """Get the logs directory path (anchored to the repo root)"""

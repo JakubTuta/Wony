@@ -23,6 +23,14 @@ def _get_conn() -> sqlite3.Connection:
             if _conn is None:
                 conn = sqlite3.connect(_DB_FILE, check_same_thread=False)
                 conn.row_factory = sqlite3.Row
+                try:
+                    # Writes go to a side log: each no longer rewrites a journal and
+                    # waits for the disk. A power cut can lose the last moments'
+                    # writes, never the database.
+                    conn.execute("PRAGMA journal_mode=WAL")
+                    conn.execute("PRAGMA synchronous=NORMAL")
+                except sqlite3.OperationalError:
+                    pass  # a folder that cannot hold the side files
                 _init_schema(conn)
                 _conn = conn
                 atexit.register(close)
@@ -765,20 +773,54 @@ def upsert_embedding(
 
 def all_embeddings(
     source_types: typing.Optional[typing.List[str]] = None,
+    with_text: bool = True,
 ) -> typing.List[typing.Dict]:
+    """with_text=False leaves the passages behind: a search compares vectors and
+    needs the words of the few it picks (embedding_texts)."""
     conn = _get_conn()
+    columns = "id, source_type, ref_id, ref_key, vector" + (", text" if with_text else "")
     with _lock:
         if source_types:
             placeholders = ",".join("?" * len(source_types))
             rows = conn.execute(
-                f"SELECT id, source_type, ref_id, ref_key, text, vector FROM embeddings WHERE source_type IN ({placeholders})",
+                f"SELECT {columns} FROM embeddings WHERE source_type IN ({placeholders})",
                 source_types,
             ).fetchall()
         else:
-            rows = conn.execute(
-                "SELECT id, source_type, ref_id, ref_key, text, vector FROM embeddings"
-            ).fetchall()
+            rows = conn.execute(f"SELECT {columns} FROM embeddings").fetchall()
         return [dict(r) for r in rows]
+
+
+def embedding_texts(ids: typing.Sequence[int]) -> typing.Dict[int, str]:
+    if not ids:
+        return {}
+    conn = _get_conn()
+    placeholders = ",".join("?" * len(ids))
+    with _lock:
+        rows = conn.execute(
+            f"SELECT id, text FROM embeddings WHERE id IN ({placeholders})", list(ids)
+        ).fetchall()
+    return {r["id"]: r["text"] for r in rows}
+
+
+def embedding_keys(source_type: str) -> typing.List[str]:
+    conn = _get_conn()
+    with _lock:
+        rows = conn.execute(
+            "SELECT ref_key FROM embeddings WHERE source_type = ?", (source_type,)
+        ).fetchall()
+    return [str(r["ref_key"] or "") for r in rows]
+
+
+def prune_old(days: int) -> None:
+    """Drop notifications, and what tools returned, older than `days`. What was
+    said stays."""
+    conn = _get_conn()
+    cutoff = (datetime.now() - timedelta(days=days)).isoformat(timespec="seconds")
+    with _lock:
+        conn.execute("DELETE FROM notifications WHERE ts < ?", (cutoff,))
+        conn.execute("UPDATE turns SET calls = NULL WHERE calls IS NOT NULL AND ts < ?", (cutoff,))
+        conn.commit()
 
 
 def delete_embeddings_by_key_prefix(source_type: str, prefix: str) -> None:
@@ -897,6 +939,8 @@ def wipe_all() -> None:
                     pass
         conn.commit()
         conn.execute("VACUUM")
+        # The side log still holds what was deleted until it is emptied.
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         SESSION_ID = str(uuid.uuid4())[:12]
 
     try:

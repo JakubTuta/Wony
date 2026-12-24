@@ -201,7 +201,8 @@ def _contains(directory: str, path: str) -> bool:
 
 _SECRET_PATHS = [
     repo_path(".env"), repo_path("credentials"), repo_path("cache.json"),
-    repo_path("wony.db"), repo_path("logs"), repo_path("config.yaml"),
+    repo_path("wony.db"), repo_path("wony.db-wal"), repo_path("wony.db-shm"),
+    repo_path("logs"), repo_path("config.yaml"),
 ]
 
 

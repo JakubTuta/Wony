@@ -55,6 +55,8 @@ _IDLE_UNLOAD_MINUTES = 15.0
 
 # Two weeks covers "it broke last week" without logs growing forever.
 _LOG_KEEP_DAYS = 14
+# Notifications and what tools returned; the words said are kept.
+_DATA_KEEP_DAYS = 90
 
 
 class BootstrapError(Exception):
@@ -168,12 +170,7 @@ def bootstrap(
 
     Config.load()
 
-    try:
-        from helpers.logger import logger
-
-        logger.cleanup_old_logs(_LOG_KEEP_DAYS)
-    except Exception:
-        pass
+    _housekeeping()
 
     from helpers.cache import Cache
 
@@ -324,11 +321,38 @@ def _start_idle_sweeper() -> None:
     def _loop() -> None:
         while not _idle_sweeper_stop.wait(60):
             _wake_scheduler()
+            _housekeeping()
             if _IDLE_UNLOAD_MINUTES > 0:
                 _unload_idle_models(_IDLE_UNLOAD_MINUTES * 60.0)
 
     _idle_sweeper_thread = threading.Thread(target=_loop, daemon=True, name="background-safety-sweeper")
     _idle_sweeper_thread.start()
+
+
+_housekeeping_day: typing.Optional[datetime.date] = None
+
+
+def _housekeeping() -> None:
+    """Once a day, and at start: new log files, old ones removed, and old
+    notifications and tool results dropped from the database."""
+    global _housekeeping_day
+    today = datetime.date.today()
+    if _housekeeping_day == today:
+        return
+    _housekeeping_day = today
+    try:
+        from helpers.logger import logger
+
+        logger.roll_over()
+        logger.cleanup_old_logs(_LOG_KEEP_DAYS)
+    except Exception:
+        pass
+    try:
+        from helpers.memory_db import prune_old
+
+        prune_old(_DATA_KEEP_DAYS)
+    except Exception:
+        pass
 
 
 def _wake_scheduler() -> None:
