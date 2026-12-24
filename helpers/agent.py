@@ -12,7 +12,7 @@ import uuid
 
 import helpers.model as helpers_model
 from helpers import private_data
-from helpers.errors import explain_api_error
+from helpers.errors import explain_api_error, not_worth_retrying
 from helpers.logger import logger
 from helpers.untrusted import unfence
 
@@ -174,6 +174,10 @@ def run_agent(
                     tail = " — sorry, I lost the connection there."
                     _emit(tail)
                     return _reply("".join(heard) + tail)
+                if not_worth_retrying(e):
+                    error_text = explain_api_error(e) or f"Error communicating with AI: {e}"
+                    _emit(error_text)
+                    return _reply(error_text)
 
         if not streamed:
             try:

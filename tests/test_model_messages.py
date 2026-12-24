@@ -7,8 +7,11 @@ Run directly: python tests/test_model_messages.py
 import os
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+import anthropic  # noqa: E402
 
 
 def _reply():
@@ -105,6 +108,32 @@ class TestEarlyEndings(unittest.TestCase):
         from helpers import model
 
         self.assertEqual(model.get_text_from_response(_message("refusal")), "I can't help with that one.")
+
+
+class TestOnlyARejectedSettingIsRetried(unittest.TestCase):
+    class Refused(Exception):
+        def __init__(self, status: int, message: str) -> None:
+            super().__init__(message)
+            self.status_code = status
+
+    def _calls(self, error: Exception) -> int:
+        from helpers import model
+
+        client = mock.Mock(spec=anthropic.Anthropic)
+        client.messages = mock.Mock()
+        client.messages.create.side_effect = error
+        with mock.patch.object(model, "_get_anthropic_model", return_value="claude-haiku-5-5"), \
+                self.assertRaises(type(error)):
+            model.send_message(client, "hi")
+        return client.messages.create.call_count
+
+    def test_a_timeout_a_bad_key_and_a_rate_limit_are_sent_once(self) -> None:
+        self.assertEqual(self._calls(TimeoutError("timed out")), 1)
+        self.assertEqual(self._calls(self.Refused(401, "invalid x-api-key")), 1)
+        self.assertEqual(self._calls(self.Refused(429, "rate limit")), 1)
+
+    def test_a_model_that_refuses_the_setting_is_asked_without_it(self) -> None:
+        self.assertEqual(self._calls(self.Refused(400, "output_config.effort is not supported")), 2)
 
 
 if __name__ == "__main__":
