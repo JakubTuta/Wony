@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { fetchPanel } from '../../api';
 import type { TaskRow, TasksPanel } from '../../api';
 import { useWony } from '../../lib/wonyContext';
 import { moduleHealthState } from '../../lib/moduleHealth';
+import { usePolling } from '../../lib/usePolling';
 import { CARD, SectionLabel } from '../../components/ui';
 
 const POLL_MS = 60 * 1000;
@@ -35,11 +36,7 @@ export function Todo() {
     });
   }, []);
 
-  useEffect(() => {
-    load();
-    const poll = setInterval(load, POLL_MS);
-    return () => clearInterval(poll);
-  }, [load, jobRanAt]);
+  usePolling(load, POLL_MS, jobRanAt);
 
   const tick = (task: TaskRow) => {
     runJob(TASK_JOBS[task.module], { action: 'done', query: task.title, account: task.account }, { from: 'Dashboard' })
