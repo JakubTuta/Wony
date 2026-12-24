@@ -331,6 +331,25 @@ def _anthropic_options(has_tools: bool, think: bool = False, quick: bool = False
     return {"output_config": {"effort": "low"}}
 
 
+# Claude ties a thinking block to everything sent before it, the tools included.
+_BINDING_BETA = "thinking-binding-controls-2026-08-01"
+
+
+def _drop_stale_thinking(options: typing.Dict[str, typing.Any]) -> typing.Dict[str, typing.Any]:
+    """For a request whose tool list grew halfway through the turn: have Claude
+    drop the thinking blocks that no longer match rather than refuse it."""
+    return {
+        **options,
+        "thinking": {"type": "adaptive", "block_binding": {"prefix_mismatch_behavior": "drop_block"}},
+        "extra_headers": {"anthropic-beta": _BINDING_BETA},
+    }
+
+
+def keeps_history_unchanged(client: typing.Any) -> bool:
+    """Whether what was already sent in a turn must go back as it was."""
+    return isinstance(client, anthropic.Anthropic)
+
+
 def _note_usage(model: str, usage: typing.Any) -> None:
     """Count one call towards this month (helpers/usage.py). Reads the token
     counts whichever provider named them."""
@@ -729,6 +748,7 @@ def send_agent_messages(
     system_instructions: SystemInstructions = None,
     available_tools: typing.Optional[typing.List[typing.Callable]] = None,
     think: bool = False,
+    tools_added: bool = False,
 ) -> typing.Union[
     genai_types.GenerateContentResponse, anthropic.types.Message, ollama.ChatResponse
 ]:
@@ -756,6 +776,8 @@ def send_agent_messages(
 
         model = _get_anthropic_model(client)
         options = _anthropic_options(bool(parsed_tools), think)
+        if tools_added:
+            options = _drop_stale_thinking(options)
 
         def _create(extra: typing.Dict[str, typing.Any]) -> typing.Any:
             reply = client.messages.create(
@@ -830,6 +852,7 @@ def stream_agent_step(
     available_tools: typing.Optional[typing.List[typing.Callable]] = None,
     on_text: typing.Optional[typing.Callable[[str], None]] = None,
     think: bool = False,
+    tools_added: bool = False,
 ) -> typing.Tuple[str, typing.List[typing.Dict[str, typing.Any]]]:
     """Run one agent step with streaming: text deltas are emitted through
     on_text the moment they arrive, so TTS can start before the model finishes.
@@ -852,6 +875,8 @@ def stream_agent_step(
 
         model = _get_anthropic_model(client)
         options = _anthropic_options(bool(parsed_tools), think)
+        if tools_added:
+            options = _drop_stale_thinking(options)
         for attempt in range(2):
             text_parts: typing.List[str] = []
             try:

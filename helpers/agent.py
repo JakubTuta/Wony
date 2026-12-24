@@ -88,7 +88,8 @@ def run_agent(
     belong to the user's turn and must not be touched off agent_lock.
 
     keep_full_results: cut all but this many latest tool results short before
-    each step — for tools whose every result is a whole page.
+    each step — for tools whose every result is a whole page. Not for Claude,
+    which must get back what it was sent; the tools cap their own results.
 
     think: let the model reason before it calls tools. Off for a spoken turn,
     where it would delay the first word.
@@ -110,15 +111,17 @@ def run_agent(
     record = (lambda *a: None) if isolated else record_tool_outcome
     available_jobs = dict(available_jobs)
     available_functions = list(available_jobs.values())
+    tools_added = False
 
     def _widen(name: str, result: str) -> None:
-        nonlocal available_functions
+        nonlocal available_functions, tools_added
         if more_jobs is None:
             return
         extra = {k: v for k, v in more_jobs(name, result).items() if k not in available_jobs}
         if extra:
             available_jobs.update(extra)
             available_functions = list(available_jobs.values())
+            tools_added = True
 
     # Build initial message list from history + current user input
     messages: typing.List[typing.Dict[str, typing.Any]] = []
@@ -161,8 +164,10 @@ def run_agent(
         text = ""
         tool_calls: typing.List[typing.Dict[str, typing.Any]] = []
         streamed = False
-        if keep_full_results is not None:
+        if keep_full_results is not None and not helpers_model.keeps_history_unchanged(client):
             _trim_old_results(messages, keep_full_results)
+        # Only a turn that added tools needs it, and only Claude reads it.
+        changed: typing.Dict[str, bool] = {"tools_added": True} if tools_added else {}
 
         if on_text is not None:
             heard: typing.List[str] = []
@@ -179,6 +184,7 @@ def run_agent(
                     available_tools=available_functions,
                     on_text=_tracked,
                     think=think,
+                    **changed,
                 )
                 streamed = True
             except Exception as e:
@@ -201,6 +207,7 @@ def run_agent(
                     system_instructions=system_instructions,
                     available_tools=available_functions,
                     think=think,
+                    **changed,
                 )
             except Exception as e:
                 logger.log_error(str(e), "agent_loop.send")
@@ -292,6 +299,7 @@ def run_agent(
             "role": "user",
             "content": "Summarize what you found from the tool results above in one or two sentences.",
         })
+        changed = {"tools_added": True} if tools_added else {}
         if on_text is not None:
             text, _ = helpers_model.stream_agent_step(
                 client=client,
@@ -300,6 +308,7 @@ def run_agent(
                 available_tools=available_functions,
                 on_text=_emit,
                 think=think,
+                **changed,
             )
         else:
             final_response = helpers_model.send_agent_messages(
@@ -308,6 +317,7 @@ def run_agent(
                 system_instructions=system_instructions,
                 available_tools=available_functions,
                 think=think,
+                **changed,
             )
             text = helpers_model.get_text_from_response(final_response) or ""
             _emit(text)
