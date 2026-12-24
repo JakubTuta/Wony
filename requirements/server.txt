@@ -1,2 +1,2 @@
-fastapi
-uvicorn[standard]
+fastapi<1
+uvicorn[standard]<1

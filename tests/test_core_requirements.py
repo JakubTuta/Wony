@@ -6,6 +6,7 @@ Run directly: python tests/test_core_requirements.py
 """
 import ast
 import os
+import re
 import sys
 import unittest
 
@@ -19,7 +20,8 @@ _PROVIDED_BY = {"PIL": "Pillow", "yaml": "PyYAML", "dotenv": "python-dotenv", "n
 def _core_requirements() -> set:
     with open(os.path.join(_REPO_ROOT, "requirements", "core.txt"), encoding="utf-8") as handle:
         lines = [line.split("#")[0].strip() for line in handle]
-    return {line.lower() for line in lines if line}
+    # The name alone: "Pillow<14" provides Pillow.
+    return {re.split(r"[<>=!~;\[ ]", line)[0].lower() for line in lines if line}
 
 
 def _top_level_imports(path: str) -> set:

@@ -1,20 +1,25 @@
 # Core dependencies — required to run the assistant in text mode with any AI provider.
+#
+# Each package is held below the next major version of the one Wony was tried
+# with (for 0.x projects below 1.0), so a new release with a changed API does not
+# arrive by itself on the next install. Raise a bound after testing that release.
+#
 # apscheduler/dateparser are core because the scheduler module is the only timer
 # Wony has; without them "set a timer for 5 minutes" does not work at all.
-python-dotenv
-PyYAML
-pydantic
-pydantic-settings
-requests
-apscheduler>=3.10
-dateparser>=1.2
-numpy
+python-dotenv<2
+PyYAML<7
+pydantic<3
+pydantic-settings<3
+requests<3
+apscheduler>=3.10,<4
+dateparser>=1.2,<2
+numpy<3
 # The Smart home map picture (helpers/home_map.py).
-Pillow
+Pillow<14
 # Reading PDFs handed over in a chat (helpers/text_extract.py).
-pypdf
+pypdf<8
 # Unit conversion for `calculate` (helpers/calculator.py). Sums need nothing.
-pint
-anthropic
-google-genai
-ollama
+pint<1
+anthropic>=2,<3
+google-genai>=1,<4
+ollama>=0.4,<1
