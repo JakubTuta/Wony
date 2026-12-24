@@ -60,8 +60,8 @@ from `requirements/system.txt`):
 venv/bin/python scripts/measure_idle.py --label "screen asleep"
 ```
 
-It finds the assistant by itself. The panel is a separate process tree: give its
-`labwc` or `qml6` process with `--pid` to measure that.
+It finds the assistant by itself. The panel is a separate process tree: measure
+it with `--pid "$(pgrep -o labwc)"`.
 
 Working on the panel (there is nothing to build; QML is read as it is):
 
