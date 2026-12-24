@@ -9,9 +9,10 @@ you switch on, and nothing you don't.
   want, and add more whenever you like.
 - **It cannot change anything important until you allow it.** Sending an email,
   changing your calendar or files, or unlocking a door is switched off at first.
-- **It asks before it acts.** Sending, deleting, cancelling or shutting down is
-  read back to you first, and only happens once you say yes. Small changes —
-  a light, a list, a playlist, a timer — just happen; say _"undo"_ to take one back.
+- **It asks before it acts.** Sending, deleting or shutting down is read back to
+  you first, and only happens once you say yes. Small changes — a light, a list,
+  a playlist, setting or cancelling a timer — just happen; say _"undo"_ to take
+  one back.
 - **Your data stays on your PC** — history, notes and reminders live in a file
   next to the app. Only what you ask goes to your AI service, and with one
   switch your email and calendar never do ([Privacy](#privacy)).
