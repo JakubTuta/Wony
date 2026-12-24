@@ -373,8 +373,35 @@ def _ollama_think(has_tools: bool, quick: bool = False) -> typing.Optional[bool]
     return True if _should_think(has_tools, quick=quick) else None
 
 
+# Ollama gives a model about 4k tokens of context on most PCs and cuts a longer
+# prompt without saying so — and Wony's instructions and tools alone are longer.
+# Sizes are coarse and only grow: asking for a different one reloads the model.
+_OLLAMA_CONTEXT_STEPS = (8192, 16384, 32768)
+_OLLAMA_REPLY_TOKENS = 2048
+# Rough on purpose, and on the generous side.
+_CHARS_PER_TOKEN = 3
+_TOKENS_PER_IMAGE = 800
+_ollama_context = _OLLAMA_CONTEXT_STEPS[0]
+
+
+def _ollama_options(
+    messages: typing.List[typing.Dict[str, typing.Any]], tools: typing.Optional[typing.List[dict]] = None
+) -> typing.Dict[str, int]:
+    """The `options` for a chat call: a context window the whole prompt fits in."""
+    global _ollama_context
+
+    images = sum(len(m.get("images") or []) for m in messages)
+    chars = sum(len(str(m.get("content") or "")) + len(str(m.get("tool_calls") or "")) for m in messages)
+    chars += len(str(tools or ""))
+    needed = chars // _CHARS_PER_TOKEN + images * _TOKENS_PER_IMAGE + _OLLAMA_REPLY_TOKENS
+    fitting = next((size for size in _OLLAMA_CONTEXT_STEPS if size >= needed), _OLLAMA_CONTEXT_STEPS[-1])
+    _ollama_context = max(_ollama_context, fitting)
+    return {"num_ctx": _ollama_context}
+
+
 def _ollama_chat(client: "ollama.Client", *, think: typing.Optional[bool], **kwargs: typing.Any) -> typing.Any:
     """client.chat with one retry dropping `think` if the model rejects it."""
+    kwargs.setdefault("options", _ollama_options(kwargs.get("messages") or [], kwargs.get("tools")))
     if think is not None:
         try:
             return client.chat(think=think, **kwargs)
@@ -759,10 +786,12 @@ def send_agent_messages(
             raise
 
     elif isinstance(client, ollama.Client):
+        sent = _to_ollama_messages(messages, system_instructions)
         reply = client.chat(
             model=_require_ollama_model(),
-            messages=_to_ollama_messages(messages, system_instructions),
+            messages=sent,
             tools=parsed_tools if parsed_tools else None,
+            options=_ollama_options(sent, parsed_tools),
             stream=False,
         )
         _note_usage(_require_ollama_model(), reply)
@@ -930,10 +959,12 @@ def stream_agent_step(
         text_parts = []
         tool_calls = []
         chunk = None
+        sent = _to_ollama_messages(messages, system_instructions)
         for chunk in client.chat(
             model=_require_ollama_model(),
-            messages=_to_ollama_messages(messages, system_instructions),
+            messages=sent,
             tools=parsed_tools if parsed_tools else None,
+            options=_ollama_options(sent, parsed_tools),
             stream=True,
         ):
             content = chunk.message.content

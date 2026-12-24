@@ -136,5 +136,17 @@ class TestOnlyARejectedSettingIsRetried(unittest.TestCase):
         self.assertEqual(self._calls(self.Refused(400, "output_config.effort is not supported")), 2)
 
 
+class TestOllamaContext(unittest.TestCase):
+    def test_the_window_fits_the_prompt_and_never_shrinks(self) -> None:
+        from helpers import model
+
+        with mock.patch.object(model, "_ollama_context", model._OLLAMA_CONTEXT_STEPS[0]):
+            small = [{"role": "user", "content": "hi"}]
+            long = [{"role": "system", "content": "x" * 30000}]
+            self.assertEqual(model._ollama_options(small), {"num_ctx": 8192})
+            self.assertEqual(model._ollama_options(long), {"num_ctx": 16384})
+            self.assertEqual(model._ollama_options(small), {"num_ctx": 16384})
+
+
 if __name__ == "__main__":
     sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)

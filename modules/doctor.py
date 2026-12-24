@@ -91,8 +91,9 @@ def run_doctor() -> str:
 
 
 def _ollama_line() -> str:
-    """With Ollama chosen: whether its server answers and has the model asked for.
-    A server that is down looks like the AI failing on every request."""
+    """With Ollama chosen: whether its server answers, has the model asked for,
+    and that model can hold what Wony sends it. A server that is down looks like
+    the AI failing on every request."""
     from helpers.config import Config
 
     if Config.get("ai.provider") != "ollama":
@@ -110,6 +111,19 @@ def _ollama_line() -> str:
     # "llama3.2" is the same model as "llama3.2:latest".
     if model and model not in held and f"{model}:latest" not in held:
         return f"  ✗ Ollama: running, but '{model}' is not downloaded.\n    Fix: ollama pull {model}"
+    from helpers.model import _OLLAMA_CONTEXT_STEPS
+
+    try:
+        info = ollama.Client(timeout=5).show(model).modelinfo if model else None
+        limit = next((int(v) for k, v in (info or {}).items() if k.endswith(".context_length")), 0)
+    except Exception:
+        limit = 0
+    wanted = _OLLAMA_CONTEXT_STEPS[0]
+    if limit and limit < wanted:
+        return (
+            f"  ✗ Ollama: '{model}' holds only {limit} tokens; Wony needs {wanted} or more.\n"
+            "    Fix: pick a model with a longer context."
+        )
     return f"  ✓ Ollama: answering, {len(held)} model(s) downloaded."
 
 

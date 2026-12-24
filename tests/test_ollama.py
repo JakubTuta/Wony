@@ -68,7 +68,7 @@ class TestSetupAddress(unittest.TestCase):
 
 
 class TestDoctor(unittest.TestCase):
-    def _line(self, provider, listed=None, error=None):
+    def _line(self, provider, listed=None, error=None, context=131072):
         from helpers.config import Config
         from modules import doctor
 
@@ -78,6 +78,7 @@ class TestDoctor(unittest.TestCase):
             client.list.side_effect = error
         else:
             client.list.return_value = mock.Mock(models=[mock.Mock(model=name) for name in listed])
+        client.show.return_value = mock.Mock(modelinfo={"llama.context_length": context})
         with mock.patch.object(Config, "get", side_effect=lambda key, default=None: values.get(key, default)), \
                 mock.patch("ollama.Client", return_value=client):
             return doctor._ollama_line()
@@ -90,6 +91,9 @@ class TestDoctor(unittest.TestCase):
 
     def test_a_missing_model_says_what_to_pull(self) -> None:
         self.assertIn("ollama pull llama3.2", self._line("ollama", ["mistral:latest"]))
+
+    def test_a_model_too_small_for_the_prompt_is_named(self) -> None:
+        self.assertIn("holds only 4096", self._line("ollama", ["llama3.2:latest"], context=4096))
 
     def test_latest_is_the_same_model_as_the_bare_name(self) -> None:
         self.assertIn("✓", self._line("ollama", ["llama3.2:latest"]))
