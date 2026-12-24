@@ -4,6 +4,7 @@ import typing
 import uuid
 from datetime import datetime, timedelta
 
+from helpers import undo
 from helpers.notify import notify
 from helpers.decorators import capture_response
 from helpers.logger import logger
@@ -226,11 +227,22 @@ def _infer_repetition(meta: typing.Dict) -> None:
 def _reminder_needs_confirm(args: typing.Dict[str, typing.Any]) -> bool:
     action = str(args.get("action", "")).strip().lower()
     if action in ("edit", "cancel"):
-        return True
+        # "Undo" takes either back, so they ask only where that is no answer: a
+        # timer given another command to run, or a turn whose orders may have come
+        # from something it read, or that nobody is watching.
+        if action == "edit" and str(args.get("new_action_job") or "").strip():
+            return True
+        from helpers import turn_context
+
+        return turn_context.untrusted_read() or not turn_context.user_present()
     if action != "run":
         return False
     service = ServiceRegistry.get_service_instance("scheduler")
     return service is not None and service.run_needs_confirm(str(args.get("id_or_text", "")))
+
+
+# The actions the web page asks about before a button press (helpers/web_app.py).
+_reminder_needs_confirm.gate_words = ("run",)  # type: ignore[attr-defined]
 
 
 @register_service(
@@ -514,6 +526,7 @@ class Scheduler:
             return f"No reminder found matching '{id_or_text}'."
 
         meta = self._reminders[rid]
+        before = dict(meta)
         text = new_text.strip() if new_text else meta.get("text", "")
 
         # Resolve updated action
@@ -562,6 +575,7 @@ class Scheduler:
                 meta.get("when_str", ""),
             )
             return shown
+        undo.push(f"changing {_label(before)}", lambda: self._put_back([before]))
         return f"[{rid}] updated: {_label(new_meta)} — {shown}"
 
     def _cancel_reminder(self, id_or_text: str = "") -> str:
@@ -584,20 +598,48 @@ class Scheduler:
         if not to_cancel:
             return f"Nothing scheduled matching '{id_or_text}'."
 
-        cancelled = []
+        cancelled, removed = [], []
         for rid in to_cancel:
             try:
                 self._sched.remove_job(rid)
             except Exception:
                 pass
-            cancelled.append(_label(self._reminders.pop(rid, {"id": rid})))
+            meta = self._reminders.pop(rid, None)
+            if meta is not None:
+                removed.append(meta)
+            cancelled.append(_label(meta or {"id": rid}))
             try:
                 from helpers.memory_db import delete_reminder
                 delete_reminder(rid)
             except Exception:
                 pass
 
+        if removed:
+            undo.push(f"cancelling {', '.join(cancelled)}", lambda: self._put_back(removed))
         return f"Cancelled: {', '.join(cancelled)}."
+
+    def _put_back(self, metas: typing.List[typing.Dict]) -> str:
+        """Timers as they were before a change, for "undo"."""
+        lost = []
+        for meta in metas:
+            reminder_id = meta["id"]
+            if meta.get("missed"):
+                # Waiting for a yes, not scheduled.
+                self._reminders[reminder_id] = dict(meta)
+                try:
+                    from helpers.memory_db import save_reminder
+                    save_reminder(meta)
+                except Exception as e:
+                    logger.log_error(str(e), "scheduler.put_back")
+                continue
+            restored, _ = self._schedule(
+                reminder_id, _when_of(meta), meta.get("repeat", ""), meta.get("days", ""),
+                int(meta.get("every", 1) or 1), meta.get("text", ""), meta.get("action"),
+                meta.get("when_str", ""),
+            )
+            if restored is None:
+                lost.append(_label(meta))
+        return f"Too late for {', '.join(lost)}: its time has passed." if lost else ""
 
     # ------------------------------------------------------------------ internal
 

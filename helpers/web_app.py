@@ -288,10 +288,12 @@ def build_app() -> FastAPI:
             declared = confirms.get(name)
             # True (or a truthy anything-but-a-collection) means every call
             # confirms, so there is no fixed word list to hand the UI — only a
-            # set/list of gate words narrows it to specific `action` values.
+            # set/list of gate words narrows it to specific `action` values. A
+            # function that decides per call may name the words for the page.
+            words = getattr(declared, "gate_words", declared)
             confirm_words = (
-                sorted(str(v).lower() for v in declared)
-                if isinstance(declared, (set, frozenset, list, tuple))
+                sorted(str(v).lower() for v in words)
+                if isinstance(words, (set, frozenset, list, tuple))
                 else None
             )
 

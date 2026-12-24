@@ -255,12 +255,13 @@ that"_ throws one away. _"What's going on with Anna"_ gathers what you told it
 about her, your recent mail and meetings with her, and past chats that name her.
 
 Separately from those switches, anything that changes something you care about —
-sending or deleting mail, changing your calendar, cancelling a timer, powering
-the device down — is read back to you first and only happens once you say yes.
-Tapping it on a screen gives you a confirm dialog; asking for it in words means
-Wony tells you what it is about to do and waits for an answer — a plain _"yes"_
-or _"no"_ is enough. Small changes — a light, a list, a playlist, a timer — just
-happen; _"undo"_ takes back the last one from the past 15 minutes.
+sending or deleting mail, changing your calendar, powering the device down — is
+read back to you first and only happens once you say yes. Tapping it on a screen
+gives you a confirm dialog; asking for it in words means Wony tells you what it
+is about to do and waits for an answer — a plain _"yes"_ or _"no"_ is enough.
+Small changes — a light, a list, a playlist, setting or cancelling a timer — just
+happen; _"undo"_ takes back the last one from the past 15 minutes. (The timer
+tile on the panel still asks before it cancels: a tap has no _"undo"_ beside it.)
 
 ## Connecting your services
 
