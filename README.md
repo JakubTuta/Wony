@@ -409,6 +409,14 @@ weather, routines, _"is the garage open"_. It keeps answering while the screen
 sleeps. A message that asks for something risky ("delete that email") gets the
 same question it would anywhere else — reply _yes_.
 
+While it is working on something long, the chat shows "typing…", and _stop_
+calls it off.
+
+It works the other way round too. Tell Wony _"send this to my phone"_ and its
+last answer or alert arrives in the chat word for word. Name something else —
+_"send the shopping list to my phone"_, _"send the details of my 3pm
+meeting"_ — and Wony looks it up and sends that.
+
 What it can't do:
 
 - **Text, photos and documents.** Send a photo or a PDF and Wony reads it (with
