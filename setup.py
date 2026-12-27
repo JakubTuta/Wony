@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
 """
-Wony setup — the required, single-file installer.
+Wony setup — the installer of both editions.
 
-    python setup.py
+    python setup.py          (the PC; install.bat runs it)
+    ./wony.sh setup          (the Raspberry Pi panel)
+
+This file holds what both share. What only one has is in installer/pc.py and
+installer/panel.py: its feature list, its own questions and its last steps.
 
 Sets the whole app up and leaves it working: picks/creates the Python
 environment, installs only the dependencies for the features you choose,
@@ -44,20 +48,28 @@ its own.
 
 import io
 import os
-import re
 import subprocess
 import sys
 import textwrap
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+if ROOT not in sys.path:
+    sys.path.insert(0, ROOT)
+
+from helpers import edition  # noqa: E402  (standard library only)
+
+# How setup is run here, for every sentence that says to run it.
+SETUP = edition.pick("python setup.py", "./wony.sh setup")
 
 if sys.version_info < (3, 10):
     print(
         "\nWony requires Python 3.10 or newer — you are running %s.\n"
         "Install a newer Python from https://www.python.org/downloads/ and re-run:\n\n"
-        "    python setup.py\n" % sys.version.split()[0]
+        "    %s\n" % (sys.version.split()[0], SETUP)
     )
     sys.exit(1)
 
-if sys.version_info >= (3, 14):
+if edition.is_pc() and sys.version_info >= (3, 14):
     print(
         "\nNote: Wony's voice packages need Python 3.12 or 3.13 and may not install "
         "on %s.\n" % sys.version.split()[0]
@@ -88,337 +100,85 @@ def _enable_ansi():
 
 _enable_ansi()
 
-ROOT = os.path.dirname(os.path.abspath(__file__))
 REQ = os.path.join(ROOT, "requirements")
 CONFIG = os.path.join(ROOT, "config.yaml")
-CONFIG_EXAMPLE = os.path.join(ROOT, "config.example.yaml")
+CONFIG_EXAMPLE = os.path.join(ROOT, edition.EXAMPLE_CONFIG)
 ENV_FILE = os.path.join(ROOT, ".env")
 MARKER = os.path.join(ROOT, ".wony_setup")
 VENV_DIR = os.path.join(ROOT, "venv")
 CREDENTIALS = os.path.join(ROOT, "credentials")
 GOOGLE_CREDENTIALS = os.path.join(CREDENTIALS, "google_credentials.json")
-WEB = os.path.join(ROOT, "web")
-WEB_INDEX = os.path.join(WEB, "dist", "index.html")
 
 # What the feature list shows as part of every install. The app keeps these on by
 # itself (helpers/config.ALWAYS_ON), so they are not written into enabled_modules.
 ALWAYS_ON = ["weather and everyday basics"]
 
 
-# key, label, requirement files, config module (None = run-mode/enhancement),
-# default, description, external setup still needed.
-FEATURES = [
-    {
-        "key": "voice",
-        "label": "Voice — talk to Wony and hear it answer",
-        "reqs": ["voice.txt"],
-        "module": None,
-        "default": False,
-        "desc": "Speech in and out, done on this PC: nothing you say is sent anywhere.",
-        "needs": "Downloads speech models now (0.5 to 1.5 GB, a few minutes). Uses an NVIDIA graphics card if you have one, otherwise the processor.",
-    },
-    {
-        "key": "wakeword",
-        "label": "Wake word — hands-free 'hey jarvis'",
-        "reqs": ["wakeword.txt"],
-        "module": None,
-        "default": False,
-        "desc": "Start a conversation by voice with no key press.",
-        "needs": "Needs Voice. The built-in phrases work straight away; training your own is for developers (docs/developers.md).",
-    },
-    {
-        "key": "tray",
-        "label": "Tray icon and chat page (recommended)",
-        "reqs": ["tray.txt", "server.txt"],
-        "module": None,
-        "default": True,
-        "desc": "Wony runs in the background with an icon near the clock, and you chat with it in your browser.",
-        "needs": "Nothing — setup downloads the chat page for you. Start Wony by double-clicking Wony.bat.",
-    },
-    {
-        "key": "maps",
-        "label": "Maps & places",
-        "reqs": ["maps.txt"],
-        "module": "maps",
-        "default": True,
-        "desc": "Places near you and travel times. Free through OpenStreetMap.",
-        "needs": "Nothing for the basics. A Google Maps key (needs a billing account) adds "
-        "ratings, open-now, live traffic and public transport — setup explains.",
-    },
-    {
-        "key": "web",
-        "label": "Web search and page reading",
-        "reqs": ["web.txt"],
-        "module": "web",
-        "default": True,
-        "desc": "Search the web and read pages.",
-        "needs": "Works out of the box (DuckDuckGo). Setup can add a Tavily key for better results.",
-    },
-    {
-        "key": "browser",
-        "label": "Web browsing (opens pages and clicks for you)",
-        "reqs": ["browser.txt"],
-        "module": None,
-        "default": False,
-        "desc": "\"Go to this page, open the Specs tab, find the battery size.\" Needs Web search.",
-        "needs": "Uses Edge or Chrome if installed, otherwise downloads a small browser "
-        "(~100 MB). Logged out only: no sign-ins, purchases or downloads.",
-    },
-    {
-        "key": "scheduler",
-        "label": "Timers, alarms & reminders",
-        # Its deps ship in core.txt — every install needs a working timer.
-        "reqs": ["core.txt"],
-        "module": "scheduler",
-        "default": True,
-        "desc": "Timers and alarms that survive restarts, and can run another job when they fire.",
-        "needs": "",
-    },
-    {
-        "key": "system",
-        "label": "Computer health (battery, disk, memory)",
-        "reqs": ["system.txt"],
-        "module": "system",
-        "default": False,
-        "desc": "Report battery level, free disk space, memory and network status.",
-        "needs": "",
-    },
-    {
-        "key": "pc",
-        "label": "PC controls (volume, brightness, Wi-Fi, Bluetooth, the player)",
-        "reqs": ["pc.txt"],
-        "module": "pc",
-        "default": True,
-        "desc": "Say 'turn it down', 'brightness to 40', 'pause the music' or 'Wi-Fi off'.",
-        "needs": "Windows only. Wi-Fi and Bluetooth only switch when you ask at this computer.",
-    },
-    {
-        "key": "tasks",
-        "label": "Google Tasks",
-        "reqs": ["google.txt"],
-        "module": "tasks",
-        "default": False,
-        "desc": "Your to-do list with due dates, in your Google account.",
-        "needs": "The same Google OAuth client file as Gmail — setup asks for it and signs "
-        "you in. Changing tasks stays off until you allow it.",
-    },
-    {
-        "key": "outlook",
-        "label": "Outlook mail",
-        "reqs": ["microsoft.txt"],
-        "module": "outlook",
-        "default": False,
-        "desc": "Read, search and watch your Outlook or Hotmail inbox.",
-        "needs": "A Microsoft account — setup signs you in. Sending stays off until you allow it.",
-    },
-    {
-        "key": "outlook_calendar",
-        "label": "Outlook Calendar",
-        "reqs": ["microsoft.txt"],
-        "module": "outlook_calendar",
-        "default": False,
-        "desc": "Read events, check availability, find free slots on your Microsoft calendar.",
-        "needs": "A Microsoft account — setup signs you in. Writing stays off until you allow it.",
-    },
-    {
-        "key": "todo",
-        "label": "Microsoft To Do",
-        "reqs": ["microsoft.txt"],
-        "module": "todo",
-        "default": False,
-        "desc": "Your to-do list with due dates, in your Microsoft account.",
-        "needs": "A Microsoft account. Changing tasks stays off until you allow it.",
-    },
-    {
-        "key": "onedrive",
-        "label": "OneDrive",
-        "reqs": ["microsoft.txt"],
-        "module": "onedrive",
-        "default": False,
-        "desc": "Find and read your OneDrive files; create documents and edit Excel sheets.",
-        "needs": "A Microsoft account. Read only until you allow changes.",
-    },
-    {
-        "key": "vault",
-        "label": "Notes folder (Obsidian / Markdown)",
-        "reqs": [],
-        "module": "vault",
-        "default": False,
-        "desc": "Read, search and add to a folder of Markdown notes. Stays on this computer.",
-        "needs": "The folder's path, which setup asks for. Adding to notes stays off until you allow it.",
-    },
-    {
-        "key": "notes",
-        # Stored in wony.db next to everything else — nothing to install.
-        "reqs": [],
-        "label": "Shopping & todo lists",
-        "module": "notes",
-        "default": True,
-        "desc": "Keep written lists by voice: add an item, read one back, tick it off.",
-        "needs": "",
-    },
-    {
-        "key": "routines",
-        # Stored in wony.db, and made of other modules' jobs — nothing to install.
-        "reqs": [],
-        "label": "Routines & morning briefing",
-        "module": "routines",
-        "default": True,
-        "desc": "Named sets of steps you run by name. Ships with a briefing you can rewrite.",
-        "needs": "",
-    },
-    {
-        "key": "spotify",
-        "label": "Spotify playback control",
-        "reqs": [],
-        "module": "spotify",
-        "default": False,
-        "desc": "Play, pause, skip, search, set volume.",
-        "needs": "An app at developer.spotify.com/dashboard — setup asks for its ID and "
-        "secret, then signs you in.",
-    },
-    {
-        "key": "gmail",
-        "label": "Gmail (read / search / monitor)",
-        "reqs": ["google.txt"],
-        "module": "gmail",
-        "default": False,
-        "desc": "Read, search and watch your inbox.",
-        "needs": "A Google OAuth client file (Google Cloud Console) — setup asks for it and "
-        "signs you in. Sending stays off until you allow it.",
-    },
-    {
-        "key": "calendar",
-        "label": "Google Calendar",
-        "reqs": ["google.txt"],
-        "module": "calendar",
-        "default": False,
-        "desc": "Read events, check availability, find free slots.",
-        "needs": "The same Google OAuth client file as Gmail — setup asks for it and signs "
-        "you in. Writing stays off until you allow it.",
-    },
-    {
-        "key": "drive",
-        "label": "Google Drive, Docs & Sheets",
-        "reqs": ["google.txt"],
-        "module": "drive",
-        "default": False,
-        "desc": "Find and read your Drive files; create and edit Docs and Sheets.",
-        "needs": "The same Google OAuth client file as Gmail. Read only until you allow changes.",
-    },
-    {
-        "key": "contacts",
-        "label": "Google Contacts",
-        "reqs": ["google.txt"],
-        "module": "contacts",
-        "default": False,
-        "desc": "Look people up, and email or invite them by name.",
-        "needs": "The same Google OAuth client file as Gmail. Read only until you allow changes.",
-    },
-    {
-        "key": "phone",
-        "label": "Phone calls",
-        "reqs": [],
-        "module": "phone",
-        "default": False,
-        "desc": "Say 'call Tom': Phone Link opens with his number, you press Call.",
-        "needs": "A Google account with Contacts (where the numbers come from), and "
-        "Windows' Phone Link app with your phone connected. Numbers never go to the AI.",
-    },
-    {
-        "key": "screen",
-        "label": "Screen reading",
-        "reqs": ["screen.txt"],
-        "module": "screen",
-        "default": False,
-        "desc": "Answer questions about the front window. Its screenshot goes to your AI provider.",
-        "needs": "",
-    },
-    {
-        "key": "desktop",
-        "label": "Desktop control (apps, windows, clipboard)",
-        "reqs": ["desktop.txt"],
-        "module": "desktop",
-        "default": False,
-        "desc": "Open apps and games, manage windows, read/write clipboard, read and write files.",
-        "needs": "Typing, clicking and writing files stay off until you allow them in Settings.",
-    },
-    {
-        "key": "home_assistant",
-        "label": "Home Assistant (whole-house control)",
-        "reqs": [],
-        "module": "home_assistant",
-        "default": False,
-        "desc": "Control lights, blinds, thermostats, locks, scenes and scripts.",
-        "needs": "A long-lived access token from your Home Assistant profile → Security — "
-        "setup asks for it and for the address. Locks and the garage stay off "
-        "until you allow them.",
-    },
-    {
-        "key": "telegram",
-        "label": "Telegram (message Wony from your phone)",
-        "reqs": [],
-        "module": "telegram",
-        "default": False,
-        "desc": "Chat with Wony from Telegram, and get timers, reminders and alerts there too.",
-        "needs": "A bot token from @BotFather in Telegram. Settings → Telegram then "
-        "shows a pairing code to send your bot. Works only while Wony is running "
-        "on this computer, and Telegram can see the conversation.",
-    },
-    {
-        "key": "mcp",
-        "label": "Extra tools from other programs (MCP servers)",
-        "reqs": ["mcp.txt"],
-        "module": "mcp",
-        "default": False,
-        "desc": "Plug in tools made by others, such as Notion or GitHub. For people who already know what an MCP server is.",
-        "needs": "Add servers by asking Wony, e.g. \"add an MCP server called filesystem\".",
-    },
-    {
-        "key": "semantic",
-        "label": "Better memory (find things by meaning)",
-        "reqs": ["semantic.txt"],
-        "module": None,
-        "default": False,
-        "desc": "Finds past conversations, your documents and notes by what they mean, not only by exact words. Needed to search documents.",
-        "needs": "Downloads a small model the first time it is used.",
-    },
-    {
-        "key": "shazam",
-        "label": "Song recognition (Shazam)",
-        "reqs": ["shazam.txt"],
-        "module": "shazam",
-        "default": False,
-        "desc": "Identify the song currently playing.",
-        "needs": "",
-    },
-]
+# ── This edition's own features and steps ─────────────────────────────────────
 
-# Representative import per feature — used to detect what's already installed.
-PROBE = {
-    "voice": "kokoro_onnx",
-    "wakeword": "openwakeword",
-    "tray": "pystray",
-    "web": "ddgs",
-    "browser": "playwright",
-    "scheduler": "apscheduler",
-    "gmail": "googleapiclient",
-    "calendar": "googleapiclient",
-    "drive": "googleapiclient",
-    "contacts": "googleapiclient",
-    "tasks": "googleapiclient",
-    "outlook": "msal",
-    "outlook_calendar": "msal",
-    "todo": "msal",
-    "onedrive": "msal",
-    "screen": "winrt.windows.media.ocr",
-    "desktop": "pyautogui",
-    "mcp": "mcp",
-    "semantic": "fastembed",
-    "shazam": "shazamio",
-    "system": "psutil",
-    "pc": "winrt.windows.devices.radios",
-}
+
+class _Core:
+    """This file's names, for installer/<edition>.py. Looked up when used, so what
+    a test replaces here is replaced there too."""
+
+    def __getattr__(self, name):
+        try:
+            return globals()[name]
+        except KeyError:
+            raise AttributeError(name) from None
+
+
+_CORE = _Core()
+
+
+def _own(function):
+    """A step from installer/<edition>.py, callable like one of this file's."""
+    def step(*args, **kwargs):
+        return function(_CORE, *args, **kwargs)
+
+    step.__doc__ = function.__doc__
+    return step
+
+
+if edition.is_panel():
+    from installer import panel as _steps
+
+    step_device = _own(_steps.step_device)
+    step_autostart = _own(_steps.step_autostart)
+    install_screen = _own(_steps.install_screen)
+    _remove_old_build = _own(_steps._remove_old_build)
+else:
+    from installer import pc as _steps
+
+    _check_windows_location = _own(_steps._check_windows_location)
+    step_phone = _own(_steps.step_phone)
+    step_desktop = _own(_steps.step_desktop)
+    step_vault = _own(_steps.step_vault)
+    step_mcp = _own(_steps.step_mcp)
+    step_voice = _own(_steps.step_voice)
+    _fine_tune_voice = _own(_steps._fine_tune_voice)
+    _ask_push_to_talk = _own(_steps._ask_push_to_talk)
+    step_startup = _own(_steps.step_startup)
+    set_wake_word_config = _own(_steps.set_wake_word_config)
+    _wsl_path = _own(_steps._wsl_path)
+    cmd_wakeword = _own(_steps.cmd_wakeword)
+    _npm = _own(_steps._npm)
+    _node_too_old = _own(_steps._node_too_old)
+    _web_built = _own(_steps._web_built)
+    build_web = _own(_steps.build_web)
+    _ensure_browser = _own(_steps._ensure_browser)
+    _dist_installed = _own(_steps._dist_installed)
+    _has_nvidia_gpu = _own(_steps._has_nvidia_gpu)
+    _ensure_wony_exe = _own(_steps._ensure_wony_exe)
+    _ensure_gpu_onnxruntime = _own(_steps._ensure_gpu_onnxruntime)
+    _finish_pc_packages = _own(_steps._finish_pc_packages)
+    cmd_update = _own(_steps.cmd_update)
+
+FEATURES = _steps.FEATURES
+PROBE = _steps.PROBE
+step_location = _own(_steps.step_location)
+_setup_ollama = _own(_steps.setup_ollama)
+next_steps = _own(_steps.next_steps)
 
 
 def c(text, code):
@@ -719,7 +479,7 @@ def choose_env():
 
 
 def ensure_dirs():
-    for d in ("credentials", "models", "logs"):
+    for d in edition.pick(("credentials", "models", "logs"), ("credentials", "logs")):
         p = os.path.join(ROOT, d)
         if not os.path.isdir(p):
             os.makedirs(p, exist_ok=True)
@@ -963,11 +723,11 @@ def configure(chosen):
     section("Connecting your services")
     if not interactive():
         note("This terminal cannot ask questions — no keys or sign-ins were set up.")
-        return ["Keys and sign-ins: run 'python setup.py configure' in a terminal."]
+        return [f"Keys and sign-ins: run '{SETUP} configure' in a terminal."]
 
     note("Press Enter to skip a question or keep the answer in [brackets].")
-    note("Run 'python setup.py configure' to come back to this at any time.")
-    note("Everything asked here is also on the Settings page.")
+    note(f"Run '{SETUP} configure' to come back to this at any time.")
+    note(f"Everything asked here is also on the Settings {edition.pick('page', 'screen')}.")
 
     env = env_values()
     step_assistant()
@@ -1001,6 +761,10 @@ def configure(chosen):
         step_voice(keys)
     if "tray" in keys:
         step_startup()
+    if edition.is_panel():
+        step_device(keys)
+        if "kiosk" in keys:
+            step_autostart()
     return pending
 
 
@@ -1019,14 +783,30 @@ def step_assistant():
     )
     ask_setting("assistant.personality")
     ask_setting("assistant.proactive.enabled")
-    ask_setting("assistant.quiet.hours")
-    ask_setting("assistant.quiet.during_focus")
+    # The panel says nothing out loud: quiet hours matter only for Telegram,
+    # and are asked with it.
+    if edition.is_pc():
+        ask_setting("assistant.quiet.hours")
+        ask_setting("assistant.quiet.during_focus")
     ask_setting("assistant.memory.learn_from_my_data")
 
 
 # ── AI provider ───────────────────────────────────────────────────────────────
 
-_OLLAMA_TAGS = "http://127.0.0.1:11434/api/tags"
+_OLLAMA_PORT = "11434"
+_OLLAMA_LOCAL = f"http://127.0.0.1:{_OLLAMA_PORT}"
+
+
+def _ollama_url(address):
+    """The server's address as the Ollama client will call it: "" is this device,
+    a bare "192.168.1.20" gets Ollama's port, and an address with a scheme is
+    taken as typed (https://host means port 443)."""
+    address = address.strip().rstrip("/")
+    if not address:
+        return _OLLAMA_LOCAL
+    if "://" in address:
+        return address
+    return f"http://{address}" if ":" in address.rsplit("]", 1)[-1] else f"http://{address}:{_OLLAMA_PORT}"
 
 
 def check_anthropic(key):
@@ -1064,7 +844,7 @@ def _offer_smarter_answers():
 
     if smarter_services():
         ask_setting("ai.smarter_answers")
-    elif config_value("ai.provider") == "ollama":
+    elif edition.is_pc() and config_value("ai.provider") == "ollama":
         note(
             "Tip: a small model on this PC can hand a hard question to Claude or Gemini — "
             "only after you say yes each time. Add a key under Settings → AI to switch that on."
@@ -1077,7 +857,10 @@ def _choose_provider(env, pending):
         [
             ("Anthropic (Claude) — paid, best answers, not used to train their models", "anthropic"),
             ("Google Gemini — free tier reviewed and used to train Google's models; a paid key isn't", "gemini"),
-            ("Ollama — runs on this computer, no key, nothing leaves this PC, slower", "ollama"),
+            (edition.pick(
+                "Ollama — runs on this computer, no key, nothing leaves this PC, slower",
+                "Ollama — runs on this Pi or another machine of yours, no key, nothing goes to a cloud",
+            ), "ollama"),
             ("Decide later", ""),
         ],
         default=_ai_default(env),
@@ -1086,7 +869,7 @@ def _choose_provider(env, pending):
         pending.append("AI provider: none chosen — Wony cannot answer until one is set.")
         return
     if provider == "ollama":
-        _setup_ollama(pending)
+        _setup_ollama(env, pending)
         return
 
     variable, where, check = _AI_PROVIDERS[provider]
@@ -1107,40 +890,17 @@ def _ai_default(env):
     return {"anthropic": 1, "gemini": 2, "ollama": 3}.get(provider, 1)
 
 
-def _ollama_models():
-    """Model names Ollama holds locally, or None when it is not running."""
+def _ollama_models(url=_OLLAMA_LOCAL):
+    """Model names the server at `url` holds, or None when it does not answer."""
     import json
 
-    status, body = http_request(_OLLAMA_TAGS, timeout=5)
+    status, body = http_request(url + "/api/tags", timeout=5)
     if status != 200:
         return None
     try:
         return [model.get("name", "") for model in json.loads(body).get("models", [])]
     except ValueError:
         return []
-
-
-def _setup_ollama(pending):
-    models = _ollama_models()
-    if models is None:
-        warn("Ollama is not running on this computer.")
-        note("Install it from ollama.com, then run:  ollama pull llama3.1")
-        pending.append("Ollama: not running — install it, then: ollama pull llama3.1")
-    elif not models:
-        warn("Ollama is running but has no models downloaded.")
-        pending.append("Ollama: no model downloaded — run: ollama pull llama3.1")
-
-    if models:
-        model = choose(
-            "Which model should Wony use?", [(name, name) for name in models]
-        )
-    else:
-        model = ask(
-            "Model to use once you have pulled it",
-            config_value("ai.ollama_model", "llama3.1"),
-        )
-    write_config({"ai.provider": "ollama", "ai.ollama_model": model})
-    ok(f"Ollama will answer with {model}.")
 
 
 # ── Web search ────────────────────────────────────────────────────────────────
@@ -1190,35 +950,6 @@ def step_maps(env):
     if key:
         env_set({"GOOGLE_MAPS_API_KEY": key})
     ask_setting("modules.maps.travel_mode")
-
-
-def step_location():
-    """Weather and "near me" both start from where this computer is."""
-    section("Where you are")
-    _check_windows_location()
-    ask_setting("assistant.home_address")
-
-
-def _check_windows_location():
-    """Wi-Fi-level location needs a Windows privacy switch most people never flip."""
-    if os.name != "nt":
-        return
-    repo_on_path()
-    try:
-        from helpers.location import windows_status
-
-        status = windows_status()
-    except Exception as e:
-        status = f"unavailable ({e})"
-    if status.startswith("on"):
-        ok(f"Windows location is {status}.")
-        return
-    warn(f"Windows location is {status}.")
-    note("Settings -> Privacy & security -> Location: turn on 'Location services' and")
-    note("'Let desktop apps access your location'. Without it Wony uses your home")
-    note("address, or guesses from your internet connection (roughly the city).")
-    if confirm("Open that Settings page now?", default=True):
-        os.startfile("ms-settings:privacy-location")  # type: ignore[attr-defined]
 
 
 def step_web(env):
@@ -1277,7 +1008,7 @@ def step_spotify(env, pending):
     env_set({"SPOTIFY_CLIENT_ID": client_id, "SPOTIFY_CLIENT_SECRET": secret})
 
     if not confirm("Sign in to Spotify now? This opens your browser.", default=True):
-        pending.append("Spotify: not signed in — run 'python setup.py configure'.")
+        pending.append(f"Spotify: not signed in — run '{SETUP} configure'.")
         return
     _spotify_sign_in(pending)
 
@@ -1293,7 +1024,7 @@ def _spotify_sign_in(pending):
         ok("Spotify signed in.")
     except Exception as e:
         warn(f"Spotify sign-in did not finish: {e}")
-        pending.append("Spotify: sign-in unfinished — run 'python setup.py configure'.")
+        pending.append(f"Spotify: sign-in unfinished — run '{SETUP} configure'.")
 
 
 # ── Google (Gmail and Calendar) ───────────────────────────────────────────────
@@ -1324,7 +1055,8 @@ def _google_steps(keys):
 _GOOGLE_SIGN_IN_NOTES = (
     "Google will say it 'hasn't verified this app'. It is your own app: click",
     "Advanced, then continue. Once the app is published (step 3) you sign in once",
-    "per account.",
+    "per account."
+    + edition.pick("", " The browser opens on the panel with a keyboard and closes itself."),
 )
 
 
@@ -1370,7 +1102,7 @@ def step_google(keys, pending):
     if confirm("Sign in to your Google account now? This opens your browser.", default=True):
         _google_sign_in(pending)
     else:
-        pending.append("Google: not signed in — run 'python setup.py configure'.")
+        pending.append(f"Google: not signed in — run '{SETUP} configure'.")
 
 
 def _install_google_credentials(keys):
@@ -1469,7 +1201,7 @@ def step_microsoft(keys, pending):
     if confirm("Sign in to your Microsoft account now? This opens your browser.", default=True):
         _microsoft_sign_in(pending)
     else:
-        pending.append("Microsoft: not signed in — run 'python setup.py configure'.")
+        pending.append(f"Microsoft: not signed in — run '{SETUP} configure'.")
 
 
 def _microsoft_sign_in(pending):
@@ -1563,190 +1295,19 @@ def step_telegram(env, pending):
     )
     if token:
         env_set({"TELEGRAM_BOT_TOKEN": token})
-        note("Once Wony is running, Settings → Telegram shows a code. Send it to your bot to connect.")
+        note(f"Once Wony is running, Settings → Telegram{edition.pick('', ' on the screen')} shows a code. "
+             "Send it to your bot to connect.")
         ask_setting("modules.telegram.forward_notifications")
+        if edition.is_panel():
+            ask_setting("assistant.quiet.hours")
     else:
         pending.append("Telegram: no bot token yet.")
-
-
-def step_phone():
-    section("Phone calls")
-    note("Calls need two things besides this feature:")
-    note("  1. Google Contacts (ticked above) — that is where the numbers come from.")
-    note("     An Android phone already keeps its contacts there.")
-    note("  2. Phone Link — open it from the Start menu and connect your phone, then")
-    note("     Windows Settings → Apps → Default apps → Phone Link → set TEL to Phone Link.")
-    note("Wony opens Phone Link with the number filled in; you press Call.")
 
 
 def step_working_day():
     section("Your working day")
     ask_setting("modules.calendar.work_start_hour")
     ask_setting("modules.calendar.work_end_hour")
-
-
-def step_desktop():
-    section("Desktop control")
-    gate(
-        "May Wony type, click and write to the clipboard? (off: it can only look)",
-        "modules.desktop.allow_actions",
-    )
-    ask_setting("modules.desktop.share_window_title")
-
-
-def step_vault():
-    section("Notes folder")
-    ask_setting("modules.vault.path")
-    gate(
-        "May Wony add to your notes? (off: it can read and search them)",
-        "modules.vault.allow_write",
-    )
-
-
-def step_mcp():
-    section("MCP tool servers")
-    gate(
-        "May Wony start MCP servers itself? These are programs that run on this "
-        "computer (off: it tells you the command instead)",
-        "modules.mcp.allow_install",
-    )
-
-
-def step_voice(keys):
-    section("Voice")
-    ask_setting("voice.tts_voice")
-    ask_setting("voice.speed")
-    ask_setting("voice.volume")
-    # Ticking the wake word in the checklist is asking for it, so Enter means yes.
-    wake = "wakeword" in keys and ask_setting("voice.wake_word.enabled", default=True)
-    if wake:
-        ask_setting("voice.wake_word.phrase")
-    # Pausing other apps' media uses System Media Transport Controls, which
-    # only Windows has — elsewhere the setting is a no-op, so don't ask.
-    if os.name == "nt":
-        gate(
-            "Pause your music and videos while Wony talks or listens?",
-            "voice.media_pause.enabled",
-        )
-    if confirm("Fine-tune the microphone, hotkey and timing?", default=False):
-        _fine_tune_voice(wake)
-
-
-def _fine_tune_voice(wake):
-    ask_setting("voice.input_device")
-    ask_setting("voice.output_device")
-    _ask_push_to_talk()
-    ask_setting("voice.stt.silence_ms")
-    if ask_setting("voice.conversation.enabled"):
-        ask_setting("voice.conversation.follow_up_timeout")
-    ask_setting("voice.barge_in.enabled")
-    if wake:
-        ask_setting("voice.wake_word.threshold")
-    ask_setting("models.preload")
-
-
-def _ask_push_to_talk():
-    """Enter keeps the saved key, so switching it off takes a word."""
-    repo_on_path()
-    from helpers import settings
-
-    key = "voice.hotkeys.push_to_talk"
-    field = settings.describe_field(key)
-    _show_help(field)
-    answer = ask(f"{field['label']} (type off to switch it off)", field["value"] or "")
-    settings.apply({key: "" if answer.lower() == "off" else answer})
-
-
-def step_startup():
-    section("When Wony starts")
-    ask_setting("tray.notify_on_ready")
-    ask_setting("tray.open_browser_on_start")
-    if os.name != "nt":
-        return
-    if not confirm("Start Wony automatically when you log in?", default=False):
-        return
-    command = [sys.executable, os.path.join(ROOT, "wony.py"), "autostart", "install"]
-    if subprocess.call(command) != 0:
-        warn("Autostart was not installed — start Wony from Wony.bat instead.")
-
-
-def set_wake_word_config(phrase, threshold=0.5):
-    """Switch the wake word on for `phrase`. Wony finds models/<phrase>.onnx
-    from the phrase itself (helpers/wakeword.custom_model_path)."""
-    write_config({
-        "voice.wake_word.enabled": True,
-        "voice.wake_word.phrase": phrase,
-        "voice.wake_word.threshold": threshold,
-    })
-    print(c(f'  ✓ voice.wake_word.phrase = "{phrase}" in config.yaml', "32"))
-
-
-def _wsl_path(windows_path):
-    """D:\\Projekty\\Wony\\x → /mnt/d/Projekty/Wony/x, so the training command
-    printed below is this machine's, not the one it was written on."""
-    drive, rest = os.path.splitdrive(os.path.abspath(windows_path))
-    if not drive:
-        return windows_path.replace("\\", "/")
-    return f"/mnt/{drive[0].lower()}{rest.replace(os.sep, '/')}"
-
-
-def cmd_wakeword():
-    """Guided flow for a custom wake word: pick a phrase, optionally record
-    real samples of it, wire config.yaml, print the training command. The
-    multi-hour training itself always runs separately (WSL/Colab) — this
-    only handles the parts that are quick and local."""
-    import importlib.util
-
-    print(c("\n  Custom wake word", "1;36"))
-    print("  " + "-" * 50)
-    if (
-        importlib.util.find_spec("sounddevice") is None
-        or importlib.util.find_spec("openwakeword") is None
-    ):
-        print(c("  Voice + Wake word aren't installed yet.", "33"))
-        print("  Run 'python setup.py', select them, then come back to this command.")
-        return
-
-    phrase = input("  Phrase to train [hey wony]: ").strip() or "hey wony"
-    stem = re.sub(r"[^a-z0-9]+", "_", phrase.lower()).strip("_") or "wake_word"
-
-    print(
-        c("\n  Recording yourself saying it (optional, but the single best thing", "1")
-    )
-    print("  you can do for accuracy — training also works with none at all).")
-    count = input("  How many clips to record now? [15, 0 to skip]: ").strip()
-    count = int(count) if count.isdigit() else 15
-    if count > 0:
-        subprocess.call(
-            [
-                sys.executable,
-                os.path.join(ROOT, "training", "record_wake_word.py"),
-                phrase,
-                "--count",
-                str(count),
-            ]
-        )
-
-    set_wake_word_config(phrase, threshold=0.5)
-
-    print(
-        c(
-            "\n  Next: train the model (see training/train_hey_wony.sh header comment,",
-            "1",
-        )
-    )
-    print(c("  or the notebook, for the full walkthrough):", "1"))
-    print(
-        f'    1. Set WAKE_PHRASE = "{phrase}" at the top of the training script/notebook.'
-    )
-    print(f"    2. WSL:   bash {_wsl_path(os.path.join(ROOT, 'training', 'train_hey_wony.sh'))}")
-    print(
-        "       Colab: open training/train_hey_wony.ipynb, Runtime -> GPU, run all cells."
-    )
-    print(
-        f"  Recorded clips and config.yaml are already in place. Model lands at models/{stem}.onnx."
-    )
-    print("  When it's done: python wony.py doctor")
 
 
 def prune_config():
@@ -1809,122 +1370,6 @@ def apply_enabled_modules(chosen):
 
 # ── The web UI (a built artifact, not a Python package) ───────────────────────
 
-# Vite refuses to run below this, and the Node that ships with a distro is
-# often older.
-NODE_MIN = "Node 20.19+ (or 22.12+)"
-NODE_INSTALL = "nodejs.org, or your package manager"
-BUILD_BY_HAND = "cd web && npm install && npm run build"
-
-
-def _npm():
-    """Path to npm, or "" when Node is not installed."""
-    import shutil
-
-    return shutil.which("npm") or ""
-
-
-def _node_too_old():
-    """The version string when node is present but too old to build with,
-    otherwise "" (which also covers "cannot tell")."""
-    try:
-        version = subprocess.check_output(
-            ["node", "--version"], text=True, stderr=subprocess.DEVNULL
-        ).strip()
-    except Exception:
-        return ""
-    match = re.match(r"v(\d+)\.(\d+)", version)
-    if not match:
-        return ""
-    major, minor = int(match.group(1)), int(match.group(2))
-    # Vite's own range: ^20.19 || >=22.12.
-    supported = major > 22 or (major == 22 and minor >= 12) or (major == 20 and minor >= 19)
-    return "" if supported else version
-
-
-def _web_built() -> bool:
-    """True when web/dist/index.html exists *and* has content.
-
-    Existence alone is not enough: a build killed partway through (running out
-    of memory is the usual way) leaves a zero-byte index.html behind. That file
-    passes an isfile() check, so setup calls the build done and skips it forever
-    after, while the server happily serves `200 OK` with an empty body — a blank
-    page, with no error anywhere to explain it.
-    """
-    try:
-        return os.path.getsize(WEB_INDEX) > 0
-    except OSError:
-        return False
-
-
-def build_web(chosen, refresh=False):
-    """Put the web chat UI in place, and return what is still missing.
-
-    This is the one gap the app cannot report itself: without web/dist the API
-    still answers every request, so the browser gets a working server that has
-    decided the page does not exist ({"detail":"Not found"}). web/dist is not
-    in the repo, so a fresh clone never has one.
-
-    The ready-made page from GitHub comes first, so nobody needs Node.js; a
-    local build is for changes to the page itself, or when there is none.
-    refresh: replace an existing page without asking (setup.py update).
-    """
-    if not any(f["key"] == "tray" for f in chosen):
-        return []
-
-    section("The web chat UI")
-    built = _web_built()
-    if built and not refresh:
-        note("Already in place (web/dist).")
-        if not (interactive() and confirm("Fetch it again?", default=False)):
-            return []
-
-    repo_on_path()
-    from helpers.updates import download_web_ui
-
-    problem = download_web_ui(os.path.join(WEB, "dist"))
-    if not problem and _web_built():
-        ok("downloaded the web chat page.")
-        return []
-    note(f"Building it here instead: {problem}.")
-
-    npm = _npm()
-    if not npm:
-        if built:
-            note("Keeping the page that was already there.")
-            return []
-        warn("No ready-made page could be fetched, and Node.js is not installed to build one.")
-        note("Check the internet connection and run install.bat again.")
-        return ["Web UI: not in place — run install.bat again once you are online."]
-
-    outdated = _node_too_old()
-    if outdated:
-        warn(f"Node {outdated} is older than the build needs ({NODE_MIN}).")
-        note(f"Upgrade from {NODE_INSTALL}.")
-
-    note("This downloads the UI's packages — it takes a few minutes.")
-    for step in (["install"], ["run", "build"]):
-        print(c("    $ npm " + " ".join(step), "90"))
-        if subprocess.call([npm] + step, cwd=WEB) != 0:
-            warn(f"'npm {' '.join(step)}' failed — the web UI will not load.")
-            note(
-                "A machine with little RAM usually runs out of memory here: add swap, "
-                "or build elsewhere and copy web/dist across."
-            )
-            return [f"Web UI: build failed — {BUILD_BY_HAND}"]
-
-    if _web_built():
-        ok("built web/dist — the chat UI has something to show.")
-        return []
-    if os.path.isfile(WEB_INDEX):
-        warn("The build left web/dist/index.html empty — the page will be blank.")
-        note(
-            "That is what a build killed partway through looks like: add swap, or "
-            "build elsewhere and copy web/dist across."
-        )
-        return [f"Web UI: web/dist/index.html is empty — {BUILD_BY_HAND}"]
-    warn("The build finished but web/dist/index.html is not there.")
-    return [f"Web UI: build produced no web/dist/index.html — {BUILD_BY_HAND}"]
-
 
 # ── Install ─────────────────────────────────────────────────────────────────────
 
@@ -1936,7 +1381,8 @@ def install(chosen):
     else:
         print(c("\n  Installing core...", "1;36"))
         if run_pip(["-r", os.path.join(REQ, "core.txt")]) != 0:
-            print(c("  ✗ The basic install failed. Check your internet connection, then double-click install.bat again.", "31"))
+            print(c("  ✗ The basic install failed. Check your internet connection, then "
+                    f"{edition.pick('double-click install.bat', 'run ./wony.sh setup')} again.", "31"))
             print(c("    If it keeps failing, the lines above say why.", "90"))
             sys.exit(1)
 
@@ -1960,147 +1406,14 @@ def install(chosen):
             print(c(f"\n  Installing {f['label']} ({rf})...", "1;36"))
             if run_pip(["-r", os.path.join(REQ, rf)]) != 0:
                 print(c(f"  ✗ {rf} failed — continuing.", "31"))
-                problems.append(f"{f['label']}: installing {rf} failed — run install.bat again.")
-
-    _ensure_gpu_onnxruntime(chosen, new)
-    _ensure_wony_exe()
-    if any(f["key"] == "browser" for f in chosen):
-        _ensure_browser()
-
-    # Download Kokoro (TTS) + faster-whisper (STT) model files once here, then
-    # pre-render cached voice clips. Downloading now (interactive terminal,
-    # visible progress) means the runtime path loads with local_files_only=True
-    # and never touches the network again — see helpers/recognizer.py.
-    if any(f["key"] == "voice" for f in new):
-        for script in (
-            "download_kokoro.py",
-            "download_whisper.py",
-            "render_voice_clips.py",
-        ):
-            path = os.path.join(ROOT, "scripts", script)
-            if os.path.exists(path):
-                print(c(f"\n  Running {script}...", "1;36"))
-                if subprocess.call([sys.executable, path]) != 0:
-                    print(c(f"  ✗ {script} failed.", "31"))
-                    problems.append(
-                        f"Voice: {script} failed, so voice may not start — "
-                        "check the internet connection and run install.bat again."
-                    )
-    return problems
-
-
-def _ensure_browser():
-    """Edge or Chrome serve as-is; without either, fetch Playwright's own
-    headless Chromium so browsing works at all."""
-    probe = (
-        "from playwright.sync_api import sync_playwright\n"
-        "with sync_playwright() as p:\n"
-        "    for o in ({'channel': 'msedge'}, {'channel': 'chrome'}, {}):\n"
-        "        try:\n"
-        "            p.chromium.launch(headless=True, **o).close(); raise SystemExit(0)\n"
-        "        except SystemExit: raise\n"
-        "        except Exception: pass\n"
-        "raise SystemExit(1)\n"
-    )
-    if subprocess.call([sys.executable, "-c", probe], stderr=subprocess.DEVNULL) == 0:
-        print(c("  . a browser for web browsing is already there.", "90"))
-        return
-    print(c("\n  Downloading a small browser for web browsing (~100 MB)...", "1;36"))
-    if subprocess.call([sys.executable, "-m", "playwright", "install", "--only-shell", "chromium"]) != 0:
-        print(c("  ✗ browser download failed — run: python -m playwright install --only-shell chromium", "31"))
-
-
-def _dist_installed(name):
-    import importlib.metadata
-
-    try:
-        importlib.metadata.version(name)
-        return True
-    except importlib.metadata.PackageNotFoundError:
-        return False
-
-
-def _has_nvidia_gpu():
-    import shutil
-
-    return shutil.which("nvidia-smi") is not None
-
-
-def _ensure_wony_exe():
-    """Copy pythonw.exe → Wony.exe so Task Manager shows the process as 'Wony'."""
-    scripts = os.path.join(VENV_DIR, "Scripts")
-    src = os.path.join(scripts, "pythonw.exe")
-    dst = os.path.join(scripts, "Wony.exe")
-    if not os.path.isfile(src):
-        return
-    if os.path.isfile(dst):
-        return  # already done
-    try:
-        import shutil
-
-        shutil.copy2(src, dst)
-        print(c("  ✓ created venv/Scripts/Wony.exe (process display name)", "32"))
-    except Exception as e:
-        print(c(f"  ! Could not create Wony.exe: {e}", "33"))
-
-
-_ORT_GPU_SPEC = "onnxruntime-gpu<1.27"
-
-
-def _ensure_gpu_onnxruntime(chosen, new):
-    """Keep the GPU onnxruntime build when it makes sense; CPU everywhere else.
-
-    Other feature requirements (wakeword, semantic, screen) pull the plain CPU
-    `onnxruntime` package, which clobbers `onnxruntime-gpu`'s provider. When
-    voice is selected on a CUDA machine, reinstall the GPU build whenever the
-    CPU package has crept in. macOS has no CUDA build at all — never touch it.
-    """
-    if sys.platform == "darwin":
-        return
-    voice_selected = any(f["key"] == "voice" for f in chosen)
-    if not voice_selected:
-        return
-
-    if not _has_nvidia_gpu():
-        if any(f["key"] == "voice" for f in new):
-            print(
-                c(
-                    "  . No NVIDIA GPU detected — voice will run on CPU "
-                    "(fully supported, just slower).",
-                    "90",
+                problems.append(
+                    f"{f['label']}: installing {rf} failed — run "
+                    f"{edition.pick('install.bat', './wony.sh setup')} again."
                 )
-            )
-        return
 
-    voice_new = any(f["key"] == "voice" for f in new)
-    cpu_clobber = _dist_installed("onnxruntime") and _dist_installed("onnxruntime-gpu")
-    if not voice_new and not cpu_clobber:
-        return
-
-    print(c("\n  Securing GPU onnxruntime build...", "1;36"))
-    subprocess.call(
-        [
-            sys.executable,
-            "-m",
-            "pip",
-            "uninstall",
-            "-y",
-            "onnxruntime",
-            "onnxruntime-gpu",
-        ]
-    )
-    # onnxruntime-gpu's CUDA provider needs the whole CUDA 12 runtime (cudart,
-    # cuDNN, cuBLAS, cuFFT, cuRAND); the wheels supply it without a toolkit.
-    # --no-deps: the plain build would otherwise be pulled back in. The <1.27 pin
-    # is because 1.27 fails to load the CUDA provider against these wheels.
-    if run_pip(["--no-deps", _ORT_GPU_SPEC]) != 0 or run_pip(
-        ["-r", os.path.join(REQ, "voice-gpu.txt")]
-    ) != 0:
-        print(
-            c("  ✗ the GPU build did not install — falling back to CPU build.", "31")
-        )
-        subprocess.call([sys.executable, "-m", "pip", "uninstall", "-y", "onnxruntime-gpu"])
-        run_pip(["onnxruntime"])
+    if edition.is_pc():
+        _finish_pc_packages(chosen, new, problems)
+    return problems
 
 
 def verify_install(chosen):
@@ -2148,6 +1461,7 @@ def write_marker(use_venv):
         "python": sys.executable,
         "python_dir": os.path.dirname(os.path.abspath(sys.executable)),
         "venv": use_venv,
+        "edition": edition.NAME,
     }
     with open(MARKER, "w", encoding="utf-8") as fh:
         json.dump(data, fh, indent=2)
@@ -2160,31 +1474,13 @@ def show_pending(pending):
     print(c("  Still to finish:", "1"))
     for item in pending:
         print(f"     • {item}")
-    note("Come back to these with:  python setup.py configure")
+    note(f"Come back to these with:  {SETUP} configure")
 
 
 def run_doctor():
     """The app's own checklist — one report covering every module, so setup
     never grows a second opinion about what is working."""
     subprocess.call([sys.executable, os.path.join(ROOT, "wony.py"), "doctor"])
-
-
-def next_steps(chosen, use_venv, pending):
-    section("Done")
-    show_pending(pending)
-    tray = any(f["key"] == "tray" for f in chosen)
-    # The web UI is a built artifact, and a missing one is silent: the API
-    # answers fine and the browser is told the page does not exist.
-    if tray and not _web_built():
-        print(c("\n  The web page is missing: ", "1") + "run install.bat again once you are online.")
-
-    py = os.path.relpath(sys.executable, ROOT) if use_venv else "python"
-    # Matches install.bat's own closing line — one way to start Wony, not two
-    # different-looking instructions depending which door the user came in.
-    start = "Double-click Wony.bat" if tray else f"{py} wony.py text"
-    print(c("\n  Start Wony:  ", "1") + start)
-    print(c("  Check setup: ", "1") + f"{py} wony.py doctor")
-    print()
 
 
 # ── Main ─────────────────────────────────────────────────────────────────────────
@@ -2221,50 +1517,36 @@ def cmd_configure():
     Nothing is installed, so it works on whatever is already set up here."""
     _relaunch_under_setup_python()
     if not os.path.exists(CONFIG):
-        warn("Nothing is installed yet — run 'python setup.py' first.")
+        warn(f"Nothing is installed yet — run '{SETUP}' first.")
         return
     ensure_env()
     prune_config()
     _, detected = detect()
     pending = configure([f for f in FEATURES if f["key"] in detected])
-    # Nothing is installed here, so the UI is not built either — but it is
+    # Nothing is installed here, so the screen is not set up either — but it is
     # still the reason a finished-looking install shows nothing.
     if "tray" in detected and not _web_built():
         pending.append("Web UI: not in place — run install.bat again once you are online.")
+    if edition.is_panel() and "kiosk" in detected:
+        repo_on_path()
+        from helpers import screen
+
+        missing = screen.missing_packages()
+        if missing:
+            pending.append(f"Touch panel: system packages missing — {screen.install_command(missing)}")
     section("Done")
     show_pending(pending)
     print()
 
 
-def cmd_update():
-    """Bring an installed Wony up to the code now on disk. Asks nothing: the
-    tray's Update now runs it with no one at a terminal."""
-    _relaunch_under_setup_python()
-    section("Updating Wony")
-    _, detected = detect()
-    chosen = [f for f in FEATURES if f["key"] in detected]
-    failed = []
-    # Every feature already on, not only new ones: the new code may need a
-    # package its feature did not before. pip skips what is already satisfied.
-    for rf in ["core.txt"] + list(dict.fromkeys(rf for f in chosen for rf in f["reqs"])):
-        if os.path.exists(os.path.join(REQ, rf)) and run_pip(["-r", os.path.join(REQ, rf)]) != 0:
-            failed.append(rf)
-    _ensure_gpu_onnxruntime(chosen, [])
-    prune_config()
-    pending = build_web(chosen, refresh=True)
-    show_pending(pending + [f"Packages: {rf} failed to install" for rf in failed])
-    if failed:
-        sys.exit(1)
-
-
 def main():
-    if len(sys.argv) > 1 and sys.argv[1] == "wakeword":
+    if edition.is_pc() and len(sys.argv) > 1 and sys.argv[1] == "wakeword":
         cmd_wakeword()
         return
     if len(sys.argv) > 1 and sys.argv[1] == "configure":
         cmd_configure()
         return
-    if len(sys.argv) > 1 and sys.argv[1] == "update":
+    if edition.is_pc() and len(sys.argv) > 1 and sys.argv[1] == "update":
         cmd_update()
         return
 
@@ -2315,7 +1597,7 @@ def main():
     prune_config()
     apply_enabled_modules(chosen)
     verify_install(chosen)
-    pending += build_web(chosen)
+    pending += edition.pick(build_web, install_screen)(chosen)
     # Before the questions: the marker unlocks wony.py, which the autostart
     # step runs, and the sign-in steps import what was just installed.
     write_marker(use_venv)
