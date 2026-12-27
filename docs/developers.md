@@ -1,16 +1,47 @@
 # Wony for developers
 
-The [README](../README.md) is for someone who wants the assistant to work. This
-file is for someone changing it. Engineering rules live in
-[CLAUDE.md](../CLAUDE.md); read that first.
+The [README](../README.md) (PC) and [panel.md](panel.md) (Raspberry Pi panel) are
+for someone who wants the assistant to work. This file is for someone changing
+it. Engineering rules live in [CLAUDE.md](../CLAUDE.md); read that first.
+
+## Two editions
+
+One codebase builds two programs: `pc`, the Windows app, and `panel`, the
+Raspberry Pi touch panel, which has no microphone, speaker or keyboard and
+controls no desktop. Each device runs its own, with its own settings and memory.
+
+`helpers/edition.py` decides which one this is: `WONY_EDITION`, else the
+`edition` that setup wrote to `.wony_setup`, else a `kiosk:` section in
+`config.yaml` or a Raspberry Pi board (both mean panel), else `pc`. It is fixed
+for the life of the process, because modules and settings register at import.
+
+What differs is said in one of these places, not in copied files:
+
+- `settings.MODULES` and `Field` name the editions they belong to.
+  `modules/__init__.py` does not import a module outside this one, so the model
+  never hears of its jobs.
+- A job that does less on the panel wears `@edition.on_panel(...)` directly above
+  its `def`: it hides parameters and choices from the model and rewords the
+  docstring.
+- Wording and defaults use `edition.pick(pc, panel)`; behaviour uses
+  `edition.is_pc()` / `is_panel()`.
+- Whole concerns of one edition have their own file: `helpers/*_panel.py`,
+  `installer/pc.py`, `installer/panel.py`, `kiosk/`, `web/`.
+
+Run the tests once for each: `WONY_EDITION=pc` and `WONY_EDITION=panel`. A test of
+something only one edition has is marked `pc_only` or `panel_only` (from
+`tests`).
 
 ## Layout
 
 | Path                   | What lives there                                                      |
 | ---------------------- | --------------------------------------------------------------------- |
 | `wony.py`              | Entry point: `tray`, `text`, `voice`, `web`, `doctor`, `autostart`    |
+| `wony.sh`              | The panel's launcher: finds Python, then runs `wony.py` (`setup` runs `setup.py`) |
 | `tray_app.py`          | Tray icon host; owns restart                                          |
-| `setup.py`             | Installer and `configure`. Stdlib only until it has installed packages |
+| `setup.py`             | Installer and `configure`, the steps both editions share. Stdlib only until it has installed packages |
+| `installer/`           | The steps of one edition each (`pc.py`, `panel.py`), stdlib only too  |
+| `kiosk/`               | The touch panel: Qt Quick (QML), run by `qml6`; see "The panel app"   |
 | `helpers/`             | Shared machinery: agent loop, registry, confirm gate, config, web API |
 | `modules/`             | One file per switchable feature; each registers jobs                  |
 | `web/`                 | React + Vite chat UI, built to `web/dist` (not in the repo)           |
@@ -68,12 +99,36 @@ Users never build it: `.github/workflows/web-ui.yml` publishes every change to
 `web-ui` release, and setup downloads the one matching the checkout. Setup only
 builds with npm when `web/` has local edits or no build is published.
 
+On the panel:
+
+```bash
+./wony.sh                      # the assistant and its API (`wony.py kiosk`, as systemd runs it)
+./wony.sh panel [--windowed]   # the touch panel, a separate process talking to that API
+./wony.sh text                 # plain text conversation in the terminal
+./wony.sh setup configure      # add a key or sign in again, no install
+```
+
+Working on the panel (there is nothing to build; QML is read as it is):
+
+```bash
+pip install -r requirements/dev-screen.txt       # Qt 6.8 through PySide6, the version Trixie ships
+python tests/screen_fixture.py 8765               # a fake API with fixed data, no assistant needed
+python kiosk/tools/dev_panel.py --api http://127.0.0.1:8765 --windowed
+./wony.sh panel --windowed                        # or against the real assistant
+pyside6-qmllint -W 0 $(find kiosk -name '*.qml')  # what CI lints with (kiosk/.qmllint.ini)
+node --test kiosk/tests/*.test.mjs                # the panel's logic, in plain JS
+python -m unittest tests.test_screen              # the whole panel, offscreen, against the fixture
+```
+
+`panel` runs `qml6 kiosk/Main.qml -- --api URL`: Qt's own tool passes what follows
+`--` to the app as `Qt.application.arguments`. `pyside6-qml` rejects arguments for
+the app, hence `kiosk/tools/dev_panel.py` on a PC (`helpers/screen.panel_command`
+picks one).
+
 ## The API
 
-The same routes, with the same bodies, are served by the PC build and the wall
-panel (`raspberry-pi` branch), and `tests/test_api_contract.py` and
-`tests/test_local_only.py` are the same files on both. A change to one of these
-is a change to both branches.
+Both editions serve these routes, with the same bodies, from
+`helpers/web_app.py`:
 
 | Route                                  | What it is                                                             |
 | -------------------------------------- | ---------------------------------------------------------------------- |
@@ -88,12 +143,27 @@ is a change to both branches.
 | `GET /api/notifications`, `POST /api/notifications/{id}/ack`, `POST /api/notifications/ack-all` | The bell |
 | `GET/POST /api/settings`, `POST /api/data/wipe` | Settings the UI may show and write; wiping the data           |
 
-Everything else belongs to one branch: `/api/restart`, `/api/capabilities`, `/api/pins`, `/api/ack`, `/api/stt` and
-`/api/devices/map*` (the Smart home map: `helpers/home_map.py` checks every upload and placement, and stores the one
-picture in the `home_map` table of `wony.db`, so Wipe removes it). Requests are
-checked by `helpers/local_only.py` (Host, Origin and Sec-Fetch-Site), which both
-branches call with their own list of served host names (`_allowed_hosts` in
-`helpers/web_app.py`).
+The rest belong to one edition: the PC has `/api/restart`, `/api/capabilities`,
+`/api/pins`, `/api/ack`, `/api/stt` and the map's picture upload (`_on_pc` in
+`helpers/web_app.py`); the panel has `/api/kiosk/tiles`, `/api/ambient`,
+`/api/sleep`, `/api/wake`, `/api/updates` and the map's sources and import
+(`helpers/web_app_panel.py`). `helpers/home_map.py` checks every upload and
+placement and stores the one picture in the `home_map` table of `wony.db`, so
+Wipe removes it. Requests are checked by `helpers/local_only.py` (Host, Origin
+and Sec-Fetch-Site), with the served host names from `_allowed_hosts`. QML's
+`XMLHttpRequest` and `WebSocket` send no `Origin`, which the check accepts as a
+non-browser client; `tests/screen_fixture.py` enforces the same check.
+
+## Ollama
+
+`ai.provider: ollama` talks to an Ollama server, on this device or another one:
+`modules/ai.py` builds `ollama.Client()`, which reads `OLLAMA_HOST` (from `.env`,
+written by `setup configure`; empty means this device, `127.0.0.1:11434`) when it
+is created. Setup on a panel asks where it runs, checks `/api/tags` at that address and says
+how to install it or pull a model; `doctor` does the same check at run
+time (`modules/doctor._ollama_line`). The agent loop needs a model that supports
+tools, so setup and the README say so. Nothing else in the code treats Ollama
+differently: the jobs, the confirm gate and the untrusted fence are the same.
 
 ## Settings and config
 
@@ -130,7 +200,8 @@ it, so they cannot disagree.
 speaking speed", "how do I set up Gmail" and "how do I install this" from live
 sources, never from text kept in code: settings from `settings.explain` (current
 value, limits, Settings section, restart), a feature's state from the registry,
-and the steps from `README.md`, cut into paragraphs and table rows. Both are
+and the steps from `README.md` (`docs/panel.md`
+on a panel), cut into paragraphs and table rows. Both are
 ranked by `helpers/lookup.py`, where a rare word outweighs a common one and a
 word in a label or heading outweighs one in the text. A new `Field` is explained
 with no further work, and an instruction belongs in the README — not in the
@@ -401,7 +472,8 @@ picker can match requests against.
 
 ## Chat channels
 
-`modules/telegram.py` is the pattern for reaching Wony from outside the PC; a
+`modules/telegram.py` is the pattern for reaching Wony from outside the device (on the
+panel it is the only chat); a
 Discord or email channel would copy it. A channel is a service that registers no
 jobs, polls outward (no open port, no public URL), checks who is talking, and
 calls `run_turn(text, at_machine=False)` — the same entry as voice and the web
@@ -423,6 +495,7 @@ start taking the real bot's messages.
   needs the same check.
 - **Forwarded text** is someone else's words: pass it as `run_turn(quoted=...)`,
   never inside `user_input`, so it is fenced and not counted as the user's.
+- **Voice notes** are transcribed on a PC only; the panel answers that it cannot.
 - **Photos and documents** go to `run_turn(attachments=...)` (`_files` downloads
   them, size-checked before the download). Replies are Markdown from the model and
   go out as escaped HTML (`_html`); a piece Telegram cannot parse is resent plain.
@@ -431,6 +504,164 @@ start taking the real bot's messages.
 - **Out:** the module listens on `helpers.events` and copies `notification`
   events to the owner. It stays quiet while paused (`BackgroundJobs` not running).
 - **Tests:** `tests/test_telegram.py` fakes the Bot API at `net.post`.
+
+## The panel
+
+### The screen
+
+- **Tiles.** A tile id is `kind` or `kind:arg` (`routine:briefing`,
+  `device:light.lamp`, `timer:10`, `watch:new_email`, `music`, `volume`,
+  `sleep`). Tapping one resolves straight to a job, with no model call, except
+  a routine (below). A `watch:` tile reads `/api/health`'s `triggers` and flips
+  one with `manage_triggers`.
+  `helpers/kiosk.save_tiles`
+  validates against an explicit pattern; the endpoint never stores free text.
+  Nothing is stored until the first edit: while `load_tiles()` is None, Home
+  draws `starterTiles` (`lib/tiles.mjs`) from the live devices and routines, so
+  a device that connects later shows up by itself. Every tile it can pick must
+  also be in `candidateTiles`, or a removed one could not be added back.
+  `availableTile` hides a tile whose feature is off (the `/api/panels` key it
+  reads is missing): skipped on screen, never deleted from the saved layout.
+  The nav bar and the Now playing card follow `Wony.panels` the same way.
+- **Routines and their answer.** A routine tile (or a Macros card) sends "run my
+  X routine" through the agent over `/api/ws`, because its steps are prose. The
+  panel has no chat, so `Ui.runRoutine` opens `ReplySheet` with what the agent
+  said; a turn error, a dropped socket (`Wony._failPending`) and an empty reply
+  each show a sentence in it too. Closing the sheet early drops a late answer.
+  Anything else that asks the assistant a question should go through the same
+  sheet, not a toast.
+- **Qt's JavaScript is older than Node's.** `lib/*.mjs` run under Qt's engine,
+  which has no `flatMap` (and likely other recent array methods). `node --test`
+  cannot catch that; `tests/test_screen.py` runs the real screens and fails on
+  any QML warning.
+- **Unhandled errors.** `web_app` turns any crash into a 500 with a `detail`
+  sentence, so the panel can show what went wrong; the traceback is still in
+  the service log (`journalctl --user -u wony`).
+- **Panels.** `helpers/panels.py` maps a key to a `snapshot()` on a module. Adding
+  one is a snapshot function and a line in `_PANELS`.
+- **Idle screen.** After `kiosk.idle_minutes` the panel shows a clock and
+  `kiosk.ambient()` cards. Touching it anywhere returns to Home.
+- **Notifications.** `helpers.notify.notify` writes the database and the
+  conversation first and pushes to connected screens second. Nothing wakes a
+  sleeping panel.
+- **Sleep.** `helpers/lowpower.py` darkens the panel (`helpers/display.py` tries
+  each backend until one works), stops the pollers and leaves the rest running.
+  A job started with `BackgroundJobs.start(suspendable=False)` is not a poller
+  and keeps running; that is Telegram, the way in while the panel is dark.
+  A tap or the wake time ends it. A restart always turns the panel back on.
+
+Watches are listed in the bell's sheet. The panel has no sound, so nothing wakes it.
+
+### The panel app
+
+Why a native app: on a 2 GB Pi the desktop (~300 MB), Chromium (300-600 MB) and
+Home Assistant do not fit, the board swaps and the web UI ran at about 1 fps.
+`kiosk/` is Qt Quick (QML), run by the stock `qml6` tool from apt inside a bare
+labwc session: no desktop, no browser, no Python or Node in the process.
+
+```
+kiosk/Main.qml       the Window: scales one 1280x800 Frame to any screen, black backdrop
+kiosk/Shell.qml      header, one screen at a time (Loaders), nav bar, sheets, idle and sleep
+kiosk/state/         singletons: Api (XHR), Wony (config, socket, sleep), Live (polls), Ui, DeviceActions, Clock
+kiosk/theme/         Theme.qml: palette, type, motion
+kiosk/lib/*.mjs      the logic, no Qt: devices, homemap, tiles, jobs, time, layout, watchers (node --test runs them)
+kiosk/components/    Pressable, Txt, Icon, Field, Keyboard, Scrim and the sheets
+kiosk/screens/       Home, Smart home (map and list), Music, Macros, System (Settings, Accounts, About me), Ambient,
+                     the Inbox and Forecast sheets
+kiosk/icons/         Icons.mjs, generated by kiosk/tools/lucide_paths.py
+kiosk/fonts/         Figtree and IBM Plex Mono (SIL OFL)
+kiosk/session/       labwc's config: no frames, no shortcuts, kanshi for the display layout
+```
+
+- **One process, the same API.** Everything the panel does goes through `/api/*`
+  and `/api/ws`, so the agent lock, the confirm gate and `local_only.py` still
+  apply. A crash on screen cannot stop the timers behind it.
+- **Smart home** is `screens/SmartHome.qml`: Map (`HomeMap`, `MapStart`, `MapMarker`)
+  and List (`DeviceList`, `DeviceRow`, `DeviceControls`). A tap on a marker is a
+  device tile's tap: `describeTile("device:<id>")` decides the action and
+  `DeviceActions.tap` carries it out, confirm sheet included, so Home, List and
+  Map confirm the same things. The picture and the positions are one row of
+  `wony.db` (`home_map`, wiped with the rest). Positions are fractions of the
+  picture, so they survive a replacement. The panel cannot pick a file and the
+  API has no password, so `GET /api/devices/map/sources` lists the images in a
+  few folders (`helpers/home_map._places`) and `POST /api/devices/map/import`
+  takes an id from that list, never a path. The picture is stored as WebP; Qt
+  reads it through `qt6-image-formats-plugins` (in `helpers/screen.APT_PACKAGES`).
+- **Inbox and Forecast** are sheets over whatever screen is up, opened from the
+  header: the envelope (`Live.inbox`, polled; it only exists while a mail module
+  answers) and a tap on the date and weather (`ForecastSheet` reads
+  `/api/panel/forecast` once when it opens, since a forecast is only wanted while
+  someone looks at it). Both are read-only.
+- **Polling** is one `Panel` per live panel in `state/Live.qml` (same intervals as
+  before), stopped while asleep or idle and refreshed on wake. A poll whose JSON
+  did not change is dropped, so delegates are not rebuilt.
+- **Pure logic goes in `lib/*.mjs`** and takes plain data (`describeTile` returns
+  what a tile shows and which action a tap means; QML carries it out). That is
+  what `kiosk/tests/*.test.mjs` can check without Qt.
+- **Repaints only when something changes.** Clock on the minute, countdown labels
+  on a 1 s timer that exists only on Home and Music, the track bar is one animation.
+- **Icons** are lucide paths drawn by a `Shape` (`CurveRenderer`). To add one,
+  put its name in `ICONS` in `kiosk/tools/lucide_paths.py` and run it.
+- **Text fields use Wony's own keyboard** (`components/Field.qml`, `Keyboard.qml`):
+  a focused `Field` becomes `Ui.keyTarget`; `Scroller` keeps it above the keyboard.
+- **QML gotchas this code hit:** a property named `onSomething` is a signal
+  handler (`Theme.accentInk`, not `onAccent`); an `id` called `left` resolves to
+  nothing inside a delegate; declaring `property var data` on an `Item` swallows
+  its children; a derived sheet cannot redeclare `closed`.
+
+### Starting at boot
+
+`./wony.sh autostart install` (`helpers/autostart_panel.py`) writes two units:
+
+- `wony.service`, a systemd *user* unit (`wony.py kiosk`), with lingering enabled
+  so it starts without a login.
+- `wony-panel.service`, a *system* unit installed with sudo, that runs
+  `wony.py session` as the owner on tty1. That builds the session's config
+  (`helpers/session.py`) and becomes
+  `labwc -C ~/.cache/wony/session -S "<python> wony.py panel"`. `-S` ends labwc
+  when the panel exits, so `Restart=always` brings the whole session back in
+  about 3 s. It has `Alias=display-manager.service`, so it
+  replaces lightdm: install disables the current display manager, enables the
+  panel unit and records both in `.wony_autostart.json` (gitignored);
+  `autostart uninstall` restores them. Every sudo command is printed first, and a
+  failure after the desktop was switched off switches it back on.
+
+**Touch and rotation.** `-C` makes labwc ignore the user's own config, including
+what Raspberry Pi's Screen Configuration wrote there. labwc rotates touch events
+with a rotated screen only through a libinput `calibrationMatrix` in rc.xml
+(labwc-config(5)), so without it a display set to landscape draws landscape and
+taps portrait. `session.build` therefore copies `<touch>`, `<libinput>` and
+`<tablet>` from the first rc.xml labwc would have read (the user's, else the
+system's) into the session's rc.xml; their keybindings, theme and rules stay
+out. Output rotation itself comes from kanshi, started by
+`kiosk/session/autostart`.
+
+It is never started by `install` itself: it would fight the running desktop for
+the display, so it comes up at the next boot. `--no-screen` installs only the
+first unit. A legacy `wony-kiosk.service` (Chromium) is removed on install.
+
+### The sign-in browser
+
+Google refuses sign-in inside embedded webviews (`disallowed_useragent`) and its
+device-code flow does not allow Gmail or Calendar scopes, so consent needs a real
+browser. `helpers/browser.sign_in()` is a context manager around one sign-in. On a PC it
+does nothing; on the panel (`helpers/browser_panel.py`) it
+registers a `webbrowser` browser that starts Chromium (`--app`, a throwaway
+profile, on the panel's Wayland socket) and `wvkbd-mobintl`, and closes both on
+the way out, however the sign-in ended. `google_auth._consent` passes its name to
+`run_local_server(browser=...)` and `spotify._get_auth_code` to `webbrowser.get`.
+MSAL takes no browser name and opens the page with a bare `webbrowser.open()`, so
+`microsoft_auth._consent` uses `sign_in(default=True)`, which makes the window the
+default for that one sign-in; once closed it declines, so nothing opens it again.
+With no Wayland session or no Chromium it opens the default browser instead.
+The Google OAuth app is published ("In production", unverified), so a sign-in lasts.
+
+### Starting with no AI key
+
+The device still comes up: timers, music and the smart home need no key. The AI
+service fails on its own and is left unregistered; `get_ai_client()` retries it
+(re-reading `.env`) on every turn and, until a key exists, a turn answers with
+`NO_AI_MESSAGE`. Startup also puts that message on the bell once.
 
 ## Voice
 

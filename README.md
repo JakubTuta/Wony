@@ -19,6 +19,10 @@ you switch on, and nothing you don't.
 - **Type or talk.** Chat in your browser, press a hotkey, or tick Voice and the
   wake word in setup and just say "hey jarvis".
 
+On a Raspberry Pi with a touch screen? Wony runs there as a wall panel you tap: read
+[docs/panel.md](docs/panel.md) instead. It is the same code; each device keeps its own
+keys, settings and memory.
+
 ---
 
 ## What you need
