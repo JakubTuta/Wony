@@ -269,8 +269,14 @@ A bare "yes", "no" or "undo" never reaches the model (`turn._answer_without_mode
 - **Tools sent** (`helpers/toolset.py`): above 25 jobs, a turn gets the
   always-needed features, the three the request is most about (by embedding once
   the model is loaded, by words before), and whatever the last two turns used.
-  A job the model names that was not sent still runs, and a routine's steps
-  widen the set mid-turn (`run_agent(more_jobs=...)`).
+  When that misses, the model calls `use_feature`, and a job it names that was
+  not sent still runs; both, like a routine's steps, widen the set mid-turn
+  (`run_agent(more_jobs=...)`). A new feature needs its everyday words in
+  `toolset._WORDS` and a few phrases in `tests/tool_choice_cases.json`;
+  `scripts/eval_tools.py` asks the real model about those (it costs money).
+- **Claude's cache** (`helpers/model.py`): four breakpoints, after the tools
+  every turn gets, after the last tool, after the stable system text and on the
+  last message. The always-sent tools come first, in a fixed order.
 - **Calls in one step run together** (`agent._run_planned`): the checks (argument
   validation, confirm gate) run first, in order, on the turn's thread; then one
   lane per feature, lanes on worker threads. Calls to the same feature keep

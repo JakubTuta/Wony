@@ -63,6 +63,7 @@ const WIDGET_COVERED_JOBS = new Set([
   'note', // Shopping lists and adds
   'manage_tasks', // To-do ticks and adds
   'manage_todo', // ...Microsoft's too
+  'use_feature', // the AI's own way to fetch tools; it does nothing as a button
 ]);
 
 export function isWidgetCovered(name: string): boolean {

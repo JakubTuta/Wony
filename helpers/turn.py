@@ -205,8 +205,12 @@ def run_turn(
 
 
 def _more_steps(name: str, result: str) -> int:
+    from helpers import toolset
     from modules.routines import carries_steps
 
+    if name == "use_feature":
+        # Fetching the tools must not use up one of the turn's few steps.
+        return 1 if toolset.loaded(result) else 0
     return _ROUTINE_STEPS if name == "routine" and carries_steps(result) else 0
 
 
@@ -218,6 +222,8 @@ def _more_jobs(name: str, result: str) -> typing.Dict[str, typing.Callable]:
     from helpers.registry import ServiceRegistry
 
     jobs = ServiceRegistry.get_all_jobs()
+    if name == "use_feature":
+        return toolset.loaded(result)
     if name == "routine" and result:
         # The routine's steps are the user's own words; only they widen the set.
         return toolset.pick(result)

@@ -78,6 +78,7 @@ def capture_response(
     *,
     mute: bool = False,
     one_message: bool = False,
+    unrecorded: bool = False,
 ) -> typing.Callable[..., typing.Optional[str]]:
     """
     Decorator that captures the response, prints it to console, and handles audio output.
@@ -90,6 +91,8 @@ def capture_response(
                      ends the session after this turn instead of listening for a
                      follow-up. Use for one-shot actions (play a song, change volume)
                      where continuing to listen would just be dead air.
+        unrecorded: For a job that only serves the agent loop (use_feature): it
+                     has no say in whether the turn is spoken or ends the session.
     """
 
     def decorator(f: typing.Callable[..., typing.Any]) -> typing.Callable[..., typing.Optional[str]]:
@@ -141,7 +144,8 @@ def capture_response(
             # Suppress per-tool output while the agent loop is running;
             # the agent will narrate the final answer once.
             if _agent_active:
-                record_tool_outcome(function_name, quiet, True, ends_session)
+                if not unrecorded:
+                    record_tool_outcome(function_name, quiet, True, ends_session)
             else:
                 if not quiet and Cache and Audio and Cache.get_audio():
                     Audio.text_to_speech(str_response)

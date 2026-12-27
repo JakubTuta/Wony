@@ -267,19 +267,40 @@ def _anthropic_system(system: SystemInstructions) -> typing.Any:
 
 
 def _cached_tools(parsed_tools: typing.Optional[typing.List[dict]]) -> typing.Any:
-    """Tool list with a cache breakpoint on the last entry.
+    """Tool list with cache breakpoints after the tools every turn gets and after
+    the last one.
 
-    Tools render before system and messages, are identical across every step of
-    every turn, and are by far the largest static block we send — caching them is
-    the single biggest saving available here.
+    Tools render before system and messages and are the largest block we send.
+    Those a request picked change from turn to turn (helpers/toolset.py), so the
+    first breakpoint keeps the ones that do not from being paid for again.
     """
     if not parsed_tools:
         return anthropic.NOT_GIVEN
     if sum(len(str(t)) for t in parsed_tools) < _MIN_CACHEABLE_CHARS:
         return parsed_tools
+    from helpers import toolset
+
     tools = [dict(t) for t in parsed_tools]
+    stable = toolset.stable_prefix([str(t.get("name", "")) for t in tools])
+    if stable:
+        tools[stable - 1]["cache_control"] = _CACHE_CONTROL
     tools[-1]["cache_control"] = _CACHE_CONTROL
     return tools
+
+
+def _cache_last_message(messages: typing.List[typing.Any]) -> typing.List[typing.Any]:
+    """The messages with a cache breakpoint on the last one, so the next step of
+    a tool chain reads the history and earlier results instead of paying for
+    them again. Claude allows four breakpoints: two on the tools, one on the
+    system text, this one."""
+    if not messages or messages[-1]["role"] != "user":
+        return messages
+    content = messages[-1]["content"]
+    blocks = [{"type": "text", "text": content}] if isinstance(content, str) else list(content)
+    if not blocks or (blocks[-1].get("type") == "text" and not blocks[-1].get("text")):
+        return messages
+    blocks[-1] = {**blocks[-1], "cache_control": _CACHE_CONTROL}
+    return messages[:-1] + [{**messages[-1], "content": blocks}]
 
 
 def _should_think(has_tools: bool, think: bool = False, quick: bool = False) -> bool:
@@ -822,7 +843,7 @@ def send_agent_messages(
             reply = client.messages.create(
                 model=model,
                 max_tokens=_MAX_TOKENS,
-                messages=_to_anthropic_messages(messages),
+                messages=_cache_last_message(_to_anthropic_messages(messages)),
                 system=_anthropic_system(system_instructions),
                 tools=_cached_tools(parsed_tools),  # type: ignore
                 **extra,
@@ -924,7 +945,7 @@ def stream_agent_step(
                 with client.messages.stream(
                     model=model,
                     max_tokens=_MAX_TOKENS,
-                    messages=_to_anthropic_messages(messages),
+                    messages=_cache_last_message(_to_anthropic_messages(messages)),
                     system=_anthropic_system(system_instructions),
                     tools=_cached_tools(parsed_tools),  # type: ignore
                     **options,
