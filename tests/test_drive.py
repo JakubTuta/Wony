@@ -10,6 +10,7 @@ import sys
 import unittest
 import zipfile
 from unittest import mock
+from tests import pc_only
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _REPO_ROOT)
@@ -132,6 +133,7 @@ class TestDrive(unittest.TestCase):
         self.assertIn("Several files", out)
         api.documents.assert_not_called()
 
+    @pc_only
     def test_wonys_own_files_are_never_uploaded(self) -> None:
         """Upload resolved any path the model named, with none of the checks an
         email attachment gets, so credentials/ could be copied to Drive."""
@@ -145,6 +147,7 @@ class TestDrive(unittest.TestCase):
         self.assertIn("only upload files from your", out)
         api.files.return_value.create.assert_not_called()
 
+    @pc_only
     def test_a_file_outside_the_users_folders_is_not_uploaded(self) -> None:
         api = _drive_with([])
         service, account, config = self._with(api, allow_write=True)

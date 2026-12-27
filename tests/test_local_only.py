@@ -11,6 +11,7 @@ import unittest
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _REPO_ROOT)
+from tests import panel_only  # noqa: E402
 
 
 def _scope(host: str, origin: str = "", **headers: str) -> dict:
@@ -57,6 +58,42 @@ class TestLocalOnly(unittest.TestCase):
     def test_an_ipv6_host_is_read_as_a_host_not_cut_at_a_colon(self) -> None:
         self.assertFalse(self._allowed(_scope("[::1]:8000", "http://[::1]:8000")))
         self.assertTrue(self._allowed(_scope("[::1]:8000", "http://[::1]:8000"), ("::1",)))
+
+    def test_a_different_port_or_scheme_is_a_different_site(self) -> None:
+        self.assertFalse(self._allowed(_scope("127.0.0.1:9000", "http://127.0.0.1:9001")))
+        self.assertFalse(self._allowed(_scope("localhost:8000", "https://localhost:8000")))
+
+    def test_the_dev_server_origin_is_not_special(self) -> None:
+        """A page served from a dev server on another port is another site."""
+        self.assertFalse(self._allowed(_scope("127.0.0.1:9000", "http://localhost:5173")))
+
+
+class TestServedHosts(unittest.TestCase):
+    """`server.host` is a setting here, so the names the panel answers to follow it."""
+
+    def _hosts(self, configured):
+        from unittest import mock
+
+        from helpers.web_app import _allowed_hosts
+
+        with mock.patch(
+            "helpers.config.Config.get",
+            side_effect=lambda key, default=None: configured if key == "server.host" else default,
+        ):
+            return _allowed_hosts()
+
+    def test_loopback_is_served_by_default(self) -> None:
+        self.assertEqual(set(self._hosts("127.0.0.1")), {"127.0.0.1", "localhost"})
+
+    @panel_only
+    def test_a_configured_address_is_served_as_well(self) -> None:
+        self.assertIn("192.168.1.20", self._hosts("192.168.1.20"))
+        self.assertIn("localhost", self._hosts("192.168.1.20"))
+
+    @panel_only
+    def test_every_interface_means_any_host_name(self) -> None:
+        self.assertIsNone(self._hosts("0.0.0.0"))
+        self.assertIsNone(self._hosts("::"))
 
 
 if __name__ == "__main__":

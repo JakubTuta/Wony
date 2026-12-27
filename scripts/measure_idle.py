@@ -6,12 +6,15 @@ What a running Wony costs while nobody is talking to it.
 
 It watches the running Wony and everything it started (MCP servers, the browser),
 so run it before and after a change, in the same state: text only, wake word on,
-dashboard open, or an hour after a voice chat. Needs psutil
+dashboard open, or an hour after a voice chat (on the panel: just started, screen
+asleep, or an hour after a chat). The touch panel is a process of its own: give
+its pid with --pid (`pgrep -o labwc`) to measure that. Needs psutil
 (requirements/system.txt). CPU is in percent of one core. Network is the whole
 computer's, so keep the rest of it quiet while measuring.
 """
 
 import argparse
+import glob
 import os
 import sys
 import time
@@ -36,14 +39,32 @@ def _tree(pid: int) -> list:
         return []
 
 
+def _switches(process: "psutil.Process", proc: str = "/proc") -> dict:
+    """{thread id: context switches so far}. Linux counts them per thread and
+    psutil reads only the main one's; elsewhere its figure is the whole process,
+    given here as one entry."""
+    counts = {}
+    for path in glob.glob(os.path.join(proc, str(process.pid), "task", "*", "status")):
+        try:
+            with open(path, encoding="utf-8", errors="replace") as status:
+                counts[os.path.basename(os.path.dirname(path))] = sum(
+                    int(line.split()[1]) for line in status if "ctxt_switches:" in line
+                )
+        except OSError:
+            continue  # the thread ended while being read
+    if counts:
+        return counts
+    switches = process.num_ctx_switches()
+    return {"": switches.voluntary + switches.involuntary}
+
+
 def _reading(process: "psutil.Process") -> tuple:
-    """(cpu seconds, thread switches, resident bytes, private bytes, threads)."""
+    """(cpu seconds, switches per thread, resident bytes, private bytes, threads)."""
     with process.oneshot():
         times = process.cpu_times()
-        switches = process.num_ctx_switches()
         return (
             times.user + times.system,
-            switches.voluntary + switches.involuntary,
+            _switches(process),
             process.memory_info().rss,
             # RAM only this process holds, what closing Wony would free. Not
             # "private bytes", which counts space merely set aside.
@@ -71,7 +92,8 @@ def measure(pid: int, seconds: float) -> dict:
         for key, reading in readings.items():
             if key in last:
                 cpu += reading[0] - last[key][0]
-                switches += reading[1] - last[key][1]
+                before = last[key][1]
+                switches += sum(n - before[tid] for tid, n in reading[1].items() if tid in before)
         last = readings
         memory.append(sum(r[2] for r in readings.values()))
         private.append(sum(r[3] for r in readings.values()))

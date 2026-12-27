@@ -14,9 +14,16 @@ import tempfile
 import threading
 import typing
 import unittest
+from tests import pc_only
+from helpers import edition
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _REPO_ROOT)
+from tests import panel_only  # noqa: E402
+
+
+def _probe(action: typing.Literal["add", "remove"] = "add") -> str:
+    return "ran"
 
 
 class TestConfigIsRepoAnchored(unittest.TestCase):
@@ -226,7 +233,8 @@ class TestPanels(unittest.TestCase):
         try:
             Config._settings.enabled_modules = ["spotify"]
             keys = [p["key"] for p in available()]
-            self.assertEqual(keys, ["weather", "forecast", "music", "music_devices", "accounts", "watches", "facts"])
+            library = ["music_library"] if edition.is_panel() else []
+            self.assertEqual(keys, ["weather", "forecast", "music", "music_devices", *library, "accounts", "watches", "facts"])
 
             # Weather comes with the always-on basics, so it stays.
             Config._settings.enabled_modules = []
@@ -293,6 +301,74 @@ class TestNotifications(unittest.TestCase):
         self.assertEqual(len(seen), 1, seen)
         self.assertEqual(seen[0]["type"], "notification")
         self.assertEqual(seen[0]["text"], "Timer done")
+
+    def test_wipe_empties_the_database_and_vacuums_it(self) -> None:
+        import sqlite3
+        from unittest import mock
+
+        from helpers import memory_db
+
+        test_conn = sqlite3.connect(":memory:", check_same_thread=False)
+        test_conn.row_factory = sqlite3.Row
+        memory_db._init_schema(test_conn)
+
+        with mock.patch.object(memory_db, "_conn", test_conn):
+            memory_db.set_kv("some.flag", "on")
+            memory_db.save_routine("test routine", "do a thing")
+            memory_db.insert_turn("hello", "hi")
+
+            memory_db.wipe_all()
+
+            self.assertEqual(memory_db.get_kv("some.flag", ""), "")
+            self.assertEqual(memory_db.all_routines(), [])
+            self.assertEqual(memory_db.recent_turns(10), [])
+
+    def test_several_messages_arrive_as_one(self) -> None:
+        """The pollers hand over a list; passing it straight through would put
+        the word 'list' on the screen."""
+        from unittest import mock
+
+        from helpers import notify as notify_mod
+
+        with mock.patch("helpers.memory_db.insert_notification") as insert, \
+                mock.patch("helpers.conversation.Conversation.record_notice"):
+            insert.side_effect = lambda text, kind, source: {
+                "id": 1, "ts": "", "kind": kind, "source": source,
+                "text": text, "acknowledged": False,
+            }
+            notify_mod.notify(["You have 2 new email(s).", "From: Ada"],
+                              kind="alert", source="gmail")
+            self.assertEqual(
+                insert.call_args.args[0], "You have 2 new email(s). From: Ada"
+            )
+
+    def test_unknown_kind_falls_back_rather_than_raising(self) -> None:
+        """kind reaches the UI as a style name; an unknown one must not throw
+        inside a background thread."""
+        from unittest import mock
+
+        from helpers import notify as notify_mod
+
+        with mock.patch("helpers.memory_db.insert_notification") as insert, \
+                mock.patch("helpers.conversation.Conversation.record_notice"):
+            insert.side_effect = lambda text, kind, source: {
+                "id": 1, "ts": "", "kind": kind, "source": source,
+                "text": text, "acknowledged": False,
+            }
+            notify_mod.notify("hello", kind="klaxon", source="test")
+            self.assertEqual(insert.call_args.kwargs["kind"], "info")
+
+    def test_empty_message_is_dropped(self) -> None:
+        """An empty list from a poller that found nothing must not become a
+        blank row in the notifications screen."""
+        from unittest import mock
+
+        from helpers import notify as notify_mod
+
+        with mock.patch("helpers.memory_db.insert_notification") as insert:
+            notify_mod.notify([])
+            notify_mod.notify("   ")
+            insert.assert_not_called()
 
 
 class TestUnits(unittest.TestCase):
@@ -366,6 +442,7 @@ class TestScreenTextSentinel(unittest.TestCase):
         self.assertTrue(_is_real_box([120, 340, 180, 620]))
 
 
+@pc_only
 class TestMcpInstallGate(unittest.TestCase):
     """manage_mcp_server starts a process of the caller's choosing with the
     user's privileges. It shipped with no gate at all, while sending an email
@@ -435,6 +512,7 @@ class TestGmailWriteGate(unittest.TestCase):
                 self.assertIn("_deliver", inspect.getsource(getattr(MailCore, name)))
 
 
+@pc_only
 class TestDesktopActionGate(unittest.TestCase):
     def test_focusing_a_window_is_gated(self) -> None:
         """focus_window sat under the "action-gated" banner without the check,
@@ -729,6 +807,18 @@ class TestOneTurnPath(unittest.TestCase):
         self.assertIn("boom", result.text)
         self.assertEqual(result.calls, [])
 
+    def test_every_entry_point_goes_through_run_turn(self) -> None:
+        """The kiosk has no free-text entry point of its own any more — every
+        typed sentence reaches the model over the WebSocket in web_app.py,
+        which this same test already covers."""
+        import inspect
+
+        from helpers import web_app
+        from modules.employer import Employer
+
+        self.assertIn("run_turn", inspect.getsource(Employer.job_on_command))
+        self.assertIn("run_turn", inspect.getsource(web_app.build_app))
+
 
 class TestNoAiKeyStartup(unittest.TestCase):
     """Wony used to refuse to start at all with no AI key, which meant the
@@ -767,6 +857,38 @@ class TestNoAiKeyStartup(unittest.TestCase):
         self.assertNotIn("Something went wrong", message)
         self.assertIn("No AI service is set up yet.", message)
 
+    @panel_only
+    def test_get_ai_client_retries_before_giving_up(self) -> None:
+        from unittest import mock
+
+        from helpers.bootstrap import get_ai_client
+
+        with mock.patch("helpers.registry.ServiceRegistry.get_service_instance", return_value=None), \
+                mock.patch("helpers.registry.ServiceRegistry.reinitialize_module") as retry, \
+                mock.patch("dotenv.load_dotenv") as reload_env:
+            with self.assertRaises(Exception) as ctx:
+                get_ai_client()
+            retry.assert_called_once_with("ai")
+            reload_env.assert_called_once_with(override=True)
+        self.assertIn("setup configure", str(ctx.exception))
+
+    def test_the_screen_is_told_once_not_on_every_restart(self) -> None:
+        from unittest import mock
+
+        from helpers import bootstrap
+
+        with mock.patch("helpers.memory_db.all_notifications", return_value=[]), \
+                mock.patch("helpers.notify.notify") as notify:
+            bootstrap._announce_missing_ai()
+        notify.assert_called_once()
+        self.assertEqual(notify.call_args.args[0], bootstrap.NO_AI_MESSAGE)
+
+        unread = [{"text": bootstrap.NO_AI_MESSAGE}]
+        with mock.patch("helpers.memory_db.all_notifications", return_value=unread), \
+                mock.patch("helpers.notify.notify") as notify:
+            bootstrap._announce_missing_ai()
+        notify.assert_not_called()
+
 
 class TestModuleNameDrift(unittest.TestCase):
 
@@ -794,6 +916,29 @@ class TestModuleNameDrift(unittest.TestCase):
                     self.assertTrue(Config.is_module_enabled(name))
         finally:
             Config._settings.enabled_modules = original
+
+    def test_every_module_name_is_a_module_a_user_can_see(self) -> None:
+        """helpers/settings.MODULES had 14 entries against 18 files in modules/.
+        The four absentees survived only because their jobs passed
+        module_name=None — a load-bearing accident that left them with a blank
+        badge in `what can you do` and in the web UI."""
+        from helpers.config import ALWAYS_ON
+        from helpers.registry import ServiceRegistry
+        from helpers.settings import MODULES
+
+        import modules  # noqa: F401  (import triggers discover_services)
+
+        known = {row[0] for row in MODULES} | set(ALWAYS_ON)
+
+        used = {
+            module for module in ServiceRegistry.get_job_modules().values()
+            # MCP tools are namespaced per server, not per modules/ file.
+            if module and not module.startswith("mcp:")
+        }
+        self.assertFalse(
+            used - known,
+            "Jobs name modules nothing offers: " + ", ".join(sorted(used - known)),
+        )
 
 
 class TestConfirmGate(unittest.TestCase):
@@ -916,6 +1061,19 @@ class TestValidateArgs(unittest.TestCase):
             )
         self.assertIn("must be one of", result.calls[0]["result"])
 
+    def test_a_value_outside_the_enum_is_rejected(self) -> None:
+        from helpers.tools import validate_args
+
+        self.assertIsNotNone(validate_args(_probe, {"action": "update"}))
+        self.assertIsNone(validate_args(_probe, {"action": "add"}))
+
+    def test_remember_declares_its_actions(self) -> None:
+        """remember's confirm predicate only knows "save" and "forget"."""
+        from helpers.tools import validate_args
+        from modules.ai import AI
+
+        self.assertIsNotNone(validate_args(AI.remember, {"action": "store"}))
+
 
 class TestSystemPromptCapabilityClaims(unittest.TestCase):
     def test_the_gmail_calendar_claim_only_appears_when_both_are_working(self) -> None:
@@ -991,6 +1149,46 @@ class TestFrontendJobNames(unittest.TestCase):
             + ", ".join(sorted(called - defined)),
         )
 
+    def test_every_job_the_touch_panel_calls_still_exists(self) -> None:
+        """The Tier 2 merges renamed jobs and swept the Python, the docs and the
+        config — but not the front end. The screens went on calling
+        cancel_reminder, set_like and four *_google_account jobs, and
+        /api/invoke answers an unknown name with a message the tap drops on the
+        floor."""
+        import re
+
+        ui = os.path.join(_REPO_ROOT, "kiosk")
+        if not os.path.isdir(ui):
+            self.skipTest("kiosk/ is not present")
+
+        defined = set()
+        modules_dir = os.path.join(_REPO_ROOT, "modules")
+        for entry in os.listdir(modules_dir):
+            if not entry.endswith(".py"):
+                continue
+            with open(os.path.join(modules_dir, entry), encoding="utf-8") as handle:
+                defined.update(re.findall(r"^\s*def (\w+)\(", handle.read(), re.MULTILINE))
+
+        # Api.invokeJob("name", ...) runs a job; signature("name", ...) names one
+        # on the confirm sheet, which must not promise a job that is gone.
+        call = re.compile(r"(?:invokeJob|signature)\(\s*[\"'](\w+)[\"']")
+        called = set()
+        for folder, _dirs, files in os.walk(ui):
+            if os.sep + "tests" in folder:
+                continue
+            for name in files:
+                if not name.endswith((".qml", ".mjs")):
+                    continue
+                with open(os.path.join(folder, name), encoding="utf-8") as handle:
+                    called.update(call.findall(handle.read()))
+
+        self.assertTrue(called, "no invokeJob call sites found — did the pattern change?")
+        self.assertFalse(
+            called - defined,
+            "The touch UI calls jobs that no longer exist: "
+            + ", ".join(sorted(called - defined)),
+        )
+
 
 class TestScreenTextMatching(unittest.TestCase):
     """easyocr's captions never equal what the user says, so the old
@@ -1038,6 +1236,7 @@ class TestClickText(unittest.TestCase):
         pyautogui.click.assert_not_called()
         self.assertIn("didn't click", result)
 
+    @pc_only
     def test_clicking_is_gated_on_allow_actions(self) -> None:
         from unittest import mock
 
@@ -1116,6 +1315,7 @@ class TestFileJob(unittest.TestCase):
             rest = desktop.Desktop._read_file(path, desktop._MAX_FILE_CHARS)
             self.assertNotIn("Read on with", rest)
 
+    @pc_only
     def test_writing_is_gated_on_allow_actions(self) -> None:
         from unittest import mock
 
@@ -1407,6 +1607,23 @@ class TestTriggers(unittest.TestCase):
             triggers._tick()
         fire.assert_called_once()
 
+    def test_the_same_fact_is_not_announced_twice(self) -> None:
+        """A battery sitting at 12% would otherwise re-announce itself every
+        time its cooldown expired."""
+        from unittest import mock
+
+        from helpers import triggers
+
+        loud = triggers.Trigger("loud", "always", lambda: "battery at 12%", 0.0, 0.0)
+        with mock.patch.object(triggers, "enabled", return_value=True), \
+                mock.patch.object(triggers, "_TRIGGERS", [loud]), \
+                mock.patch.object(triggers, "_MIN_GAP_SECONDS", 0.0), \
+                mock.patch.object(triggers, "_fire") as fire:
+            triggers._tick()
+            triggers._last_fact["loud"] = "battery at 12%"
+            triggers._tick()
+        fire.assert_called_once()
+
 
 class TestHomeAssistantIndexCache(unittest.TestCase):
     def test_a_service_call_drops_the_cached_states(self) -> None:
@@ -1607,6 +1824,18 @@ class TestUntrustedTriggerFacts(unittest.TestCase):
         self.assertFalse(by_name["new_email"].trusted)
         self.assertFalse(by_name["event_soon"].trusted)
 
+    def test_a_trusted_trigger_is_not_wrapped(self) -> None:
+        from unittest import mock
+
+        from helpers import triggers
+        from helpers.turn import TurnResult
+
+        disk = triggers.Trigger("disk_low", "", lambda: None, 0.0, 0.0)
+        with mock.patch("helpers.turn.run_turn") as run,                 mock.patch("helpers.notify.notify"):
+            run.return_value = TurnResult("ok", [], False, None)
+            triggers._fire(disk, "Drive C: is nearly full.")
+        self.assertNotIn("third party", run.call_args[0][0])
+
 
 class TestClearChatPersists(unittest.TestCase):
     def test_cleared_turns_stay_hidden_but_recall_still_finds_them(self) -> None:
@@ -1649,6 +1878,176 @@ class TestDoctorChecksOnlyWhatIsOn(unittest.TestCase):
         self.assertIn("weather", labels)
         self.assertNotIn("spotify", labels)
         self.assertNotIn("Wake word", labels)
+
+
+class TestKioskManifests(unittest.TestCase):
+    def test_panels_name_the_module_that_gates_them(self) -> None:
+        """A panel gated on the wrong module either 503s while its module is
+        on, or runs while its module is off."""
+        from helpers.panels import _PANELS
+
+        for key, spec in _PANELS.items():
+            with self.subTest(panel=key):
+                self.assertTrue(spec.modules)
+                # modules/<name>.py is the whole contract for a module name.
+                for module in spec.modules:
+                    self.assertTrue(
+                        os.path.exists(os.path.join(_REPO_ROOT, "modules", f"{module}.py")),
+                        f"panel '{key}' is gated on module '{module}', which has no modules/ file.",
+                    )
+
+
+class TestKioskJobsShareTheAgentLock(unittest.TestCase):
+    """A tile runs a job on the request thread. Both of these fail silently:
+    the flag one makes a running turn narrate every tool call, and the idle one
+    only shows up as a screen that stopped refreshing."""
+
+    def test_a_tile_waits_for_a_turn_in_progress(self) -> None:
+        from helpers import kiosk
+        from helpers.decorators import agent_lock
+        from helpers.registry import ServiceRegistry
+
+        started = threading.Event()
+        ServiceRegistry._jobs["_probe"] = lambda: started.set() or "done"
+        try:
+            with agent_lock:
+                worker = threading.Thread(
+                    target=lambda: kiosk._run_job("_probe", {}, source="test")
+                )
+                worker.start()
+                # The lock is held here, so the job must not have run yet.
+                self.assertFalse(started.wait(0.3))
+            worker.join(timeout=5)
+            self.assertTrue(started.is_set())
+        finally:
+            ServiceRegistry._jobs.pop("_probe", None)
+
+    def test_the_idle_screen_gives_up_instead_of_queueing(self) -> None:
+        from helpers import kiosk
+        from helpers.decorators import agent_lock
+        from helpers.registry import ServiceRegistry
+
+        ServiceRegistry._jobs["_probe"] = lambda: "done"
+        try:
+            with agent_lock:
+                result = kiosk._run_job("_probe", {}, source="ambient:x", wait=False)
+            self.assertFalse(result.ok)
+            self.assertEqual(result.text, "")
+        finally:
+            ServiceRegistry._jobs.pop("_probe", None)
+
+
+class TestSanitizeCalls(unittest.TestCase):
+    def test_an_unserializable_argument_does_not_drop_the_turn(self) -> None:
+        """record_turn stores the calls as JSON; one argument json cannot encode
+        used to lose the whole turn from the database without a word."""
+        import json
+
+        from helpers.conversation import sanitize_calls
+
+        safe = sanitize_calls([{"name": "note", "args": {"when": {1, 2}, "text": "milk"}, "result": object()}])
+        json.dumps(safe)
+        self.assertEqual(safe[0]["args"]["text"], "milk")
+        self.assertIsInstance(safe[0]["args"]["when"], str)
+
+
+class TestWatchers(unittest.TestCase):
+    def setUp(self) -> None:
+        import helpers.memory_db as db
+        from helpers import triggers
+
+        # On/off state lives in kv; never touch the real wony.db from a test.
+        self._tmpdir = tempfile.TemporaryDirectory()
+        self._real_db_file = db._DB_FILE
+        db.close()
+        db._DB_FILE = os.path.join(self._tmpdir.name, "test.db")
+
+        triggers._last_polled.clear()
+        triggers._last_fired.clear()
+        triggers._last_fact.clear()
+        triggers._last_any_fire = 0.0
+        triggers._mail_seen.forget()
+        triggers._events_seen.forget()
+
+    def tearDown(self) -> None:
+        import helpers.memory_db as db
+        from helpers import triggers
+
+        triggers.stop()
+        db.close()
+        db._DB_FILE = self._real_db_file
+        self._tmpdir.cleanup()
+
+    def _inbox(self, unread: list) -> tuple:
+        """A Gmail that, like the real one, keeps answering with every unread
+        message — announced or not — and drops only the ids it is told `seen`."""
+        from unittest import mock
+
+        from helpers import triggers
+
+        gmail = mock.Mock()
+        gmail.new_messages.side_effect = lambda seen, important_only=False: [
+            m for m in unread if m.id not in seen
+        ]
+        patches = (
+            mock.patch.object(triggers, "_module_on", return_value=True),
+            mock.patch("helpers.mail_core.services", return_value=[gmail]),
+        )
+        return gmail, patches
+
+    def test_a_watcher_announces_only_mail_after_it_was_turned_on(self) -> None:
+        from unittest import mock
+
+        from helpers import triggers
+
+        old = mock.Mock(id="1", subject="Old news", sender="A <a@x>")
+        new = mock.Mock(id="2", subject="Fresh", sender="B <b@x>")
+        unread = [old]
+        gmail, (module_on, registry) = self._inbox(unread)
+        with module_on, registry:
+            self.assertIsNone(triggers._new_email())  # first poll only records
+            unread.append(new)
+            fact = triggers._new_email()
+            self.assertIn("Fresh", fact)
+            self.assertNotIn("Old news", fact)
+            # Not announced yet (say a turn was running): still new next time.
+            self.assertIn("Fresh", triggers._new_email())
+            triggers._mail_seen.commit()
+            self.assertIsNone(triggers._new_email())
+
+    def test_a_new_email_does_not_bring_the_old_ones_back(self) -> None:
+        """Each new important mail re-listed every unread one before it, because
+        nothing remembered what had already been said."""
+        from unittest import mock
+
+        from helpers import triggers
+
+        first = mock.Mock(id="1", subject="Parcel", sender="InPost <a@x>")
+        second = mock.Mock(id="2", subject="Application", sender="Tesco <b@x>")
+        unread = [first]
+        gmail, (module_on, registry) = self._inbox(unread)
+        with module_on, registry:
+            triggers._new_email()  # baseline
+            unread.append(second)
+            self.assertIn("Application", triggers._new_email())
+            triggers._mail_seen.commit()
+            unread.append(mock.Mock(id="3", subject="Interview", sender="Cisco <c@x>"))
+            fact = triggers._new_email()
+        self.assertIn("Interview", fact)
+        self.assertNotIn("Parcel", fact)
+        self.assertNotIn("Application", fact)
+
+    def test_every_trigger_is_reachable_by_name(self) -> None:
+        from unittest import mock
+
+        from helpers import triggers
+
+        for trigger in triggers.all_triggers():
+            with self.subTest(trigger=trigger.name),                     mock.patch.object(triggers, "start"), mock.patch.object(triggers, "stop"):
+                triggers.set_enabled(trigger.name, False)
+                self.assertFalse(triggers.is_on(trigger.name))
+                triggers.set_enabled(trigger.name, True)
+                self.assertTrue(triggers.is_on(trigger.name))
 
 
 if __name__ == "__main__":

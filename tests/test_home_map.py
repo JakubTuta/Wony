@@ -17,6 +17,8 @@ _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _REPO_ROOT)
 
 from PIL import Image
+from tests import pc_only
+from tests import panel_only  # noqa: E402
 
 
 def _load_app():
@@ -37,6 +39,7 @@ def _png(width: int = 40, height: int = 20) -> bytes:
     return out.getvalue()
 
 
+@pc_only
 class TestHomeMapEndpoints(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -189,6 +192,111 @@ class TestHomeMapEndpoints(unittest.TestCase):
 
         device = body["areas"][0]["devices"][0]
         self.assertEqual(device["readings"], [{"name": "Battery", "value": "79 %"}])
+
+    def _save(self, data: bytes, name: str = "") -> str:
+        name = name or f"plan{next(self._names)}.png"
+        with open(os.path.join(self.folder, name), "wb") as fh:
+            fh.write(data)
+        return name
+
+    def _listed(self):
+        return self.client.get("/api/devices/map/sources").json()["pictures"]
+
+    def _import(self, source_id: str):
+        return self.client.post("/api/devices/map/import", json={"id": source_id})
+
+    def test_a_huge_jpeg_is_shrunk_to_the_same_size_as_any_other(self) -> None:
+        """A JPEG may decode at reduced size to save memory; the stored size
+        must still be that of the picture the user chose, scaled to fit."""
+        big = io.BytesIO()
+        Image.new("RGB", (4800, 4800), "white").save(big, "JPEG")
+        image = self._upload(big.getvalue()).json()["image"]
+        self.assertEqual((image["width"], image["height"]), (2400, 2400))
+
+    @panel_only
+    def test_pictures_in_the_folders_are_listed_newest_first_without_paths(self) -> None:
+        old = self._save(_png(), "old.png")
+        os.utime(os.path.join(self.folder, old), (1_000, 1_000))
+        self._save(_png(), "new.jpg")
+
+        listed = self._listed()
+        self.assertEqual([p["name"] for p in listed], ["new.jpg", "old.png"])
+        self.assertEqual(set(listed[0]), {"id", "name", "place", "size"})
+        self.assertEqual(listed[0]["place"], "Pictures")
+        self.assertNotIn(self.folder, str(listed))
+
+    @panel_only
+    def test_only_real_pictures_the_size_of_a_floor_plan_are_listed(self) -> None:
+        self._save(_png(), "plan.png")
+        self._save(b"notes", "notes.txt")
+        self._save(_png(), ".hidden.png")
+        self._save(b"x" * 5000, "huge.png")
+        os.mkdir(os.path.join(self.folder, "folder.png"))
+
+        with mock.patch.object(self.home_map, "MAX_UPLOAD_BYTES", 1000):
+            self.assertEqual([p["name"] for p in self._listed()], ["plan.png"])
+
+    @panel_only
+    def test_a_link_to_a_file_elsewhere_is_not_offered(self) -> None:
+        with tempfile.TemporaryDirectory() as elsewhere:
+            target = os.path.join(elsewhere, "private.png")
+            with open(target, "wb") as fh:
+                fh.write(_png())
+            try:
+                os.symlink(target, os.path.join(self.folder, "link.png"))
+            except (OSError, NotImplementedError):
+                self.skipTest("this system cannot make symlinks")
+            self.assertEqual(self._listed(), [])
+
+    @panel_only
+    def test_a_picture_is_chosen_by_its_id_and_nothing_else_can_be(self) -> None:
+        name = self._save(_png(40, 20))
+        outside = os.path.join(tempfile.gettempdir(), "not-listed.png")
+        for bad in ("nope", outside, "../" + name, ""):
+            with self.subTest(id=bad):
+                resp = self._import(bad)
+                self.assertEqual(resp.status_code, 422)
+                self.assertIn("isn't there any more", resp.json()["detail"])
+        self.assertIsNone(self.client.get("/api/devices/map").json()["image"])
+
+    @panel_only
+    def test_a_picture_that_went_away_after_listing_is_refused_with_a_sentence(self) -> None:
+        name = self._save(_png())
+        picture_id = self._listed()[0]["id"]
+        os.remove(os.path.join(self.folder, name))
+        resp = self._import(picture_id)
+        self.assertEqual(resp.status_code, 422)
+        self.assertIn("Refresh", resp.json()["detail"])
+
+    @panel_only
+    def test_a_file_that_grew_past_the_limit_after_listing_is_refused(self) -> None:
+        self._save(_png(), "plan.png")
+        listed = self.home_map._found()
+        with mock.patch.object(self.home_map, "_found", return_value=listed),                 mock.patch.object(self.home_map, "MAX_UPLOAD_BYTES", 10):
+            resp = self._import(listed[0].id)
+        self.assertEqual(resp.status_code, 422)
+        self.assertIn("too big", resp.json()["detail"])
+
+    @panel_only
+    def test_placements_need_a_map_first(self) -> None:
+        resp = self._place([{"entity_id": "light.lamp", "x": 0.5, "y": 0.5}])
+        self.assertEqual(resp.status_code, 422)
+        self.assertIn("Choose a map picture first", resp.json()["detail"])
+
+    def test_placements_round_trip(self) -> None:
+        self._upload(_png())
+        placements = [
+            {"entity_id": "light.lamp", "x": 0.25, "y": 0.75},
+            {"entity_id": "switch.kettle", "x": 0.5, "y": 0.5},
+        ]
+        self.assertEqual(self._place(placements).status_code, 200)
+        self.assertEqual(self.client.get("/api/devices/map").json()["placements"], placements)
+
+    def test_a_position_off_the_picture_is_pulled_back_onto_it(self) -> None:
+        self._upload(_png())
+        self._place([{"entity_id": "light.lamp", "x": 1.5, "y": -2}])
+        placed = self.client.get("/api/devices/map").json()["placements"]
+        self.assertEqual((placed[0]["x"], placed[0]["y"]), (1.0, 0.0))
 
 
 class TestHomeMapWipe(unittest.TestCase):

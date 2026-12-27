@@ -1,7 +1,7 @@
 """With every feature on, the model has to be sent the tool a request needs.
 
 The cases are everyday phrases and the feature each is about, matched by words
-alone (the way it works without the optional memory model). Raise MINIMUM when
+alone (the way it works without the optional memory model). Lower MISSABLE when
 the picker gets better; scripts/eval_tools.py asks the real model.
 """
 import json
@@ -12,7 +12,8 @@ from unittest import mock
 from tests import job_stubs
 
 _CASES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tool_choice_cases.json")
-MINIMUM = 54
+MISSABLE = 2
+MISSABLE_ON_PANEL = 2
 
 
 class _Everything(unittest.TestCase):
@@ -36,12 +37,17 @@ class TestToolChoice(_Everything):
 
         with open(_CASES, encoding="utf-8") as handle:
             cases = json.load(handle)
+        # A phrase about a feature this edition lacks has nothing to be matched to.
+        absent = len(cases)
+        cases = [case for case in cases if case["feature"] in set(self.modules.values())]
+        absent -= len(cases)
         missed = [
             f"{case['say']!r} needs {case['feature']}"
             for case in cases
             if case["feature"] not in {self.modules[name] for name in toolset.pick(case["say"])}
         ]
-        self.assertGreaterEqual(len(cases) - len(missed), MINIMUM, "\n".join(missed))
+        allowed = MISSABLE if absent == 0 else MISSABLE_ON_PANEL
+        self.assertLessEqual(len(missed), allowed, "\n".join(missed))
 
 
 class TestAskingForAFeature(_Everything):

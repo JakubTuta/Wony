@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from datetime import datetime
 from unittest import mock
+from tests import pc_only
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -63,6 +64,7 @@ class TestAdding(_Vault):
         for folder, _, _ in os.walk(self.root):
             self.assertTrue(os.path.realpath(folder).startswith(self.root))
 
+    @pc_only
     def test_nothing_is_written_until_it_is_allowed(self) -> None:
         self.allow = False
         self.assertIn("switched off", self._job("add", "call the dentist"))

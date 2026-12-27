@@ -22,6 +22,10 @@ _NO_DESC = "No description available"
 _DOCUMENTED_ARG = re.compile(r"^[ \t]*(\w+)[ \t]*\([^)]*\)[ \t]*:", re.MULTILINE)
 
 
+import typing
+from tests import panel_only  # noqa: E402
+
+
 def _load_jobs() -> dict:
     from helpers.config import Config
 
@@ -217,6 +221,20 @@ class TestToolSchemas(unittest.TestCase):
                 mock.patch("helpers.config.Config.get", side_effect=lambda key, default=None: "gemini" if key == "ai.provider" else default):
             schema = model._tool_schemas(anthropic.Anthropic(api_key="test"), [func])[0]
         self.assertIn("input_schema", schema)
+
+    @panel_only
+    def test_power_rejects_a_synonym_the_gate_does_not_list(self) -> None:
+        """"reboot" and "power off" are what a person says, and what the job once
+        accepted, but the confirm gate only lists the declared words."""
+        from helpers.tools import validate_args
+
+        power = self.jobs["power"]
+        for word in ("reboot", "off", "power off", "shut down", "doze", "rest"):
+            with self.subTest(word=word):
+                self.assertIsNotNone(validate_args(power, {"action": word}))
+        for word in ("shutdown", "restart", "sleep", "wake"):
+            with self.subTest(word=word):
+                self.assertIsNone(validate_args(power, {"action": word}))
 
 
 if __name__ == "__main__":

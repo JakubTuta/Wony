@@ -234,5 +234,40 @@ class TestClaudeGetsBackWhatItWasSent(unittest.TestCase):
         self.assertEqual([added for _, added in sent], [False, True, True])
 
 
+class TestToolsAddedMidTurn(unittest.TestCase):
+    def test_every_step_after_one_says_so(self) -> None:
+        import anthropic
+
+        from helpers import agent
+
+        sent = []
+        steps = iter([
+            ("", [{"id": "1", "name": "read", "args": {}}]),
+            ("", [{"id": "2", "name": "read", "args": {}}]),
+            ("Done.", []),
+        ])
+
+        def step(**kwargs):
+            sent.append(kwargs.get("tools_added", False))
+            return next(steps)
+
+        def read() -> str:
+            """Reads."""
+            return "ok"
+
+        def extra() -> str:
+            """Another."""
+            return ""
+
+        with mock.patch("helpers.model.stream_agent_step", side_effect=step):
+            agent.run_agent(
+                client=mock.Mock(spec=anthropic.Anthropic), user_input="t",
+                available_jobs={"read": read}, system_instructions="", on_text=lambda _c: None,
+                more_jobs=lambda n, r: {"extra": extra},
+            )
+
+        self.assertEqual(sent, [False, True, True])
+
+
 if __name__ == "__main__":
     sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)

@@ -1,4 +1,4 @@
-"""Every job of every feature, as stand-ins that do nothing.
+"""Every job of every feature this edition has, as stand-ins that do nothing.
 
 Read from the source rather than imported, so the list is complete on a machine
 without a feature's packages or sign-ins: same name, signature and docstring,
@@ -8,6 +8,9 @@ import ast
 import os
 import typing
 
+from helpers import edition
+from helpers.settings import modules_elsewhere
+
 _MODULES_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "modules")
 
 
@@ -15,14 +18,15 @@ def load() -> typing.Tuple[typing.Dict[str, typing.Callable], typing.Dict[str, s
     """(jobs, module of each job), as helpers.registry.ServiceRegistry keeps them."""
     jobs: typing.Dict[str, typing.Callable] = {}
     modules: typing.Dict[str, str] = {}
+    elsewhere = modules_elsewhere()
     for file in sorted(os.listdir(_MODULES_DIR)):
-        if not file.endswith(".py"):
+        if not file.endswith(".py") or file[:-3] in elsewhere:
             continue
         with open(os.path.join(_MODULES_DIR, file), encoding="utf-8") as source:
             tree = ast.parse(source.read())
-        for node in tree.body:
+        for node in _defined(tree.body):
             service = _module_of(node, "register_service") if isinstance(node, ast.ClassDef) else None
-            for item in node.body if isinstance(node, ast.ClassDef) else [node]:
+            for item in _defined(node.body) if isinstance(node, ast.ClassDef) else [node]:
                 if not isinstance(item, ast.FunctionDef):
                     continue
                 if service is not None and _decorator(item, "method_job"):
@@ -32,6 +36,17 @@ def load() -> typing.Tuple[typing.Dict[str, typing.Callable], typing.Dict[str, s
                 if module is not None:
                     jobs[item.name], modules[item.name] = _stub(item), module
     return jobs, modules
+
+
+def _defined(body: typing.List[ast.stmt]) -> typing.Iterator[ast.stmt]:
+    """A module's or class's statements, with `if edition.is_pc():` / `else:`
+    replaced by the branch this edition runs."""
+    for node in body:
+        if isinstance(node, ast.If) and ast.unparse(node.test) in ("edition.is_pc()", "edition.is_panel()"):
+            chosen = eval(ast.unparse(node.test), {"edition": edition})
+            yield from _defined(node.body if chosen else node.orelse)
+        else:
+            yield node
 
 
 def _decorator(node: typing.Any, name: str) -> typing.Optional[ast.expr]:
@@ -65,4 +80,9 @@ def _stub(node: ast.FunctionDef) -> typing.Callable:
     module = ast.fix_missing_locations(ast.Module(body=[stub], type_ignores=[]))
     namespace: typing.Dict[str, typing.Any] = {"typing": typing}
     exec(compile(module, node.name, "exec"), namespace)
-    return namespace[node.name]
+    stubbed = namespace[node.name]
+    on_panel = _decorator(node, "on_panel")
+    if on_panel is None:
+        return stubbed
+    kwargs = {keyword.arg: ast.literal_eval(keyword.value) for keyword in on_panel.keywords}
+    return edition.on_panel(**kwargs)(stubbed)

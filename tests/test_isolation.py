@@ -15,3 +15,8 @@ class TestIsolation(unittest.TestCase):
         from helpers.logger import logger
 
         self.assertNotEqual(os.path.abspath(logger.get_logs_directory()), repo_path("logs"))
+
+    def test_the_cache_is_not_the_checkouts(self) -> None:
+        from helpers.cache import Cache
+
+        self.assertNotEqual(os.path.abspath(Cache._filename), repo_path("cache.json"))

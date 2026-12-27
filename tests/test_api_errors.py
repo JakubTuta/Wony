@@ -4,6 +4,7 @@ from unittest import mock
 
 from helpers.agent import run_agent
 from helpers.errors import explain_api_error
+from helpers import edition
 
 
 class APIConnectionError(Exception):
@@ -13,10 +14,10 @@ class APIConnectionError(Exception):
 class TestExplain(unittest.TestCase):
     def test_the_common_failures_say_what_to_do(self) -> None:
         cases = (
-            (RuntimeError("Error code: 401 - {'error': {'type': 'authentication_error'}}"), "Settings"),
-            (RuntimeError("400 API key not valid. Please pass a valid API key."), "Settings"),
+            (RuntimeError("Error code: 401 - {'error': {'type': 'authentication_error'}}"), edition.pick("Settings", "setup configure")),
+            (RuntimeError("400 API key not valid. Please pass a valid API key."), edition.pick("Settings", "setup configure")),
             (RuntimeError("Error code: 529 - overloaded_error"), "Try again"),
-            (RuntimeError("Failed to connect to Ollama. Please check that Ollama is downloaded"), "Ollama app"),
+            (RuntimeError("Failed to connect to Ollama. Please check that Ollama is downloaded"), edition.pick("Ollama app", "Ollama server")),
             (APIConnectionError("Connection error."), "internet"),
         )
         for error, fix in cases:

@@ -46,6 +46,19 @@ class TestRedact(unittest.TestCase):
             self.assertNotIn("zzz999", logged)
         self.assertTrue(csv_log.called)
 
+    def test_a_secret_environment_value_is_redacted_wherever_it_appears(self) -> None:
+        from helpers.logger import _redact
+
+        with mock.patch.dict(os.environ, {"SOME_SERVICE_API_KEY": "sk-super-secret-value"}):
+            text = "request to provider failed: bearer sk-super-secret-value rejected"
+            self.assertNotIn("sk-super-secret-value", _redact(text))
+
+    def test_an_ordinary_environment_value_is_left_alone(self) -> None:
+        from helpers.logger import _redact
+
+        with mock.patch.dict(os.environ, {"SOME_SERVICE_HOST": "homeassistant.local"}):
+            self.assertEqual(_redact("calling homeassistant.local"), "calling homeassistant.local")
+
 
 if __name__ == "__main__":
     sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)

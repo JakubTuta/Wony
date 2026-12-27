@@ -15,6 +15,8 @@ _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _REPO_ROOT)
 
 from tests.test_accounts import AccountsTestCase
+from helpers import edition
+from tests import panel_only  # noqa: E402
 
 
 def _config(modules, switches=None):
@@ -100,7 +102,7 @@ class TestNoSurpriseBrowser(AuthCase):
             with self.assertRaises(SignInNeeded) as raised:
                 self.auth.token("me")
         msal_app.assert_not_called()
-        self.assertIn("at your PC", str(raised.exception))
+        self.assertIn(edition.pick("at your PC", "at Wony's screen"), str(raised.exception))
 
     def test_a_user_request_may_open_it_and_what_comes_back_is_kept(self) -> None:
         from helpers.accounts import Accounts
@@ -123,6 +125,17 @@ class TestNoSurpriseBrowser(AuthCase):
         self.assertEqual(record["email"], "me@outlook.com")
         self.assertFalse(record["needs_sign_in"])
         self.assertIn("User.Read", record["granted"])
+
+    @panel_only
+    def test_a_chat_from_a_phone_is_told_to_come_to_the_screen(self) -> None:
+        from helpers.accounts import SignInNeeded
+        from helpers.turn_context import user_request
+
+        with user_request("check my mail", at_machine=False), mock.patch("msal.PublicClientApplication") as msal_app:
+            with self.assertRaises(SignInNeeded) as raised:
+                self.auth.token("me")
+        msal_app.assert_not_called()
+        self.assertIn("at Wony's screen", str(raised.exception))
 
 
 class TestExpiredSignIn(AuthCase):

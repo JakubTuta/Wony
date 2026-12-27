@@ -18,6 +18,8 @@ sys.path.insert(0, _REPO_ROOT)
 
 from helpers import guide, lookup, settings
 from helpers.config import Config
+from tests import pc_only
+from tests import panel_only  # noqa: E402
 
 
 def _load_every_module() -> None:
@@ -43,11 +45,28 @@ class TestLookup(unittest.TestCase):
         self.assertEqual(lookup.keywords(""), [])
         self.assertEqual(lookup.keywords(None), [])
 
+    def test_a_huge_query_is_cut_down(self) -> None:
+        """The job takes any argument from the web API; matching cost grows with
+        the number of words."""
+        words = lookup.keywords(" ".join(f"word{n}" for n in range(100000)))
+        self.assertEqual(len(words), lookup._MAX_KEYWORDS)
+        self.assertEqual(words[0], "word0")
+
+    def test_the_assistants_own_name_is_not_a_keyword(self) -> None:
+        with mock.patch.object(Config, "get", return_value="Jarvis"):
+            self.assertEqual(lookup.keywords("install Jarvis"), ["install"])
+
+    def test_a_word_matches_the_start_of_a_word_not_the_middle(self) -> None:
+        self.assertTrue(lookup.has("install", "installing and installed"))
+        self.assertFalse(lookup.has("set", "reset the offset"))
+        self.assertTrue(lookup.has("idle", "kiosk.idle_minutes"))
+
 
 class TestExplain(unittest.TestCase):
     def setUp(self) -> None:
         Config.load()
 
+    @pc_only
     def test_a_setting_comes_with_its_value_limits_and_place(self) -> None:
         text = settings.explain(lookup.keywords("speaking speed"))
         self.assertIn("Speaking speed", text)
@@ -62,6 +81,39 @@ class TestExplain(unittest.TestCase):
             with self.subTest(key=field.key):
                 self.assertIn(field.label, settings.explain(lookup.keywords(field.label)))
 
+    def test_a_feature_says_whether_it_works(self) -> None:
+        text = settings.explain(lookup.keywords("spotify"))
+        self.assertIn("Spotify: Play, pause, skip", text)
+        self.assertRegex(text, r"It is (on|off|switched on)")
+
+    def test_nothing_matching_is_empty(self) -> None:
+        self.assertEqual(settings.explain(lookup.keywords("zzzqqq")), "")
+        self.assertEqual(settings.explain([]), "")
+
+    def test_a_broad_word_is_capped_and_says_so(self) -> None:
+        with mock.patch.object(settings, "_MAX_EXPLAINED", 3):
+            text = settings.explain(["modules"])  # in the key of seven settings, the label of none
+        self.assertEqual(text.count("Under Settings →"), 3)
+        self.assertRegex(text, r"\d+ more match")
+
+    def test_a_word_in_a_label_beats_the_same_word_in_a_key(self) -> None:
+        text = settings.explain(["calendar"])
+        self.assertIn("- Change my calendar and send invitations: now", text)
+        self.assertNotIn("Working day starts", text)
+
+    def test_a_common_word_does_not_drown_the_subject(self) -> None:
+        """"set up telegram" is about Telegram; "set" is in half the help text."""
+        text = settings.explain(lookup.keywords("how do I set up telegram"))
+        self.assertIn("- Telegram: Message Wony from your phone", text)
+        self.assertNotIn("Change my mailbox", text)
+        self.assertNotIn("Spotify", text)
+
+    @panel_only
+    def test_it_says_it_cannot_change_anything(self) -> None:
+        text = settings.explain(["calendar"])
+        self.assertIn("I cannot change either myself", text)
+        self.assertIn("Settings screen", text)
+
 
 class TestNoKeyLeaks(unittest.TestCase):
     def setUp(self) -> None:
@@ -75,6 +127,7 @@ class TestNoKeyLeaks(unittest.TestCase):
             said.append(settings.explain(lookup.keywords(field.key.replace(".", " "))))
         return said
 
+    @pc_only
     def test_no_secret_value_reaches_the_assistant(self) -> None:
         secrets = {
             field.key: f"SECRET-{field.key}-VALUE" for _, field in _every_field() if field.kind == "secret"
@@ -96,6 +149,35 @@ class TestNoKeyLeaks(unittest.TestCase):
         said = "\n".join(self._everything_it_can_say() + [settings.explain(["home", "address"])])
         self.assertNotIn("Hidden Lane", said)
         self.assertIn("Home address: now set", said)
+
+    def test_no_key_value_reaches_the_assistant(self) -> None:
+        """Keys live in .env, so the settings never hold one — but a feature's state
+        names the variable it is waiting for, and that must stay a name."""
+        from helpers.registry import ServiceRegistry
+
+        names = {"ANTHROPIC_API_KEY", "GEMINI_API_KEY"}
+        for requirement in ServiceRegistry.get_module_requirements().values():
+            names |= set(requirement.env_vars)
+        self.assertIn("SPOTIFY_CLIENT_SECRET", names)
+        secrets = {name: f"SECRET-{name}-VALUE" for name in names}
+
+        with mock.patch.dict(os.environ, secrets):
+            said = "\n".join(self._everything_it_can_say())
+        for name, value in secrets.items():
+            with self.subTest(name=name):
+                self.assertNotIn(value, said)
+
+    def test_the_screen_still_shows_a_private_value(self) -> None:
+        """Private is about what the assistant is told. The screen is the user's own."""
+        assistant = Config._settings.assistant
+        self.addCleanup(setattr, assistant, "home_address", assistant.home_address)
+        assistant.home_address = "12 Hidden Lane"
+        shown = {
+            field["key"]: field["value"]
+            for section in settings.describe()["sections"]
+            for field in section["fields"]
+        }
+        self.assertEqual(shown["assistant.home_address"], "12 Hidden Lane")
 
 
 class TestFeatureState(unittest.TestCase):
@@ -138,10 +220,14 @@ class TestWhere(unittest.TestCase):
             with open(path, encoding="utf-8") as handle:
                 keys |= set(re.findall(r"where\('([\w.]+)'\)", handle.read()))
         self.assertGreaterEqual(len(keys), 5)
-        for key in keys:
+        # A module with a part for each edition names the other one's switches too.
+        here = {field.key for _, fields in settings._all_sections() for field in fields}
+        everywhere = {field.key for _, fields in settings._ALL_FIELDS for field in fields}
+        for key in keys - (everywhere - here):
             with self.subTest(key=key):
                 settings.where(key)
 
+    @pc_only
     def test_a_switch_that_is_off_points_at_the_page_not_the_file(self) -> None:
         from modules import desktop, mcp
         from helpers.calendar_core import CalendarCore
@@ -154,6 +240,26 @@ class TestWhere(unittest.TestCase):
                 mcp._install_refusal("add", "npx x"),
                 MailCore(None, "gmail")._write_disabled_note("Sending email"),
                 CalendarCore(None, "calendar")._write_disabled_note("Changing the calendar"),
+            ]
+        for message in messages:
+            with self.subTest(message=message):
+                self.assertIn("under Settings →", message)
+                self.assertNotIn("config.yaml", message)
+                self.assertNotIn("allow_", message)
+
+    @panel_only
+    def test_a_switch_that_is_off_points_at_the_screen_not_the_file(self) -> None:
+        from helpers.calendar_core import CalendarCore
+        from helpers.mail_core import MailCore
+        from modules import basics, home_assistant
+
+        Config.load()
+        with mock.patch.object(basics, "logger"), mock.patch.object(basics.Config, "get", return_value=False):
+            messages = [
+                basics._run_power_command("power off", "poweroff"),
+                MailCore(None, "gmail")._write_disabled_note("Sending email"),
+                CalendarCore(None, "calendar")._write_disabled_note("Changing the calendar"),
+                home_assistant._requirement().setup_hint,
             ]
         for message in messages:
             with self.subTest(message=message):
@@ -205,6 +311,7 @@ class TestGuide(unittest.TestCase):
         self.assertIn("key: 1\n\nother: 2", text)
         self.assertNotIn("Run:", text)
 
+    @pc_only
     def test_a_missing_guide_still_answers_from_the_settings(self) -> None:
         self.assertEqual(guide.search(["install"]), "")
         self.assertEqual(guide.headings(), "")
@@ -225,11 +332,13 @@ class TestTheRealGuide(unittest.TestCase):
     def setUp(self) -> None:
         Config.load()
 
+    @pc_only
     def test_installing_names_the_installer_and_the_launcher(self) -> None:
         text = guide.search(lookup.keywords("install"))
         self.assertIn("install.bat", text)
         self.assertIn("Wony.bat", guide.search(lookup.keywords("start")))
 
+    @pc_only
     def test_adding_a_feature_later_is_covered(self) -> None:
         self.assertIn("python setup.py configure", guide.search(lookup.keywords("configure keys")))
 
@@ -246,11 +355,26 @@ class TestTheRealGuide(unittest.TestCase):
     def test_a_setting_question_does_not_drag_in_the_whole_guide(self) -> None:
         self.assertLess(len(guide.search(lookup.keywords("speaking speed"))), 1500)
 
+    @panel_only
+    def test_installing_names_the_setup_script_and_how_to_start(self) -> None:
+        self.assertIn("./wony.sh setup", guide.search(lookup.keywords("install")))
+        self.assertIn("./wony.sh", guide.search(lookup.keywords("start")))
+
+    def test_the_config_quoted_in_the_readme_adds_no_headings(self) -> None:
+        """The README quotes config.yaml, comments and all; one of those comments
+        used to be read as a heading."""
+        self.assertNotIn("Only what is listed here", guide.headings())
+
+    @panel_only
+    def test_a_problem_points_at_the_doctor(self) -> None:
+        self.assertIn("./wony.sh doctor", guide.search(lookup.keywords("something goes wrong")))
+
 
 class TestTheJob(unittest.TestCase):
     def setUp(self) -> None:
         Config.load()
 
+    @pc_only
     def test_about_looks_the_question_up(self) -> None:
         from modules.status import system_status
 

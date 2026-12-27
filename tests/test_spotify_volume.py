@@ -125,6 +125,14 @@ class TestSpotifyVolume(unittest.TestCase):
         self.assertTrue(turn_is_quiet_success())
         self.assertTrue(turn_wants_one_message())
 
+    def test_get_reports_the_live_volume_without_writing(self):
+        self.device["volume_percent"] = 63
+
+        result = self.spotify.set_volume(direction="get")
+
+        self.assertEqual(self.writes, [])
+        self.assertEqual(result, "Spotify volume is 63% on Laptop.")
+
 
 class TestSpotifyNetworkErrors(unittest.TestCase):
     """A dropped connection reached the screen, and the speaker, as the library's

@@ -4,6 +4,7 @@ import os
 import re
 import unittest
 from unittest import mock
+from tests import pc_only
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -15,6 +16,7 @@ def _load_setup():
     return module
 
 
+@pc_only
 class TestInstall(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -60,6 +62,9 @@ class TestInstall(unittest.TestCase):
             if needs:
                 with self.subTest(feature=feature["key"]):
                     self.assertTrue(feature["reqs"])
+
+    def test_google_tasks_brings_its_own_packages(self) -> None:
+        self.assertEqual(self.run_setup(set(), set(), {"tasks"})[1], ["google.txt"])
 
 
 if __name__ == "__main__":

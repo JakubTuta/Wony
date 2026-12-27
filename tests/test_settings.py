@@ -15,6 +15,9 @@ _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _REPO_ROOT)
 
 from helpers import config_writer
+from tests import pc_only
+from helpers import edition
+from tests import panel_only  # noqa: E402
 
 SAMPLE = """# Wony configuration
 assistant:
@@ -143,6 +146,10 @@ class TestConfigWriter(unittest.TestCase):
         self.assertIn("# what you call it", text)
         self.assertEqual(data["enabled_modules"], ["ai", "basics"])
 
+    def test_null_round_trips(self) -> None:
+        config_writer.update(self.path, {"ai.provider": None})
+        self.assertIsNone(self._load()["ai"]["provider"])
+
 
 class TestSettingsSurface(unittest.TestCase):
     """The editable surface is an allowlist. Anything else reaching config.yaml
@@ -207,6 +214,7 @@ class TestSettingsSurface(unittest.TestCase):
             enabled = yaml.safe_load(handle)["enabled_modules"]
         self.assertEqual(enabled, ["notes"])
 
+    @pc_only
     def test_null_choice_round_trips(self) -> None:
         """'Windows default' on the page is null in the file, not the text."""
         self.settings.apply({"voice.input_device": "Windows default"})
@@ -242,7 +250,7 @@ class TestSettingsSurface(unittest.TestCase):
         leaves the page silently short."""
         import yaml
 
-        with io.open(os.path.join(_REPO_ROOT, "config.example.yaml"), encoding="utf-8") as handle:
+        with io.open(os.path.join(_REPO_ROOT, edition.EXAMPLE_CONFIG), encoding="utf-8") as handle:
             example = yaml.safe_load(handle)
 
         def leaves(node: dict, prefix: str = "") -> list:
@@ -256,10 +264,14 @@ class TestSettingsSurface(unittest.TestCase):
 
         # enabled_modules is the Features list, not a field.
         offered = {field.key for _, fields in self.settings._FIELDS for field in fields}
+        # The panel's bind address stays off the screen it would expose to the network.
+        if edition.is_panel():
+            offered.add("server.host")
         for key in leaves({k: v for k, v in example.items() if k != "enabled_modules"}):
             with self.subTest(key=key):
-                self.assertIn(key, offered, f"{key} is in config.example.yaml but not on the Settings page")
+                self.assertIn(key, offered, f"{key} is in {edition.EXAMPLE_CONFIG} but not on the Settings page")
 
+    @pc_only
     def test_describe_field_matches_what_the_page_gets(self) -> None:
         """setup.py asks through describe_field; it must be the page's own field."""
         page = {
@@ -283,7 +295,58 @@ class TestSettingsSurface(unittest.TestCase):
         for key in described:
             self.assertIsNotNone(self.settings._field_by_key(key), f"{key} is shown but not writable")
 
+    def test_an_emoji_saved_from_the_screen_is_shown_again(self) -> None:
+        """It used to come back as two lone surrogates, and the settings screen
+        failed with a UnicodeEncodeError instead of showing anything."""
+        from helpers.config import Config
 
+        self.settings.apply({"assistant.personality": "Soft and calm \U0001F380"})
+        Config.load(self.path)  # apply() reloads the default file; read back the one it wrote
+
+        shown = {
+            field["key"]: field["value"]
+            for section in self.settings.describe()["sections"]
+            for field in section["fields"]
+        }
+
+        self.assertEqual(shown["assistant.personality"], "Soft and calm \U0001F380")
+
+    @panel_only
+    def test_describe_field_matches_what_the_screen_gets(self) -> None:
+        """setup.py asks through describe_field; it must be the screen's own field."""
+        screen = {
+            field["key"]: field
+            for section in self.settings.describe()["sections"]
+            for field in section["fields"]
+        }
+        self.assertEqual(
+            self.settings.describe_field("kiosk.idle_minutes"), screen["kiosk.idle_minutes"]
+        )
+        with self.assertRaises(self.settings.SettingsError):
+            self.settings.describe_field("not.a.setting")
+
+    @panel_only
+    def test_a_choice_of_numbers_is_written_as_a_number(self) -> None:
+        """The screen sends "4" as text; quoted in the file it stops looking like
+        the number the example config has."""
+        self.settings.apply({"kiosk.home_columns": "4"})
+        import yaml
+
+        with io.open(self.path, encoding="utf-8") as handle:
+            self.assertEqual(yaml.safe_load(handle)["kiosk"]["home_columns"], 4)
+
+    def test_every_module_in_the_picker_exists(self) -> None:
+        """A module the picker offers but modules/ has no file for switches on
+        and then silently never registers a job."""
+        for key in (row[0] for row in self.settings.MODULES):
+            with self.subTest(module=key):
+                self.assertTrue(
+                    os.path.exists(os.path.join(_REPO_ROOT, "modules", f"{key}.py")),
+                    f"the settings screen offers '{key}', which has no modules/ file.",
+                )
+
+
+@pc_only
 class TestSecretFields(unittest.TestCase):
     """A secret field's key is an env var name, written to .env instead of
     config.yaml — apply() must route it there and never echo the value back."""

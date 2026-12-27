@@ -6,6 +6,7 @@ import os
 import sys
 import unittest
 from unittest import mock
+from tests import pc_only
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -121,6 +122,7 @@ class TestAddNumber(unittest.TestCase):
         undo.undo()
         self.people.deleteContact.assert_called_with(resourceName="people/1")
 
+    @pc_only
     def test_off_until_the_user_allows_it(self) -> None:
         with mock.patch("helpers.config.Config.get", return_value=False):
             self.assertIn("not allowed", self._add(name="Ann", number=_DIGITS))

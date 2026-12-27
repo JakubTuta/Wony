@@ -235,9 +235,10 @@ class TestNothingIsConfigurable(unittest.TestCase):
         self.assertIsNone(Config.get("kiosk.sleep", None))
 
     def test_sleep_has_no_settings_fields(self) -> None:
-        from helpers.settings import _BY_KEY
+        from helpers import settings
 
-        self.assertEqual([key for key in _BY_KEY if "sleep" in key], [])
+        keys = [field.key for _, fields in settings._all_sections() for field in fields]
+        self.assertEqual([key for key in keys if "sleep" in key], [])
 
 
 if __name__ == "__main__":

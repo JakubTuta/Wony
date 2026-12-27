@@ -11,6 +11,7 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from tests.graph_fake import GraphCase
+from tests import pc_only
 
 
 def _recent(days_ago: int = 0) -> str:
@@ -154,6 +155,7 @@ class TestSending(MailCase):
         patch = self.graph.to("PATCH", "/me/messages/d1")[0]
         self.assertEqual(patch.json["toRecipients"][0]["emailAddress"]["address"], "marta@x.com")
 
+    @pc_only
     def test_a_forward_is_made_by_outlook_so_it_carries_the_attachments(self) -> None:
         self._draft_routes()
         self.graph.on("GET", "/me/mailFolders/inbox/messages", {"value": [_raw("m9")]})

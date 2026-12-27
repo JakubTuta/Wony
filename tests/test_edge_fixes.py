@@ -118,6 +118,13 @@ class TestMemoryModelUnloads(unittest.TestCase):
                         time.sleep(0.01)
                 self.assertEqual(load.call_count, 2)
 
+    def test_the_minute_loop_asks_for_it_back(self) -> None:
+        from helpers import bootstrap, semantic
+
+        with mock.patch.object(semantic, "unload_if_idle") as unload:
+            bootstrap._unload_idle_models(15 * 60)
+        unload.assert_called_once_with(15 * 60)
+
 
 class TestScreenText(unittest.TestCase):
     """Windows reads a whole row as one line; buttons on it must stay apart."""

@@ -3,6 +3,7 @@ what it was handed."""
 import os
 import sys
 import unittest
+from helpers import edition
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -87,7 +88,7 @@ class TestTheJob(unittest.TestCase):
 
         with mock.patch.dict(sys.modules, {"pint": None}):
             self.assertEqual(calculate("2 + 2"), "2 + 2 = 4")
-            self.assertIn("run install.bat again", calculate("5 miles to km"))
+            self.assertIn(edition.pick("run install.bat again", "./wony.sh setup"), calculate("5 miles to km"))
         calculator._registry.cache_clear()
 
 

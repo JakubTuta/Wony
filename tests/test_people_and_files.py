@@ -10,6 +10,7 @@ import tempfile
 import types
 import unittest
 from unittest import mock
+from tests import pc_only
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _REPO_ROOT)
@@ -48,6 +49,7 @@ class TestNameResolution(unittest.TestCase):
 
 
 class TestInvitations(unittest.TestCase):
+    @pc_only
     def test_guests_get_emailed_and_a_meet_link_is_requested(self) -> None:
         from helpers.calendar_core import CalendarCore
         from helpers.calendar_google import GoogleCalendar

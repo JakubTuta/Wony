@@ -3,6 +3,7 @@ import os
 import sys
 import unittest
 from unittest import mock
+from tests import pc_only
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -21,6 +22,7 @@ class TestShutdown(unittest.TestCase):
             self.basics._shutdown_now("/s")
         self.assertEqual(run.call_args.args[0], ["shutdown", "/s", "/t", "0"])
 
+    @pc_only
     def test_it_can_be_called_off_while_counting_down(self) -> None:
         with mock.patch.object(self.basics, "_shutdown_now") as now:
             self.assertIn("seconds", self.basics.power("restart"))

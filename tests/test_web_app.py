@@ -11,6 +11,7 @@ import sys
 import tempfile
 import unittest
 from unittest import mock
+from tests import pc_only
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _REPO_ROOT)
@@ -91,6 +92,7 @@ class TestShellIsNeverStale(unittest.TestCase):
         self.assertEqual(resp.headers.get("cache-control"), "no-cache")
 
 
+@pc_only
 class TestRestartEndpoint(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -115,6 +117,7 @@ class TestRestartEndpoint(unittest.TestCase):
             self.assertTrue(ran.wait(2))
 
 
+@pc_only
 class TestCapabilitiesEndpoint(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -219,6 +222,7 @@ class TestConfirmNormalizesArgs(unittest.TestCase):
         confirm.reset()
 
 
+@pc_only
 class TestPinsEndpoint(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:

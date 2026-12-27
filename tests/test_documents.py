@@ -5,6 +5,7 @@ import sys
 import tempfile
 import unittest
 from unittest import mock
+from tests import pc_only
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -141,6 +142,7 @@ class TestWatchedFolders(unittest.TestCase):
             self.assertIn("won't index it", doc_folders.add(self.folder))
         self.assertEqual(doc_folders.watched(), [])
 
+    @pc_only
     def test_a_secret_file_is_not_indexed_on_its_own_either(self) -> None:
         from modules.ai import AI
 

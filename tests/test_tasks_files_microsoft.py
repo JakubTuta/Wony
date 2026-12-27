@@ -12,6 +12,7 @@ from unittest import mock
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from tests.graph_fake import GraphCase
+from tests import pc_only
 
 _LISTS = {"value": [
     {"id": "L2", "displayName": "Work", "wellknownListName": "none"},
@@ -146,6 +147,7 @@ class TestEditing(FilesCase):
         self.assertIn("Goals", document)
         self.assertIn("Ship it", document)
 
+    @pc_only
     def test_a_secret_file_is_never_uploaded(self) -> None:
         with mock.patch("modules.desktop._resolve_file", return_value=("D:/Wony/.env", [])), \
                 mock.patch("modules.desktop._is_wony_secret", return_value=True), \

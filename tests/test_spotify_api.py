@@ -43,6 +43,11 @@ class TestEndpoints(unittest.TestCase):
             ("delete", f"{self.API}/playlists/9/items", {"items": [{"uri": "spotify:track:1"}]}),
         ])
 
+    def test_the_heart_asks_the_library_too_and_only_once_a_track(self) -> None:
+        spotify = _spotify([True])
+        self.assertEqual([spotify._is_liked("7"), spotify._is_liked("7")], [True, True])
+        self.assertEqual(_sent(spotify), [("get", f"{self.API}/me/library/contains?uris=spotify:track:7", None)])
+
 
 def _track(name: str, artist: str) -> dict:
     return {"uri": f"spotify:track:{name}", "name": name, "artists": [{"name": artist}]}

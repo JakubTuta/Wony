@@ -14,6 +14,7 @@ _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _REPO_ROOT)
 
 from tests.test_accounts import AccountsTestCase
+from tests import pc_only
 
 
 def _msg(id, date, sender="Marta K. <marta@x.com>", subject="Plan", **fields):
@@ -215,6 +216,7 @@ class TestReplying(CoreCase):
         self.assertEqual(outgoing.subject, "Re: Lunch")
         self.assertIn("Reply sent to", out)
 
+    @pc_only
     def test_contacts_are_only_looked_up_in_google_for_a_google_account(self) -> None:
         self.backend.provider = "microsoft"
         from helpers.accounts import Accounts
@@ -224,6 +226,7 @@ class TestReplying(CoreCase):
             self.core.send(to="Anna", body="x", account="outlook_me")
         self.assertEqual(resolve.call_args.args[1], "")
 
+    @pc_only
     def test_an_attachment_too_big_to_carry_is_mentioned(self) -> None:
         from helpers.mail_core import Sent
 

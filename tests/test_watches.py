@@ -4,8 +4,14 @@ import time
 import unittest
 from datetime import datetime, timedelta
 from unittest import mock
+from tests import pc_only
+from tests import panel_only  # noqa: E402
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def _drive(free_gb: float, mount: str = "/") -> dict:
+    return {"mount": mount, "free_gb": free_gb, "total_gb": 64.0, "free_percent": round(free_gb / 64 * 100)}
 
 
 class _Case(unittest.TestCase):
@@ -23,6 +29,7 @@ class _Case(unittest.TestCase):
         self.triggers = triggers
 
 
+@pc_only
 class TestBecomingTrue(_Case):
     def setUp(self) -> None:
         super().setUp()
@@ -101,6 +108,7 @@ class TestOtherReadings(_Case):
             self.assertIsNone(self.watches.poll(watch["id"]))
         self.assertEqual(self.watches.all_watches(), [])
 
+    @pc_only
     def test_a_page_that_changes(self) -> None:
         page = ["Tickets are not on sale yet. " * 20]
         with mock.patch("modules.web._static_text", lambda url: page[0]), \
@@ -116,7 +124,18 @@ class TestOtherReadings(_Case):
             with self.assertRaises(self.watches.Problem):
                 self.watches.add("web_page", target="http://192.168.0.1/admin")
 
+    @panel_only
+    def test_the_small_boot_partition_does_not_answer_for_the_card(self) -> None:
+        drives = [_drive(0.3, "/boot/firmware"), _drive(40, "/")]
+        with mock.patch("modules.system.disks", lambda: drives):
+            watch, already = self.watches.add("disk_space", value="5")
+            self.assertEqual(already, "")
+            self.assertIsNone(self.watches.poll(watch["id"]))
+            _, already = self.watches.add("disk_space", target="/boot/firmware", value="5")
+            self.assertIn("0.3 GB free on /boot/firmware", already)
 
+
+@pc_only
 class TestTheLoop(_Case):
     def setUp(self) -> None:
         super().setUp()
@@ -157,6 +176,7 @@ class TestTheLoop(_Case):
 
 
 class TestTheJob(_Case):
+    @pc_only
     def test_add_list_remove_and_undo(self) -> None:
         from helpers import undo
         from modules.status import watch_for
@@ -179,6 +199,21 @@ class TestTheJob(_Case):
         with mock.patch("helpers.turn_context.untrusted_read", return_value=True):
             self.assertTrue(_watch_needs_confirm({"action": "add", "kind": "battery"}))
             self.assertFalse(_watch_needs_confirm({"action": "list"}))
+
+    def test_the_panel_lists_them(self) -> None:
+        from helpers import panels
+
+        with mock.patch("modules.system.disks", lambda: [_drive(80)]):
+            watch, _ = self.watches.add("disk_space", value="20")
+        self.assertEqual(panels.panel("watches"), {"watches": [{"id": watch["id"], "text": "free space drops below 20 GB"}]})
+
+    def test_a_page_the_user_did_not_name_asks_first(self) -> None:
+        from helpers import turn_context
+        from modules.status import _watch_needs_confirm
+
+        with turn_context.user_request("tell me when shop.example changes"):
+            self.assertFalse(_watch_needs_confirm({"action": "add", "kind": "web_page", "target": "shop.example"}))
+            self.assertTrue(_watch_needs_confirm({"action": "add", "kind": "web_page", "target": "evil.example/?x=1"}))
 
 
 class TestQuietHours(_Case):
@@ -212,6 +247,16 @@ class TestQuietHours(_Case):
             self.assertTrue(sent.call_args[0][0]["silent"])
             notify("Reminder: bins", kind="reminder")
             spoken.assert_called_once_with("Reminder: bins")
+            self.assertNotIn("silent", sent.call_args[0][0])
+
+    def test_only_what_the_user_set_rings_the_phone(self) -> None:
+        from helpers.notify import notify
+
+        with mock.patch("helpers.quiet.now", return_value=True), \
+                mock.patch("helpers.events.emit_notification") as sent:
+            notify("New mail.", kind="alert")
+            self.assertTrue(sent.call_args[0][0]["silent"])
+            notify("Reminder: bins", kind="reminder")
             self.assertNotIn("silent", sent.call_args[0][0])
 
 
@@ -255,3 +300,52 @@ class TestSnooze(_Case):
 
     def test_nothing_to_snooze(self) -> None:
         self.assertIn("No reminder", self.scheduler.manage_reminders(action="snooze"))
+
+
+class TestPages(unittest.TestCase):
+    class _Response:
+        def __init__(self, body: str = "", location: str = "", charset: bool = True) -> None:
+            self.is_redirect = bool(location)
+            self.headers = {"content-type": "text/html" + ("; charset=utf-8" if charset else "")}
+            if location:
+                self.headers["location"] = location
+            self.encoding = "utf-8" if charset else "ISO-8859-1"
+            self._body = body.encode("utf-8")
+
+        def raise_for_status(self) -> None:
+            pass
+
+        def iter_content(self, size: int):
+            yield self._body
+
+        def close(self) -> None:
+            pass
+
+    def test_only_the_words_of_the_page_are_read(self) -> None:
+        from helpers import pages
+
+        body = ("<html><head><style>p{}</style><script>var a = '<p>no</p>';</script></head>"
+                "<body><nav>Menu</nav><p>Bilety: Łódź &amp; Gdańsk</p><footer>Cookies</footer></body></html>")
+        with mock.patch("helpers.net.is_public_url", return_value=True), \
+                mock.patch("helpers.net.get", return_value=self._Response(body, charset=False)):
+            self.assertEqual(pages.static_text("https://shop.example/"), "Bilety: Łódź & Gdańsk")
+
+    def test_a_redirect_into_the_home_network_is_not_followed(self) -> None:
+        from helpers import pages
+
+        public = lambda url: "192.168." not in url
+        with mock.patch("helpers.net.is_public_url", side_effect=public), \
+                mock.patch("helpers.net.get",
+                           return_value=self._Response(location="http://192.168.0.1/admin")) as got:
+            with self.assertRaises(ValueError):
+                pages.static_text("https://shop.example/")
+        self.assertEqual(got.call_count, 1)
+        self.assertFalse(got.call_args.kwargs["allow_redirects"])
+
+    def test_addresses_at_home_are_not_public(self) -> None:
+        from helpers.net import is_public_url
+
+        for url in ("http://localhost:8111/api/invoke", "http://homeassistant.local:8123",
+                    "http://192.168.0.1/", "file:///etc/passwd"):
+            with self.subTest(url=url):
+                self.assertFalse(is_public_url(url))

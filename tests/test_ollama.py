@@ -12,6 +12,8 @@ from unittest import mock
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _REPO_ROOT)
 
+from helpers import edition  # noqa: E402
+
 
 def _load_setup():
     spec = importlib.util.spec_from_file_location("setup_under_test", os.path.join(_REPO_ROOT, "setup.py"))
@@ -35,6 +37,12 @@ class TestSetupAddress(unittest.TestCase):
         self.assertEqual(self.setup._ollama_url("pi.local:9000"), "http://pi.local:9000")
         # With a scheme and no port the Ollama client uses the scheme's own port.
         self.assertEqual(self.setup._ollama_url("https://ollama.example/"), "https://ollama.example")
+
+
+@unittest.skipUnless(edition.is_panel(), "only the panel asks where Ollama runs")
+class TestPanelSetup(unittest.TestCase):
+    def setUp(self) -> None:
+        self.setup = _load_setup()
 
     def _run(self, address, models, chosen="llama3.2:3b"):
         env_written, config_written, pending = {}, {}, []
