@@ -9,6 +9,8 @@ config.yaml.bak
 .wony_lock
 .wony_version
 .wony_files
+# Panel: what the display looked like before ./wony.sh autostart install, to undo it.
+.wony_autostart.json
 screenshots/
 logs/
 .vscode/
