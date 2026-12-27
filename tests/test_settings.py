@@ -199,13 +199,13 @@ class TestSettingsSurface(unittest.TestCase):
     def test_always_on_modules_are_not_written(self) -> None:
         """They are on whatever the file says; writing them made every saved
         config list ai/status/employer as if they were choices."""
-        result = self.settings.apply({}, modules=["weather"])
+        result = self.settings.apply({}, modules=["notes"])
         self.assertTrue(result["restart_required"])
         import yaml
 
         with io.open(self.path, encoding="utf-8") as handle:
             enabled = yaml.safe_load(handle)["enabled_modules"]
-        self.assertEqual(enabled, ["weather"])
+        self.assertEqual(enabled, ["notes"])
 
     def test_null_choice_round_trips(self) -> None:
         """'Windows default' on the page is null in the file, not the text."""

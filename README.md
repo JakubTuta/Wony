@@ -106,8 +106,8 @@ takes back the last small change from the past 15 minutes.
 
 ### Asking Wony about itself
 
-Try _"what's my speaking speed"_, _"how do I set up Gmail"_ or _"why is the
-weather switched off"_. Wony looks the answer up in its own settings and in this
+Try _"what's my speaking speed"_, _"how do I set up Gmail"_ or _"why is
+Spotify switched off"_. Wony looks the answer up in its own settings and in this
 guide instead of guessing, and tells you where to change something. It cannot
 change a setting for you, and it never shows your keys.
 
@@ -222,13 +222,12 @@ incomplete simply stays off — nothing crashes, and Features says what is missi
 
 | Feature                                      | What you need to bring                                                         |
 | -------------------------------------------- | ------------------------------------------------------------------------------ |
-| Everyday basics — time, date, exact sums and unit conversions, shut down, restart, sleep, lock | none                         |
+| Weather and everyday basics — weather for the next five days, time, date, exact sums and unit conversions, shut down, restart, sleep, lock. Always on. Weather data by [Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0), free for personal use | none                         |
 | Routines — the briefing and your own         | none                                                                           |
 | Timers, alarms and reminders                 | none                                                                           |
 | Shopping and todo lists                      | none                                                                           |
 | Computer health — battery, disk, memory      | none                                                                           |
 | PC controls — volume, brightness, Wi-Fi, Bluetooth, Focus, the player | none; Windows only                                    |
-| Weather — now and the next five days         | free key from [openweathermap.org/api](https://openweathermap.org/api)         |
 | Maps & places — near me, travel times        | none (optional Google Maps key, below)                                         |
 | Web search and page reading                  | none (optional Tavily key for better results)                                  |
 | Web browsing — clicks through pages for you  | none; uses Edge or Chrome, or downloads a small browser once                   |
@@ -380,7 +379,7 @@ OpenStreetMap before the allowance runs out, so normal use costs nothing.
 4. Optional: **Quotas** → set a daily cap, so nothing can ever cost money.
 5. Paste it under Features → Maps & places.
 
-**Where "near me" is.** Windows' own location is the most accurate: Settings →
+**Where "near me" is**, and where the local weather is for. Windows' own location is the most accurate: Settings →
 Privacy & security → **Location** → turn on **Location services** and **Let
 desktop apps access your location**. Without it Wony uses the home address from
 Settings, and failing that guesses from your internet connection — good to
@@ -612,7 +611,7 @@ Only when a feature you switched on needs it:
 | OpenStreetMap, or Google with a Maps key | Place and route searches. Your location itself stays here except as part of one | A maps request                             |
 | ipinfo.io                               | Nothing identifying — just enough to guess your city when Windows location is off | Only if Windows can't say where you are    |
 | The AI you picked for Harder questions  | Your question and what Wony looked up for it       | Only after you say yes, each time           |
-| OpenWeatherMap                          | City name or coordinates                           | A weather request                           |
+| Open-Meteo                              | City name or coordinates                           | A weather request                           |
 | DuckDuckGo, or Tavily with a key        | Your search terms                                  | A web search                                |
 | Whatever site you browse                | The URL, same as any browser                       | Reading or working through a page           |
 | Google (Gmail, Calendar, Drive, Contacts) | Whatever the feature you're using needs         | A Google feature, once signed in            |

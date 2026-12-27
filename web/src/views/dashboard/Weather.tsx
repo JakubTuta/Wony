@@ -53,6 +53,14 @@ export function Weather() {
           ))}
         </div>
       )}
+      <a
+        href="https://open-meteo.com/"
+        target="_blank"
+        rel="noreferrer"
+        className="text-[11px] text-muted self-end hover:underline"
+      >
+        Weather data by Open-Meteo.com
+      </a>
     </div>
   );
 }

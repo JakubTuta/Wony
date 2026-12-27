@@ -22,7 +22,7 @@ export function Dashboard({ editing }: { editing: boolean }) {
         <ModuleGate modules={['calendar', 'outlook_calendar']} label="Agenda">
           <Agenda />
         </ModuleGate>
-        <ModuleGate modules={['weather']} label="Weather">
+        <ModuleGate modules={['basics']} label="Weather">
           <Weather />
         </ModuleGate>
         <ModuleGate modules={['pc']} label="This PC">

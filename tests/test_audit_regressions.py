@@ -126,7 +126,6 @@ class TestPanels(unittest.TestCase):
         # What each panel actually calls. Checked against the module rather
         # than the registry, which is only populated once modules have loaded.
         free_functions = {
-            "weather": "snapshot",
             "home_assistant": "snapshot",
             "notes": "snapshot",
             "routines": "snapshot",
@@ -139,6 +138,8 @@ class TestPanels(unittest.TestCase):
         }
         # Panels that read every provider of a kind call a function in its core.
         core_functions = {
+            "weather": ("helpers.weather", "snapshot"),
+            "forecast": ("helpers.weather", "forecast"),
             "inbox": ("helpers.mail_core", "inbox_all"),
             "agenda": ("helpers.calendar_core", "agenda_all"),
             "tasks": ("helpers.tasks_core", "tasks_all"),
@@ -221,12 +222,13 @@ class TestPanels(unittest.TestCase):
         assert Config._settings is not None
         original = list(Config._settings.enabled_modules)
         try:
-            Config._settings.enabled_modules = ["weather", "spotify"]
+            Config._settings.enabled_modules = ["spotify"]
             keys = [p["key"] for p in available()]
             self.assertEqual(keys, ["weather", "forecast", "music", "music_devices", "accounts"])
 
+            # Weather comes with the always-on basics, so it stays.
             Config._settings.enabled_modules = []
-            self.assertEqual([p["key"] for p in available()], ["accounts"])
+            self.assertEqual([p["key"] for p in available()], ["weather", "forecast", "accounts"])
         finally:
             Config._settings.enabled_modules = original
 
@@ -305,8 +307,7 @@ class TestUnits(unittest.TestCase):
     def test_preference_beats_region(self) -> None:
         from unittest import mock
 
-        from helpers import units
-        from modules import weather
+        from helpers import units, weather
 
         def situation(country: str, preference: typing.Optional[str]):
             return (
@@ -318,16 +319,16 @@ class TestUnits(unittest.TestCase):
         with region, fact:
             self.assertTrue(units.current().fahrenheit)
             self.assertFalse(units.current().miles)
-            self.assertEqual(weather.units(), "imperial")
+            self.assertTrue(weather.fahrenheit())
             self.assertEqual(weather.temperature_symbol(), "°F")
 
         region, fact = situation("US", None)
         with region, fact:
-            self.assertEqual(weather.units(), "imperial")
+            self.assertTrue(weather.fahrenheit())
 
         region, fact = situation("US", "metric")
         with region, fact:
-            self.assertEqual(weather.units(), "metric")
+            self.assertFalse(weather.fahrenheit())
 
 
 class TestImageMimeMatchesEncoding(unittest.TestCase):
@@ -1191,46 +1192,54 @@ class TestOpenGate(unittest.TestCase):
 
 
 class TestWeatherForecast(unittest.TestCase):
-    def test_days_are_grouped_by_the_city_s_own_clock(self) -> None:
-        """The API answers in UTC. Grouping on that would file a 23:00 reading
-        under tomorrow for anyone east of Greenwich."""
-        from modules.weather import _group_by_day
+    ANSWER = {
+        "utc_offset_seconds": 9 * 3600,
+        "current": {"time": "2026-05-01T23:00", "temperature_2m": 21.4, "apparent_temperature": 19.6,
+                    "relative_humidity_2m": 60, "wind_speed_10m": 3.0, "weather_code": 63},
+        "daily": {"time": ["2026-05-01", "2026-05-02"], "weather_code": [63, 0],
+                  "temperature_2m_max": [22.6, 25.0], "temperature_2m_min": [15.2, 16.0],
+                  "sunrise": ["2026-05-01T04:50", "2026-05-02T04:49"],
+                  "sunset": ["2026-05-01T18:30", "2026-05-02T18:31"],
+                  "precipitation_probability_max": [80, 5]},
+    }
 
-        # 2022-08-30 22:30 UTC — already the 31st in a +02:00 city.
-        data = {
-            "city": {"name": "Zocca", "timezone": 7200},
-            "list": [
-                {"dt": 1661898600, "main": {"temp": 12.0},
-                 "weather": [{"description": "clear sky"}]},
-            ],
-        }
-        days = _group_by_day(data)
-        self.assertEqual([d["date"] for d in days], ["2022-08-31"])
-
-    def test_sunrise_reads_in_the_reported_city_s_clock(self) -> None:
-        """Rendered against the machine's timezone, Tokyo's sunrise came back
-        as 22:15 — a plausible-looking time, which is why nobody noticed."""
-        from modules.weather import _sun_line
-
-        # 2022-08-30 20:15 UTC = 05:15 in Tokyo (+09:00).
-        line = _sun_line({"sunrise": 1661890500, "sunset": 1661936640,
-                          "utc_offset": 9 * 3600})
-        self.assertIn("Sunrise 05:15", line)
-
-    def test_a_named_city_is_reported_by_the_name_that_was_asked_for(self) -> None:
-        """OpenWeatherMap answers with its nearest reporting station, which for
-        Tokyo is 'Japan'. Right for an IP guess, wrong for a request."""
+    def _ask(self, *args: str) -> str:
         from unittest import mock
 
-        from modules import weather
+        from helpers import weather
 
-        with mock.patch.dict(os.environ, {"WEATHER_API_KEY": "x"}), \
-                mock.patch.object(weather, "_get_coordinates_for_city_name",
-                                  return_value=(35.6, 139.7)), \
-                mock.patch.object(weather, "_get_weather_for_coordinates",
-                                  return_value={"name": "Japan", "main": {"temp": 21},
-                                                "weather": [{"description": "rain"}]}):
-            self.assertEqual(weather.snapshot("Tokyo")["city"], "Tokyo")
+        with mock.patch.object(weather, "_coordinates", return_value=(35.6, 139.7)), \
+                mock.patch.object(weather, "_fetch", return_value=self.ANSWER), \
+                mock.patch.object(weather, "fahrenheit", return_value=False), \
+                mock.patch.dict(weather._cache, clear=True):
+            return weather.report(*args)
+
+    def test_now_is_told_in_the_reported_city_s_own_clock(self) -> None:
+        """Rendered against the machine's timezone, Tokyo's sunrise came back
+        as 22:15 — a plausible-looking time, which is why nobody noticed."""
+        out = self._ask("Tokyo")
+        self.assertIn("The weather in Tokyo is rain with 21°C, feeling like 20°C.", out)
+        self.assertIn("Sunrise 04:50, sunset 18:30.", out)
+
+    def test_tomorrow_is_the_place_s_tomorrow(self) -> None:
+        self.assertEqual(self._ask("Tokyo", "tomorrow"), "Tomorrow in Tokyo: clear sky, 16 to 25°C.")
+
+    def test_a_likely_rain_is_said(self) -> None:
+        self.assertIn("80% chance of rain", self._ask("Tokyo", "today"))
+
+    def test_no_key_is_asked_for(self) -> None:
+        from unittest import mock
+
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertNotIn("Error", self._ask("Tokyo"))
+
+    def test_an_unknown_place_is_said_so(self) -> None:
+        from unittest import mock
+
+        from helpers import weather
+
+        with mock.patch.object(weather, "_fetch", return_value={}):
+            self.assertEqual(weather.report("Nowhere, at all"), "Error: I couldn't find a place called Nowhere, at all.")
 
 
 class TestTriggers(unittest.TestCase):

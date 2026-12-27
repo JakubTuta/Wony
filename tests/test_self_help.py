@@ -235,7 +235,7 @@ class TestTheRealGuide(unittest.TestCase):
 
     def test_a_feature_comes_with_what_to_bring(self) -> None:
         for question, answer in (
-            ("how do I set up weather", "openweathermap"),
+            ("what do I need for the weather", "Open-Meteo"),
             ("how do I set up spotify", "developer.spotify.com"),
             ("how do I set up telegram", "BotFather"),
             ("how do I set up home assistant", "Long-lived access tokens"),

@@ -22,3 +22,5 @@ pint<1
 anthropic>=2,<3
 google-genai>=1,<4
 ollama>=0.4,<1
+# Where this computer is, for the local weather (always on) and "near me".
+-r location.txt

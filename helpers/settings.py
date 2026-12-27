@@ -34,11 +34,9 @@ def _humanize_env_var(var: str) -> str:
 # Modules a user picks from, with what each one gives them. Order is the order
 # they appear in the UI.
 MODULES: typing.List[typing.Tuple[str, str, str, str]] = [
-    ("basics", "Everyday basics", "Time, date, exact sums and unit conversions, shut down the PC.", "What is 15% of 240?"),
     ("routines", "Routines", "Named sets of steps you run by name, like the morning briefing.", "Run my morning briefing"),
     ("scheduler", "Timers & reminders", "Timers and alarms that survive a restart.", "Set a 10 minute timer"),
     ("notes", "Lists", "Shopping and todo lists you add to by voice.", "Add milk to my shopping list"),
-    ("weather", "Weather", "Now and the next few days, here or any city.", "What's the weather?"),
     ("maps", "Maps & places", "Places near you and how long it takes to get somewhere.", "Pharmacy near me"),
     ("web", "Web search", "Search the web, read pages, and click through them to find things.", "What's new with Claude?"),
     ("system", "Computer health", "Battery, disk space, memory and network.", "How is my computer doing?"),
@@ -70,7 +68,12 @@ _ALWAYS_ON_MODULES: typing.List[typing.Tuple[str, str, str]] = [
     ("status", "System status", "Reports what Wony can do and what is broken."),
     ("employer", "Conversation", "Runs your requests through the AI and the other jobs."),
     ("accounts", "Accounts", "Sign in to Google and Microsoft accounts, add more, pick the default."),
+    ("basics", "Weather and everyday basics",
+     "Weather here or anywhere, time, date, exact sums and unit conversions, shut down the PC."),
 ]
+
+# The one always-on module with something to try, so "what can you do" names it.
+_BASICS_EXAMPLE = "What's the weather?"
 
 class Capability(typing.NamedTuple):
     key: str
@@ -95,6 +98,11 @@ def capabilities() -> typing.Dict[str, typing.List[Capability]]:
     statuses = ServiceRegistry.get_module_status()
     working: typing.List[Capability] = []
     available: typing.List[Capability] = []
+    if statuses.get("basics", ("", ""))[0] == "enabled":
+        working += [
+            Capability(key, label, description, _BASICS_EXAMPLE)
+            for key, label, description in _ALWAYS_ON_MODULES if key == "basics"
+        ]
     for key, label, description, example in MODULES:
         cap = Capability(key, label, description, example)
         if key in enabled:

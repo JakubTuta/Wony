@@ -133,11 +133,7 @@ def _ollama_check() -> list:
 
 
 def _location_check() -> list:
-    """Where 'near me' comes from, and which maps service answers."""
-    from helpers.config import Config
-
-    if not (Config.is_module_enabled("maps") or Config.is_module_enabled("weather")):
-        return []
+    """Where the local weather and 'near me' come from, and which maps service answers."""
     lines = ["\n  Location & maps:"]
     try:
         from helpers.location import here, windows_status

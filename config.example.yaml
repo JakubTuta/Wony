@@ -89,11 +89,9 @@ ai:
 # Which features are on. A feature that is missing a key or a sign-in tells you
 # what it needs. Ask Wony "check my setup" to see.
 enabled_modules:
-  - basics         # time and date, shut down or lock the PC
   - routines       # named sets of steps, like the morning briefing
   - scheduler      # timers, alarms and reminders
   - notes          # shopping and todo lists
-  - weather        # weather now and the next few days
   # - system         # battery, disk space, memory, network
   # - pc             # volume, brightness, Wi-Fi, Bluetooth, Focus and the player
   # - spotify        # play, pause, skip, search, volume

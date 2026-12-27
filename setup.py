@@ -100,10 +100,9 @@ GOOGLE_CREDENTIALS = os.path.join(CREDENTIALS, "google_credentials.json")
 WEB = os.path.join(ROOT, "web")
 WEB_INDEX = os.path.join(WEB, "dist", "index.html")
 
-# The modules setup always installs. "ai", "status" and "employer" are always-on
-# in the app itself (helpers/config.ALWAYS_ON) and are not written into
-# enabled_modules; "basics" is a real choice that everyone gets by default.
-ALWAYS_ON = ["basics"]
+# What the feature list shows as part of every install. The app keeps these on by
+# itself (helpers/config.ALWAYS_ON), so they are not written into enabled_modules.
+ALWAYS_ON = ["weather and everyday basics"]
 
 
 # key, label, requirement files, config module (None = run-mode/enhancement),
@@ -135,15 +134,6 @@ FEATURES = [
         "default": True,
         "desc": "Wony runs in the background with an icon near the clock, and you chat with it in your browser.",
         "needs": "Nothing — setup downloads the chat page for you. Start Wony by double-clicking Wony.bat.",
-    },
-    {
-        "key": "weather",
-        "label": "Weather",
-        "reqs": ["weather.txt"],
-        "module": "weather",
-        "default": True,
-        "desc": "Current weather and forecasts.",
-        "needs": "A free API key from openweathermap.org/api — setup asks for it.",
     },
     {
         "key": "maps",
@@ -972,12 +962,9 @@ def configure(chosen):
     env = env_values()
     step_assistant()
     step_ai(env, pending)
-    if "weather" in keys:
-        step_weather(env, pending)
     if "maps" in keys:
         step_maps(env)
-    if keys & {"weather", "maps"}:
-        step_location()
+    step_location()
     if "web" in keys:
         step_web(env)
     if "spotify" in keys:
@@ -1144,13 +1131,7 @@ def _setup_ollama(pending):
     ok(f"Ollama will answer with {model}.")
 
 
-# ── Weather and web search ────────────────────────────────────────────────────
-
-
-def check_weather(key):
-    return http_request(
-        f"https://api.openweathermap.org/data/2.5/weather?q=London&appid={key}"
-    )[0]
+# ── Web search ────────────────────────────────────────────────────────────────
 
 
 def check_tavily(key):
@@ -1159,22 +1140,6 @@ def check_tavily(key):
         {"Authorization": f"Bearer {key}"},
         payload={"query": "wony setup check", "max_results": 1},
     )[0]
-
-
-def step_weather(env, pending):
-    section("Weather")
-    key = ask_key(
-        "WEATHER_API_KEY",
-        "openweathermap.org/api — free, on the 'API keys' tab",
-        env.get("WEATHER_API_KEY", ""),
-        check_weather,
-        rejected_note="A brand-new OpenWeather key can take up to two hours to start working.",
-    )
-    if key:
-        env_set({"WEATHER_API_KEY": key})
-    else:
-        pending.append("Weather: no WEATHER_API_KEY yet (openweathermap.org/api).")
-    note("Units follow your Windows region. Say \"remember I prefer Fahrenheit\" to change them.")
 
 
 def check_google_maps(key):
@@ -1821,7 +1786,7 @@ def _carry_over_port(raw):
 def apply_enabled_modules(chosen):
     if not ensure_config():
         return
-    wanted = list(ALWAYS_ON) + [f["module"] for f in chosen if f["module"]]
+    wanted = [f["module"] for f in chosen if f["module"]]
     with io.open(CONFIG, "r", encoding="utf-8") as fh:
         backup = fh.read()
     with io.open(CONFIG + ".bak", "w", encoding="utf-8") as bk:
