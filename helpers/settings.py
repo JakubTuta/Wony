@@ -75,6 +75,8 @@ _ALL_MODULES: typing.List[typing.Tuple[str, str, str, str, typing.Tuple[str, ...
      "What's on my To Do list?", _BOTH),
     ("onedrive", "OneDrive", "Find and read your OneDrive files; create documents and edit Excel sheets.",
      "Find my budget file on OneDrive", _BOTH),
+    ("meetings", "Meeting notes", "Records a meeting or call and writes its summary, decisions and to-dos. "
+     "The sound is turned into text on this computer.", "Take notes", _PC_ONLY),
     ("vault", "Notes folder", "Read, search and add to a folder of Markdown notes, such as an Obsidian vault.",
      "Add call the dentist to my daily note", _PC_ONLY),
     ("phone", "Phone calls", "Say who to call: Phone Link opens with their number and you press Call. "
@@ -389,6 +391,9 @@ _ALL_FIELDS: typing.List[typing.Tuple[str, typing.List[Field]]] = [
     (edition.pick("This computer", "This device"), [
         Field("modules.home_assistant.base_url", "Home Assistant address", "text",
               "The same address you open in a browser.", module="home_assistant"),
+        Field("modules.meetings.keep_audio", "Keep the sound of meetings", "toggle",
+              "Off: the recording is deleted once it has been written out as text.",
+              module="meetings", editions=_PC_ONLY),
         Field("modules.vault.path", "Notes folder", "text",
               "The folder your Markdown notes are in, for example your Obsidian vault. "
               "They stay on this computer.", module="vault", editions=_PC_ONLY),

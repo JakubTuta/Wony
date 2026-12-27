@@ -185,6 +185,36 @@ you. Devices are checked every 10 seconds, so a light that must come on the
 moment you walk in is better set up in Home Assistant itself. Automations only
 run while Wony does, and pause when you pause it.
 
+### Meeting notes
+
+Tick **Meeting notes** in setup, then say _"take notes"_ when a meeting or call
+starts and _"stop the notes"_ when it ends; the **Meetings** tab has the same
+buttons. Wony records your microphone and the computer's sound apart, so lines
+are marked **You** and **Others** (the others are not told apart by name). It
+works with headphones and on speakers, where the lines your microphone picks up
+a second time are dropped.
+
+**Tell the others before you record them.** In many places it is illegal to
+record people without their consent. A red dot on the tray icon and on the chat
+page shows while it is recording, and Wony never starts because of something it
+read in a mail or on a page without asking you.
+
+After you stop, the sound is turned into text on this computer (a long meeting
+takes a few minutes) and your AI's stronger model writes a summary, the
+decisions and who is to do what. Then:
+
+- _"add the meeting actions to my tasks"_ puts them on your Google Tasks or
+  Microsoft To Do, after reading them back and getting your yes.
+- _"what did we decide about the budget?"_ finds it again later.
+- _"show the notes of the last meeting"_, or open the **Meetings** tab to read
+  them and the transcript, copy or delete them.
+
+If a calendar event is on when you start, the notes take its title and the
+people invited. The sound is deleted once the text is saved, unless you switch on
+**Settings → This computer → Keep the sound of meetings**. Meetings may be in
+other languages than English (the commands to Wony stay English). One recording
+is at most 4 hours.
+
 ### Pictures and documents
 
 Drop a picture or a document on the chat page, paste a screenshot, or use the
@@ -203,6 +233,7 @@ Nothing is kept: the files are used for that one question. Up to 4 files of
 | Features   | Every feature, an on/off switch for each, what it needs, and every command it has. |
 | Routines   | Your routines in plain words (run one, edit it, schedule it) and your automations. |
 | Errands    | Long jobs running in the background: their plan and progress, what they ask before changing, the result and cost. |
+| Meetings   | Appears when Meeting notes is on: start and stop, each meeting's notes and transcript. |
 | About me   | What Wony remembers about you, to correct or forget.                       |
 | Settings   | Name, voice, microphone, AI provider, your Google and Microsoft accounts, and the safety switches. |
 
@@ -215,7 +246,7 @@ Right-click it for: **Open in web**, **Listen now**, **Stop speaking**, **Mute**
 **Wake word on/off**, **Sign in again** (only when Google or Microsoft has signed
 Wony out), **Settings**, **Check for updates**, **Update now** (once a check
 found one), **Pause assistant**, **Restart**,
-**Exit**.
+**Exit**. A red dot on the icon means a meeting is being recorded.
 
 ### Tell me when…
 
@@ -328,6 +359,7 @@ incomplete simply stays off — nothing crashes, and Features says what is missi
 | Web browsing — clicks through pages for you  | none; uses Edge or Chrome, or downloads a small browser once                   |
 | Voice — speech in and out                    | none; downloads its speech models once                                         |
 | Wake word                                    | needs Voice                                                                    |
+| Meeting notes — records and sums up meetings | none; downloads a speech model once (about 0.5 GB, or 1.5 GB with an NVIDIA card) |
 | Spotify                                      | a free app at [developer.spotify.com](https://developer.spotify.com/dashboard) |
 | Gmail                                        | a Google sign-in file you create once (below)                                  |
 | Google Calendar                              | the same Google sign-in file                                                   |
@@ -670,16 +702,18 @@ Ask Wony _"check setup"_ for a full checklist.
 
 ## Privacy
 
-Conversations, remembered facts, lists, reminders, watches, automations, errands and the floor plan you
+Conversations, remembered facts, lists, reminders, watches, automations, errands, meeting notes and the floor plan you
 upload for the Smart home map are stored in `wony.db` in this folder. The picture
 is re-saved without the location and camera details a phone photo carries. Speech recognition, speech and the wake word run locally — nothing about
 your voice has to leave this computer for those to work. Looking at the screen
 (_"what does this error say"_) sends a screenshot of the front window to your
 AI provider, and nowhere at all with Ollama; reading text to click it uses
-Windows' own text recognition, on this computer.
+Windows' own text recognition, on this computer. Meetings are recorded and turned
+into text on this computer too; the sound waits in the `wony-meetings` folder
+until that is done, and your AI provider gets the text, never the sound.
 
 **Wipe data** (Settings page) empties `wony.db` and deletes the Spotify sign-in
-cache and every log file, for good. It does **not** remove your API keys or sign you out
+cache, any meeting recordings and every log file, for good. It does **not** remove your API keys or sign you out
 of Google or Microsoft — those are separate, deliberate steps: remove an account from
 Settings → Accounts, or delete a key by hand from `.env` (Settings →
 Features can replace a key with a new one, but not clear it).
@@ -704,7 +738,7 @@ Only when a feature you switched on needs it:
 
 | Goes to                                | What                                              | When                                       |
 | --------------------------------------- | -------------------------------------------------- | ------------------------------------------- |
-| Your AI provider                        | Your requests, the last few turns, facts it remembered, and whatever it reads to answer you (an email, a web page, a file, a Drive document, a screenshot). No email or calendar contents while **Keep my email and calendar from the AI** is on | Every request (nowhere at all with Ollama) |
+| Your AI provider                        | Your requests, the last few turns, facts it remembered, and whatever it reads to answer you (an email, a web page, a file, a Drive document, a screenshot, the text of a meeting you recorded). No email or calendar contents while **Keep my email and calendar from the AI** is on | Every request (nowhere at all with Ollama) |
 | OpenStreetMap, or Google with a Maps key | Place and route searches, and with "Speak up on its own" the locations of coming calendar events. Your location itself stays here except as part of one | A maps request                             |
 | ipinfo.io                               | Nothing identifying — just enough to guess your city when Windows location is off | Only if Windows can't say where you are    |
 | The AI you picked for Harder questions  | Your question and what Wony looked up for it       | Only after you say yes, each time           |

@@ -147,7 +147,8 @@ Both editions serve these routes, with the same bodies, from
 
 The rest belong to one edition: the PC has `/api/restart`, `/api/capabilities`,
 `/api/pins`, `/api/ack`, `/api/stt` and the map's picture upload (`_on_pc` in
-`helpers/web_app.py`); the panel has `/api/kiosk/tiles`, `/api/ambient`,
+`helpers/web_app.py`), and `/api/meetings` (list; `POST start`/`stop`;
+`GET`/`DELETE {id}`; `POST {id}/actions`/`redo`); the panel has `/api/kiosk/tiles`, `/api/ambient`,
 `/api/sleep`, `/api/wake`, `/api/updates` and the map's sources and import
 (`helpers/web_app_panel.py`). `helpers/home_map.py` checks every upload and
 placement and stores the one picture in the `home_map` table of `wony.db`, so
@@ -492,6 +493,29 @@ numbers) is per thread and travels to tool workers with
 keeps its model. The Claude request sets `effort`, and asks for server-side
 `fallbacks` so a declined request is passed to another model; `usage.tally()`
 prices what one errand used.
+
+## Meeting notes
+
+PC only, `helpers/meetings.py` with the job in `modules/meetings.py`.
+
+- `helpers/recorder.py` writes two headerless 16 kHz 16-bit tracks, `you.pcm`
+  (the shared microphone stream, so the wake word keeps working) and
+  `others.pcm` (`helpers/loopback.py`, also used by song recognition). Both are
+  padded to the clock, so a time in one is the same moment in the other, and a
+  crash leaves files that still read.
+- `helpers/transcripts.py` loads its own multilingual Whisper after the meeting
+  (`small` on the CPU, `large-v3-turbo` on CUDA; `scripts/download_whisper.py
+  --meetings`), takes the language from whichever track has more speech, and
+  drops lines on your track that repeat the others' (speakers).
+- The notes are one `run_agent` call with `strong=True` and no tools, the
+  transcript fenced and phone numbers masked. A row in `meetings` goes
+  `recording` → `writing` → `done` or `failed`; `meetings.resume()` at startup
+  picks up both unfinished kinds.
+- `meeting` is in `approvals.NEVER` and `automations._BLOCKED`: neither an
+  errand nor an automation can record.
+
+The tests use a fake microphone and a fake speech model; recording and
+recognition on real hardware are checked by hand.
 
 ## MCP servers
 

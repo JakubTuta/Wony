@@ -309,6 +309,16 @@ FEATURES = [
         "needs": "Downloads a small model the first time it is used.",
     },
     {
+        "key": "meetings",
+        "label": "Meeting notes",
+        "reqs": ["voice.txt", "meetings.txt"],
+        "module": "meetings",
+        "default": False,
+        "desc": "Record a meeting or call and get its summary, decisions and to-dos. Turned into text on this computer.",
+        "needs": "Downloads a speech model for any language (about 0.5 GB, 1.5 GB with an NVIDIA card). "
+        "Tell the others before you record them.",
+    },
+    {
         "key": "shazam",
         "label": "Song recognition (Shazam)",
         "reqs": ["shazam.txt"],
@@ -341,6 +351,7 @@ PROBE = {
     "desktop": "pyautogui",
     "mcp": "mcp",
     "semantic": "fastembed",
+    "meetings": "pyaudiowpatch",
     "shazam": "shazamio",
     "system": "psutil",
     "pc": "winrt.windows.devices.radios",
@@ -425,6 +436,12 @@ def step_vault(core):
         "May Wony add to your notes? (off: it can read and search them)",
         "modules.vault.allow_write",
     )
+
+
+def step_meetings(core):
+    core.section("Meeting notes")
+    core.note("Say “take notes” when a meeting starts and “stop the notes” when it ends.")
+    core.ask_setting("modules.meetings.keep_audio")
 
 
 def step_mcp(core):
@@ -845,7 +862,19 @@ def _finish_pc_packages(core, chosen, new, problems):
     # pre-render cached voice clips. Downloading now (interactive terminal,
     # visible progress) means the runtime path loads with local_files_only=True
     # and never touches the network again — see helpers/recognizer.py.
-    if any(f["key"] == "voice" for f in new):
+    keys = {f["key"] for f in new}
+    if "meetings" in keys:
+        # Voice brings the graphics card's libraries itself.
+        if "voice" not in {f["key"] for f in chosen} and core._has_nvidia_gpu():
+            core.run_pip(["-r", os.path.join(core.REQ, "voice-gpu.txt")])
+        path = os.path.join(core.ROOT, "scripts", "download_whisper.py")
+        print(core.c("\n  Downloading the speech model for meetings...", "1;36"))
+        if subprocess.call([sys.executable, path, "--meetings"]) != 0:
+            problems.append(
+                "Meeting notes: the speech model did not download — Wony tries again "
+                "after your first meeting."
+            )
+    if "voice" in keys:
         for script in (
             "download_kokoro.py",
             "download_whisper.py",

@@ -1,6 +1,7 @@
 import atexit
 import json as _json
 import os
+import shutil
 import sqlite3
 import threading
 import typing
@@ -153,6 +154,14 @@ def _init_schema(conn: sqlite3.Connection) -> None:
     # waits for the user to allow (helpers/approvals.py).
     conn.execute("""
         CREATE TABLE IF NOT EXISTS errands (
+            id     INTEGER PRIMARY KEY AUTOINCREMENT,
+            status TEXT NOT NULL,
+            ts     TEXT NOT NULL,
+            data   TEXT NOT NULL
+        )
+    """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS meetings (
             id     INTEGER PRIMARY KEY AUTOINCREMENT,
             status TEXT NOT NULL,
             ts     TEXT NOT NULL,
@@ -1013,6 +1022,47 @@ def save_errand(errand: typing.Dict, only_if: typing.Sequence[str] = ()) -> bool
         return cursor.rowcount > 0
 
 
+def add_meeting(status: str, data: typing.Dict) -> int:
+    conn = _get_conn()
+    with _lock:
+        cursor = conn.execute(
+            "INSERT INTO meetings (status, ts, data) VALUES (?, ?, ?)",
+            (status, datetime.now().isoformat(timespec="seconds"), _json.dumps(data)),
+        )
+        conn.commit()
+        return int(cursor.lastrowid)
+
+
+def get_meeting(meeting_id: int) -> typing.Optional[typing.Dict]:
+    found = _rows("meetings", "WHERE id = ?", (meeting_id,))
+    return found[0] if found else None
+
+
+def meeting_rows(statuses: typing.Sequence[str] = ()) -> typing.List[typing.Dict]:
+    if not statuses:
+        return _rows("meetings")
+    return _rows("meetings", f"WHERE status IN ({','.join('?' * len(statuses))})", statuses)
+
+
+def save_meeting(meeting: typing.Dict) -> None:
+    """Write back a meeting that is still there."""
+    data = {k: v for k, v in meeting.items() if k not in ("id", "status", "ts")}
+    conn = _get_conn()
+    with _lock:
+        conn.execute(
+            "UPDATE meetings SET status = ?, ts = ?, data = ? WHERE id = ?",
+            (meeting["status"], datetime.now().isoformat(timespec="seconds"), _json.dumps(data), meeting["id"]),
+        )
+        conn.commit()
+
+
+def delete_meeting(meeting_id: int) -> None:
+    conn = _get_conn()
+    with _lock:
+        conn.execute("DELETE FROM meetings WHERE id = ?", (meeting_id,))
+        conn.commit()
+
+
 def add_approval(errand_id: int, data: typing.Dict) -> int:
     conn = _get_conn()
     with _lock:
@@ -1105,8 +1155,8 @@ def delete_home_map() -> None:
 
 def wipe_all() -> None:
     """Delete every row the user owns: turns, facts, notes, routines, reminders, watches,
-    errands, notifications, mcp servers, embeddings, the home map, and everything in kv except the
-    remembered web port (not user data, and losing it would change the URL
+    errands, meetings and any sound kept of them, notifications, mcp servers, embeddings, the home map,
+    and everything in kv except the remembered web port (not user data, and losing it would change the URL
     a bookmark points at for no reason connected to what Wipe is for).
 
     Resets a fresh session id, clears the in-memory conversation window, and
@@ -1124,7 +1174,7 @@ def wipe_all() -> None:
             pass
         for table in ("turns", "facts", "notes", "routines", "reminders",
                       "notifications", "mcp_servers", "embeddings", "home_map", "watches",
-                      "errands", "approvals"):
+                      "errands", "approvals", "meetings"):
             try:
                 conn.execute(f"DELETE FROM {table}")
             except sqlite3.OperationalError:
@@ -1143,6 +1193,8 @@ def wipe_all() -> None:
         conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         SESSION_ID = str(uuid.uuid4())[:12]
 
+    # Sound kept of meetings (helpers/meetings.py audio_root).
+    shutil.rmtree(os.path.splitext(_DB_FILE)[0] + "-meetings", ignore_errors=True)
     try:
         from helpers.conversation import Conversation
         Conversation.clear()

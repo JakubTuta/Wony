@@ -59,5 +59,8 @@
   {"say": "research this for me while i do something else", "feature": "errands"},
   {"say": "how is that errand going", "feature": "errands"},
   {"say": "when the washer is done after ten turn off the kitchen light", "feature": "home_assistant"},
-  {"say": "when mail from the landlord arrives add it to my tasks", "feature": "tasks"}
+  {"say": "when mail from the landlord arrives add it to my tasks", "feature": "tasks"},
+  {"say": "take notes of this call", "feature": "meetings"},
+  {"say": "stop the notes", "feature": "meetings"},
+  {"say": "add the meeting action items to my tasks", "feature": "meetings"}
 ]

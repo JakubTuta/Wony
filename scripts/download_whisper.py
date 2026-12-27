@@ -25,7 +25,29 @@ def _has_nvidia_gpu() -> bool:
     return shutil.which("nvidia-smi") is not None
 
 
+def meetings_model() -> None:
+    """The multilingual model meeting notes use (helpers/transcripts.py)."""
+    from faster_whisper import WhisperModel
+
+    from helpers.transcripts import model_choice
+
+    name, device, compute_type = model_choice()
+    print(f"  Downloading speech model '{name}' ({device}/{compute_type})...")
+    try:
+        WhisperModel(name, device=device, compute_type=compute_type)
+    except Exception as e:
+        print(f"  ERROR downloading '{name}': {e}")
+        if device == "cpu":
+            sys.exit(1)
+        WhisperModel("small", device="cpu", compute_type="int8")
+    print("  done           speech model for meetings cached.")
+
+
 def main() -> None:
+    if "--meetings" in sys.argv:
+        meetings_model()
+        return
+
     from faster_whisper import WhisperModel
 
     gpu = _has_nvidia_gpu()

@@ -655,6 +655,61 @@ def build_app() -> FastAPI:
 
         return {"message": automations.run_now(automation_id)}
 
+    def meeting_reply(act: typing.Callable[[], str]) -> typing.Dict[str, str]:
+        from helpers import meetings
+
+        try:
+            return {"message": act()}
+        except meetings.Problem as e:
+            return {"message": str(e)}
+
+    @_on_pc(app.get("/api/meetings"))
+    def list_meetings() -> typing.Dict[str, typing.Any]:
+        from helpers import meetings
+
+        return meetings.snapshot()
+
+    @_on_pc(app.get("/api/meetings/{meeting_id}"))
+    def get_meeting(meeting_id: int) -> typing.Dict[str, typing.Any]:
+        from helpers.memory_db import get_meeting as stored
+
+        found = stored(meeting_id)
+        if found is None:
+            raise HTTPException(status_code=404, detail="There's no such meeting.")
+        return {"transcript": found["transcript"]}
+
+    @_on_pc(app.post("/api/meetings/start"))
+    def start_meeting() -> typing.Dict[str, str]:
+        from helpers import meetings
+
+        if not Config.is_module_enabled("meetings"):
+            raise HTTPException(status_code=503, detail="Meeting notes are switched off.")
+        return meeting_reply(meetings.start)
+
+    @_on_pc(app.post("/api/meetings/stop"))
+    def stop_meeting() -> typing.Dict[str, str]:
+        from helpers import meetings
+
+        return meeting_reply(meetings.stop)
+
+    @_on_pc(app.post("/api/meetings/{meeting_id}/actions"))
+    def add_meeting_actions(meeting_id: int) -> typing.Dict[str, str]:
+        from helpers import meetings
+
+        return meeting_reply(lambda: meetings.add_actions(meeting_id))
+
+    @_on_pc(app.post("/api/meetings/{meeting_id}/redo"))
+    def redo_meeting(meeting_id: int) -> typing.Dict[str, str]:
+        from helpers import meetings
+
+        return meeting_reply(lambda: meetings.redo(meeting_id))
+
+    @_on_pc(app.delete("/api/meetings/{meeting_id}"))
+    def delete_meeting(meeting_id: int) -> typing.Dict[str, str]:
+        from helpers import meetings
+
+        return meeting_reply(lambda: meetings.delete(meeting_id))
+
     @app.get("/api/settings")
     def get_settings() -> typing.Dict[str, typing.Any]:
         from helpers.settings import describe
@@ -796,6 +851,9 @@ def build_app() -> FastAPI:
         from helpers.memory_db import wipe_all
 
         try:
+            from helpers import meetings
+
+            meetings.abort()
             wipe_all()
             Cache.wipe()
             logger.wipe_logs()

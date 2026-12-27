@@ -188,6 +188,11 @@ class TasksSettings(BaseModel):
     allow_write: bool = False
 
 
+class MeetingsSettings(BaseModel):
+    # Ships off: the sound is deleted once its transcript is saved.
+    keep_audio: bool = False
+
+
 class VaultSettings(BaseModel):
     path: str = ""
     allow_write: bool = False
@@ -238,6 +243,7 @@ class ModulesSettings(BaseModel):
     outlook_calendar: OutlookCalendarSettings = Field(default_factory=OutlookCalendarSettings)
     onedrive: OnedriveSettings = Field(default_factory=OnedriveSettings)
     todo: TodoSettings = Field(default_factory=TodoSettings)
+    meetings: MeetingsSettings = Field(default_factory=MeetingsSettings)
     vault: VaultSettings = Field(default_factory=VaultSettings)
     desktop: DesktopSettings = Field(default_factory=DesktopSettings)
     maps: MapsSettings = Field(default_factory=MapsSettings)

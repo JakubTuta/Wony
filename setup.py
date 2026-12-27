@@ -154,6 +154,7 @@ else:
     step_phone = _own(_steps.step_phone)
     step_desktop = _own(_steps.step_desktop)
     step_vault = _own(_steps.step_vault)
+    step_meetings = _own(_steps.step_meetings)
     step_mcp = _own(_steps.step_mcp)
     step_voice = _own(_steps.step_voice)
     _fine_tune_voice = _own(_steps._fine_tune_voice)
@@ -753,6 +754,8 @@ def configure(chosen):
         step_desktop()
     if "vault" in keys:
         step_vault()
+    if "meetings" in keys:
+        step_meetings()
     if "telegram" in keys:
         step_telegram(env, pending)
     if "mcp" in keys:

@@ -34,7 +34,7 @@ _BACK_OFF = 60.0
 _BLOCKED = frozenset({
     "automation", "background_jobs", "clear_conversation", "click", "clipboard", "errand", "exit",
     "file", "find_file", "identify_song", "look_at_screen", "manage_accounts", "manage_mcp_server",
-    "routine", "smarter_answer", "type_text", "undo", "use_feature", "watch_for",
+    "meeting", "routine", "smarter_answer", "type_text", "undo", "use_feature", "watch_for",
 })
 
 # watch id -> when to look again (time.monotonic)

@@ -261,6 +261,10 @@ def bootstrap(
     _start_idle_sweeper()
     if ai_ok:
         _resume_errands()
+    if edition.is_pc() and Config.is_module_enabled("meetings"):
+        from helpers import meetings
+
+        meetings.resume()
 
     if not quiet:
         print()

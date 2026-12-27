@@ -1,0 +1,4 @@
+# Meeting notes: what setup adds to voice.txt (which has the speech model's
+# package, the microphone and resampling).
+# The computer's own sound, for the other people on a call. Windows only.
+pyaudiowpatch<1 ; platform_system == "Windows"

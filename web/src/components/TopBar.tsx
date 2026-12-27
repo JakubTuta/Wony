@@ -3,7 +3,7 @@ import { Bell } from 'lucide-react';
 import { useWony } from '../lib/wonyContext';
 import { NotificationsMenu } from './NotificationsMenu';
 
-export type View = 'dashboard' | 'home' | 'modules' | 'macros' | 'errands' | 'memory' | 'settings';
+export type View = 'dashboard' | 'home' | 'modules' | 'macros' | 'errands' | 'meetings' | 'memory' | 'settings';
 
 const NAV: { id: View; label: string }[] = [
   { id: 'dashboard', label: 'Dashboard' },
@@ -11,6 +11,7 @@ const NAV: { id: View; label: string }[] = [
   { id: 'modules', label: 'Features' },
   { id: 'macros', label: 'Routines' },
   { id: 'errands', label: 'Errands' },
+  { id: 'meetings', label: 'Meetings' },
   { id: 'memory', label: 'About me' },
   { id: 'settings', label: 'Settings' },
 ];
@@ -20,17 +21,23 @@ export function TopBar({
   onNavigate,
   onOpenModule,
   counts,
+  recording,
 }: {
   view: View;
   onNavigate: (view: View) => void;
   onOpenModule: (moduleKey: string) => void;
   counts: Partial<Record<View, number>>;
+  recording: boolean;
 }) {
-  const { health, unreadCount, panels } = useWony();
+  const { health, unreadCount, panels, jobsByName } = useWony();
   const [notifOpen, setNotifOpen] = useState(false);
   // Only listed once Home Assistant is switched on; the page itself explains
   // a module that is on but not working.
-  const items = NAV.filter((item) => item.id !== 'home' || panels.some((p) => p.key === 'devices'));
+  const items = NAV.filter(
+    (item) =>
+      (item.id !== 'home' || panels.some((p) => p.key === 'devices')) &&
+      (item.id !== 'meetings' || jobsByName.has('meeting')),
+  );
 
   return (
     <div
@@ -72,6 +79,15 @@ export function TopBar({
             {health.provider}
             {health.model && <span className="font-mono">{health.model}</span>}
           </span>
+        )}
+        {recording && (
+          <button
+            onClick={() => onNavigate('meetings')}
+            className="flex items-center gap-1.5 border-0 rounded-full px-3 py-2 text-xs font-semibold whitespace-nowrap bg-pink-faint text-red"
+          >
+            <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: '#E61E1E' }} />
+            Recording
+          </button>
         )}
         <button
           onClick={() => setNotifOpen((v) => !v)}

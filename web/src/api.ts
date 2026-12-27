@@ -453,6 +453,62 @@ export const switchAutomation = (id: string, enabled: boolean) => automationRequ
 
 export const runAutomation = (id: string) => automationRequest(`${id}/run`);
 
+export type MeetingStatus = 'recording' | 'writing' | 'done' | 'failed';
+
+export interface Meeting {
+  id: number;
+  status: MeetingStatus;
+  title: string;
+  started: string;
+  minutes: number;
+  summary: string;
+  decisions: string[];
+  actions: string[];
+  actions_added: boolean;
+  error: string;
+  /** Dollars, 0 for a model without a price. */
+  cost: number;
+}
+
+export interface Meetings {
+  recording: { id: number; seconds: number } | null;
+  meetings: Meeting[];
+}
+
+/** Null when the list could not be read. */
+export async function fetchMeetings(): Promise<Meetings | null> {
+  try {
+    const res = await fetch(`${BASE}/meetings`);
+    return res.ok ? await res.json() : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchTranscript(id: number): Promise<string> {
+  try {
+    const res = await fetch(`${BASE}/meetings/${id}`);
+    return res.ok ? (await res.json()).transcript : '';
+  } catch {
+    return '';
+  }
+}
+
+async function meetingRequest(path: string): Promise<string> {
+  try {
+    const res = await fetch(`${BASE}/meetings/${path}`, { method: 'POST' });
+    const body = await res.json();
+    return body.message ?? body.detail ?? '';
+  } catch {
+    return 'Wony did not answer.';
+  }
+}
+
+export const startMeeting = () => meetingRequest('start');
+export const stopMeeting = () => meetingRequest('stop');
+export const addMeetingActions = (id: number) => meetingRequest(`${id}/actions`);
+export const redoMeeting = (id: number) => meetingRequest(`${id}/redo`);
+
 export async function answerErrand(approvalId: number, approve: boolean): Promise<void> {
   await fetch(`${BASE}/approvals/${approvalId}`, {
     method: 'POST',

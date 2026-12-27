@@ -77,7 +77,7 @@ ASKS: typing.FrozenSet[str] = frozenset({
 NEVER: typing.FrozenSet[str] = frozenset({
     "background_jobs", "call_person", "clear_conversation", "click", "clipboard",
     "errand", "exit", "file", "find_file", "identify_song", "look_at_screen",
-    "manage_accounts", "manage_mcp_server", "manage_window", "open", "pc_control",
+    "manage_accounts", "manage_mcp_server", "manage_window", "meeting", "open", "pc_control",
     "power", "smarter_answer", "type_text", "undo",
 })
 

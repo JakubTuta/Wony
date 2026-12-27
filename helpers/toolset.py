@@ -52,6 +52,7 @@ _WORDS: typing.Dict[str, str] = {
     "screen": "screen looking see window error shown displayed",
     "desktop": "open launch start run app application program game window close clipboard copy paste file folder "
                "document type click",
+    "meetings": "meeting call notes take notes record recording transcript minutes discussed decided action items",
     "maps": "near nearby around here where far distance travel drive walk commute route directions airport station get",
     "home_assistant": "home house smart lamp light dark bright cosy cozy warm cold heating thermostat temperature "
                       "blinds curtains door window garage lock vacuum robot fan plug socket switch scene bedroom "
@@ -78,10 +79,19 @@ def pick(text: str, recent_jobs: typing.Iterable[str] = ()) -> typing.Dict[str, 
         # Nothing is left out, so there is nothing to ask for.
         return _ordered({name: func for name, func in jobs.items() if name != "use_feature"}, modules)
     wanted = set(_ALWAYS) | {modules.get(name, "") for name in recent_jobs}
+    # While a meeting is being recorded, "stop the notes" must be able to.
+    if edition.is_pc() and _recording():
+        wanted.add("meetings")
     candidates = sorted(set(modules.values()) - wanted)
     wanted |= set(_rank(text, candidates, jobs, modules)[:_TOP_FEATURES])
     wanted |= _siblings(wanted)
     return _ordered({name: func for name, func in jobs.items() if modules.get(name, "") in wanted}, modules)
+
+
+def _recording() -> bool:
+    from helpers import meetings
+
+    return meetings.recording() is not None
 
 
 def stable_prefix(names: typing.Sequence[str]) -> int:

@@ -17,6 +17,8 @@ logs/
 *.db
 *.db-wal
 *.db-shm
+# Sound kept of meetings (helpers/meetings.py)
+wony-meetings/
 *.onnx
 *.tflite
 models/*.bin

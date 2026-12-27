@@ -392,17 +392,19 @@ class AI:
     @edition.on_panel(
         choices={"scope": ("all", "conversations", "facts", "person")},
         reword=(
+            (' With scope "meetings" it looks in the notes and transcripts of\n'
+             'recorded meetings: "what did we decide about the budget".', ""),
             ("earlier sessions, saved facts about the user, and indexed documents",
              "earlier sessions and saved facts about the user"),
             ('"what do you know about me" and "what does my lease say" alike',
              '"what do you know about me" alike'),
             ("their contact details, what the", "what the"),
-            ('"facts", "documents" or "person".', '"facts" or "person".'),
+            ('"facts", "documents", "meetings" (recorded meetings) or "person".', '"facts" or "person".'),
         ),
     )
     def recall(
         query: str = "",
-        scope: typing.Literal["all", "conversations", "facts", "documents", "person"] = "all",
+        scope: typing.Literal["all", "conversations", "facts", "documents", "meetings", "person"] = "all",
         date: str = "",
         limit: int = 5,
     ) -> str:
@@ -413,13 +415,14 @@ class AI:
         "what did we say about the dentist", "what did we talk about on Tuesday",
         "what do you know about me" and "what does my lease say" alike. With scope
         "person" it gathers everything on one person: their contact details, what the
-        user said about them, recent mail and meetings with them.
+        user said about them, recent mail and meetings with them. With scope "meetings" it looks in the notes and transcripts of
+        recorded meetings: "what did we decide about the budget".
 
         Args:
             query (str): What to look for, or the person's name for scope "person".
                 Leave empty to get the most recent exchanges.
             scope (str): Where to look: "all" (the default), "conversations", "facts",
-                "documents" or "person".
+                "documents", "meetings" (recorded meetings) or "person".
             date (str): Restrict to a single day, e.g. "yesterday", "last Monday", "2024-12-25".
             limit (int): How many results to return (default 5).
 
@@ -435,6 +438,10 @@ class AI:
             return AI._stored_facts(query)
         if where in ("documents", "docs", "document") and edition.is_pc():
             return AI._document_matches(query, count)
+        if where in ("meetings", "meeting") and edition.is_pc():
+            return AI._meeting_matches(query, count) or (
+                f"No meeting notes match '{query}'." if query else "Say what to look for in the meetings."
+            )
         if where == "person":
             from helpers import people
 
@@ -447,6 +454,7 @@ class AI:
                 block for block in (
                     AI._conversation_matches(query, count),
                     AI._document_matches(query, count, quiet=True) if edition.is_pc() else "",
+                    AI._meeting_matches(query, count) if edition.is_pc() else "",
                     AI._stored_facts(query, quiet=True),
                 ) if block
             ]
@@ -482,6 +490,16 @@ class AI:
         if not turns:
             return ""
         return AI._render_turns(turns, f"Past exchanges matching '{query}'")
+
+    @staticmethod
+    def _meeting_matches(query: str, count: int) -> str:
+        from helpers.config import Config
+
+        if not Config.is_module_enabled("meetings"):
+            return ""
+        from helpers import meetings
+
+        return meetings.search(query, count, min_score=_MIN_RECALL_SCORE)
 
     @staticmethod
     def _stored_facts(query: str = "", quiet: bool = False) -> str:

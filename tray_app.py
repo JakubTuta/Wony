@@ -65,8 +65,9 @@ _STATE_COLORS = {
 }
 
 
-def _make_icon_image(state: str = "idle"):
-    """Generate a tray icon with a color matching the assistant state."""
+def _make_icon_image(state: str = "idle", recording: bool = False):
+    """Generate a tray icon with a color matching the assistant state, with a red
+    dot while a meeting is being recorded."""
     from PIL import Image, ImageDraw
 
     size = 64
@@ -76,6 +77,8 @@ def _make_icon_image(state: str = "idle"):
     draw.ellipse([4, 4, size - 4, size - 4], fill=(r, g, b, 255))
     cx = size // 2
     draw.ellipse([cx - 8, cx - 8, cx + 8, cx + 8], fill=(255, 255, 255, 200))
+    if recording:
+        draw.ellipse([size - 30, size - 30, size - 1, size - 1], fill=(230, 30, 30, 255), outline=(255, 255, 255, 255), width=3)
     return img
 
 
@@ -206,6 +209,7 @@ def _run_tray() -> None:
     # Forward references for closures
     _icon_ref: typing.List[typing.Any] = [None]
     _current_state: typing.List[str] = ["idle"]
+    _recording: typing.List[bool] = [False]
 
     # Defined early (before the menu, which references it) so both the tray's
     # own exit path and the push-to-talk worker below can call it.
@@ -416,7 +420,12 @@ def _run_tray() -> None:
             state = payload.get("state", "idle")
             _current_state[0] = state
             if _icon_ref[0] is not None:
-                _icon_ref[0].icon = _make_icon_image(state)
+                _icon_ref[0].icon = _make_icon_image(state, _recording[0])
+        elif kind == "recording":
+            _recording[0] = bool(payload.get("on"))
+            if _icon_ref[0] is not None:
+                _icon_ref[0].icon = _make_icon_image(_current_state[0], _recording[0])
+                _icon_ref[0].title = f"{assistant_name} — taking notes" if _recording[0] else assistant_name
         elif kind == "notification" and not payload.get("silent"):
             _toast(payload.get("text", ""), payload.get("source", ""))
 
