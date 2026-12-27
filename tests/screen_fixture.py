@@ -275,6 +275,10 @@ def build_fixture_app(origin: str = "") -> FastAPI:
         "music_library": {"devices": [{"name": "Kitchen", "selected": True}, {"name": "Bedroom", "selected": False}],
                           "playlists": [{"name": "Morning"}, {"name": "Focus"}, {"name": "Dinner"},
                                         {"name": "Roadtrip"}]},
+        "facts": {"facts": [
+            {"key": "boss", "value": "Their boss is Ann.", "auto": True, "updated": "2026-11-03T09:12:00"},
+            {"key": "preferred_units", "value": "I prefer Celsius.", "auto": False, "updated": "2026-10-20T18:00:00"},
+        ]},
         "watches": {"watches": [
             {"id": "w1", "text": "Garage door is open for 10 minutes"},
             {"id": "w2", "text": "the page https://shop.example/concert/tickets changes"},

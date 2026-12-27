@@ -89,6 +89,17 @@ def _notes() -> typing.Dict[str, typing.Any]:
     return notes.snapshot()
 
 
+def _facts() -> typing.Dict[str, typing.Any]:
+    from helpers.memory_db import all_facts_with_source
+    from helpers.profile import Profile
+
+    Profile.all()  # seeds the owner's name on a fresh database
+    return {"facts": [
+        {"key": row["key"], "value": row["value"], "auto": row["source"] == "auto", "updated": row["ts"] or ""}
+        for row in all_facts_with_source()
+    ]}
+
+
 def _watches() -> typing.Dict[str, typing.Any]:
     from helpers import watches
 
@@ -120,6 +131,7 @@ _PANELS: typing.Dict[str, _Panel] = {
     "accounts": _Panel(("accounts",), "Accounts", _accounts),
     "inbox": _Panel(("gmail", "outlook"), "Inbox", _inbox),
     "watches": _Panel(("status",), "Watching for", _watches),
+    "facts": _Panel(("ai",), "About me", _facts),
 }
 
 

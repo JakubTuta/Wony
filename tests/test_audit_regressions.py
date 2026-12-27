@@ -110,6 +110,7 @@ class TestKioskManifests(unittest.TestCase):
             "agenda": ("helpers.calendar_core", "agenda_all"),
             "tasks": ("helpers.tasks_core", "tasks_all"),
             "watches": ("helpers.watches", "all_watches"),
+            "facts": ("helpers.memory_db", "all_facts_with_source"),
         }
         methods = {
             "spotify": "playback_snapshot",
@@ -196,16 +197,16 @@ class TestKioskManifests(unittest.TestCase):
         try:
             Config._settings.enabled_modules = ["spotify"]
             keys = [p["key"] for p in available()]
-            self.assertEqual(keys, ["weather", "forecast", "music", "music_library", "accounts", "watches"])
+            self.assertEqual(keys, ["weather", "forecast", "music", "music_library", "accounts", "watches", "facts"])
 
             Config._settings.enabled_modules = ["outlook_calendar"]
             self.assertEqual([p["key"] for p in available()],
-                             ["weather", "forecast", "agenda", "accounts", "watches"])
+                             ["weather", "forecast", "agenda", "accounts", "watches", "facts"])
 
             # Weather comes with the always-on basics, so it stays.
             Config._settings.enabled_modules = []
             self.assertEqual(
-                [p["key"] for p in available()], ["weather", "forecast", "accounts", "watches"])
+                [p["key"] for p in available()], ["weather", "forecast", "accounts", "watches", "facts"])
         finally:
             Config._settings.enabled_modules = original
 

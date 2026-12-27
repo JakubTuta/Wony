@@ -128,7 +128,7 @@ to Spotify.
 **Macros** holds every routine you have as a tile (tap to run it), plus a row
 of quick timers (1/5/10/15/30/60 minutes).
 
-The **gear** icon in the header opens **Settings**, **Accounts** and **Sleep**
+The **gear** icon in the header opens **Settings**, **Accounts**, **About me** and **Sleep**
 as a System view — see below.
 
 ### Routines
@@ -189,6 +189,12 @@ _"stop watching the garage"_ removes one; the bell lists them too, each with a
 
 After a reminder goes off, **Snooze** on it under the bell, or _"remind me again
 in 10 minutes"_, sets it again.
+
+### About me
+
+Under the gear, **About me** lists what Wony remembers about you, marking what it
+worked out on its own. **Correct** a line that is wrong, with the on-screen
+keyboard, or **Forget** it (it asks first).
 
 ### Quiet hours
 

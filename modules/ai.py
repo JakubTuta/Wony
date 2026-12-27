@@ -186,6 +186,11 @@ def _remember_needs_confirm(args: typing.Dict[str, typing.Any]) -> bool:
     return confirm.after_untrusted(args)
 
 
+# The action /api/jobs marks as asking first (helpers/web_app.py): correcting a
+# fact with a button is the user's own words.
+_remember_needs_confirm.gate_words = ("forget",)  # type: ignore[attr-defined]
+
+
 @simple_service
 class AI:
     client = None

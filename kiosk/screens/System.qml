@@ -2,7 +2,7 @@ import QtQuick
 import "../theme"
 import "../components"
 
-// Settings and Accounts behind the gear, plus the Sleep button.
+// Settings, Accounts and About me behind the gear, plus the Sleep button.
 Item {
     id: root
 
@@ -17,12 +17,13 @@ Item {
         spacing: 12
 
         Repeater {
-            model: [["settings", "Settings"], ["accounts", "Accounts"]]
+            model: [["settings", "Settings"], ["accounts", "Accounts"], ["about", "About me"]]
 
             Pressable {
                 id: pill
                 required property var modelData
                 readonly property bool active: root.section === modelData[0]
+                objectName: "section_" + modelData[0]
                 height: 64
                 width: pillLabel.implicitWidth + 56
                 radius: 34
@@ -41,6 +42,7 @@ Item {
         }
 
         Pressable {
+            objectName: "sleepPill"
             height: 64
             width: sleepRow.implicitWidth + 56
             radius: 34
@@ -67,7 +69,7 @@ Item {
 
         Loader {
             anchors.fill: parent
-            source: root.section === "settings" ? "Settings.qml" : "Accounts.qml"
+            source: ({ settings: "Settings.qml", accounts: "Accounts.qml", about: "AboutMe.qml" })[root.section]
         }
     }
 

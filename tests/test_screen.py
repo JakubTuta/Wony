@@ -34,7 +34,6 @@ MAIL = (1039, 48)
 WEATHER = (450, 48)
 ABOVE_A_SHEET = (640, 160)
 SETTINGS_ACCOUNTS = (240, 132)
-SETTINGS_SLEEP = (386, 132)
 ADD_ACCOUNT = (640, 624)
 KEYS_QWE = [(80, 498), (205, 498), (329, 498)]
 ADD_AND_SIGN_IN = (640, 404)
@@ -233,10 +232,17 @@ class TestPanel(unittest.TestCase):
         self.tap((100, 700))  # tapping outside closes it
 
         self.tap(GEAR, 900)  # settings
+        self.tap_item("section_about")
+        self.tap_item("correctFact")  # the edit sheet, with the keyboard
+        self.assertIsNotNone(self.find_item("saveFact"))
+        self.tap((100, 100))  # tapping outside closes it
+        self.assertIsNone(self.find_item("saveFact"))
+        self.tap_item("forgetFact")
+        self.tap((100, 700))  # tapping outside the question
         self.tap(SETTINGS_ACCOUNTS, 900)
         self.tap(ADD_ACCOUNT)  # the add sheet, with the on-screen keyboard
         self.tap((1246, 231))  # its X
-        self.tap(SETTINGS_SLEEP)  # the sleep sheet
+        self.tap_item("sleepPill")  # the sleep sheet
 
         self.assertEqual(self.qml_problems(), [])
 
@@ -324,9 +330,37 @@ class TestPanel(unittest.TestCase):
             ("invoke", {"name": "manage_accounts", "args": {"action": "add", "name": "qwe", "provider": "google"}}),
         )
 
+    def test_a_fact_can_be_corrected_with_the_keyboard(self) -> None:
+        self.tap(GEAR, 900)
+        self.assertNotIn("/api/panel/facts", self.state["seen"])
+        self.tap_item("section_about")
+        self.tap_item("correctFact")
+        for key in KEYS_QWE:
+            self.tap(key, 200)
+        self.tap_item("saveFact")
+        (body,) = self.invoked()
+        args = body["args"]
+        self.assertEqual((body["name"], args["action"]), ("remember", "save"))
+        # What was there, with what was typed after it.
+        before = {f["key"]: f["value"] for f in self.fixture.state.fixture["panels"]["facts"]["facts"]}
+        self.assertEqual(args["fact"], before[args["topic"]] + "qwe")
+        self.assertIsNone(self.find_item("saveFact"), "the sheet stayed open")
+        self.assertEqual(self.qml_problems(), [])
+
+    def test_forgetting_a_fact_asks_first(self) -> None:
+        self.tap(GEAR, 900)
+        self.tap_item("section_about")
+        self.tap_item("forgetFact")
+        self.assertEqual(self.invoked(), [])
+        self.tap(CONFIRM_YES)
+        (body,) = self.invoked()
+        self.assertEqual((body["name"], body["args"]["action"]), ("remember", "forget"))
+        self.assertIn(body["args"]["topic"], ("boss", "preferred_units"))
+        self.assertEqual(self.qml_problems(), [])
+
     def test_sleep_goes_through_the_api_and_remembers_the_wake_time(self) -> None:
         self.tap(GEAR, 900)
-        self.tap(SETTINGS_SLEEP)
+        self.tap_item("sleepPill", 500)
         self.tap(SLEEP_NOW)
         self.pump_until(lambda: self.state["posted"], "sleep never reached the API")
         # The fixture says the last wake time was 07:00, so it is pre-chosen.
