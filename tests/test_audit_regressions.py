@@ -579,6 +579,7 @@ class TestMissedReminders(unittest.TestCase):
 
         with mock.patch.object(Scheduler, "_run_action") as run_action, \
                 mock.patch("modules.scheduler.notify") as notify, \
+                mock.patch("helpers.memory_db.save_reminder"), \
                 mock.patch("helpers.memory_db.delete_reminder"):
             sched._fire_missed_reminder(meta, due)
 
@@ -1527,18 +1528,22 @@ class TestLearnedFacts(unittest.TestCase):
         learn._store([{"topic": "boss", "fact": "Their boss is Bob."}])
         self.assertEqual(Profile.get("boss"), "Their boss is Anna.")
 
-    def test_learning_stops_at_the_cap(self) -> None:
+    def test_learning_keeps_to_the_cap(self) -> None:
         """Profile.as_text() carries facts into every prompt, so an unbounded
-        learner quietly grows the cost of every request."""
+        learner quietly grows the cost of every request. At the cap a guess makes
+        room for a newer one; what the user stated is never dropped."""
         from unittest import mock
 
         from helpers import learn
+        from helpers.memory_db import count_facts
+        from helpers.profile import Profile
 
+        Profile.set("boss", "Their boss is Anna.")
         with mock.patch.object(learn, "_MAX_AUTO_FACTS", 2):
-            stored = learn._store([
-                {"topic": f"t{i}", "fact": f"fact {i}"} for i in range(5)
-            ])
-        self.assertEqual(stored, 2)
+            learn._store([{"topic": f"t{i}", "fact": f"fact {i}"} for i in range(5)])
+        self.assertEqual(count_facts("auto"), 2)
+        self.assertEqual(Profile.get("boss"), "Their boss is Anna.")
+        self.assertEqual(Profile.get("t4"), "fact 4")
 
     def test_the_cursor_moves_even_when_extraction_fails(self) -> None:
         """A model call that fails must not make every later pass re-read and

@@ -35,6 +35,26 @@ jobs:
       - name: Test
         run: python -m unittest discover -s tests -t . -v
 
+  # web-ui.yml builds and publishes only what reached main; this catches a broken
+  # page while it is still a pull request.
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Lint and build
+        working-directory: web
+        run: |
+          npm ci
+          npm run lint
+          npm run build
+
   # Wony is a Windows app, and much of it (PC controls, desktop control, screen
   # reading, shutdown) only ever runs there. Ubuntu above still covers the path
   # where those packages are missing.

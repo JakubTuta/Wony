@@ -33,6 +33,10 @@ def _fallback_from_calls(calls: typing.List[typing.Dict[str, typing.Any]]) -> st
     return "Done."
 
 
+# How a job's result starts when it failed (decorators.capture_response, _execute).
+_ERROR_PREFIXES = ("Error:", "Error (", "Error executing ")
+
+
 def _resolve_job_name(
     name: str,
     available_jobs: typing.Dict[str, typing.Callable],
@@ -273,12 +277,18 @@ def run_agent(
                     _show(call["result"])
                 content = private_data.note()
             calls_made.append(call)
-            messages.append({
+            result_message = {
                 "role": "tool_result",
                 "id": tc["id"],
                 "name": tc["name"],
                 "content": content,
-            })
+            }
+            # A call that never ran, or a job that says it failed: Claude is told
+            # so, rather than left to read it out of the words.
+            never_ran = plan["func"] is None and not plan["needs_confirm"]
+            if never_ran or result_str.startswith(_ERROR_PREFIXES):
+                result_message["is_error"] = True
+            messages.append(result_message)
 
         answered = next((c for c in calls_made if c["name"] in _ANSWERS_ITSELF and "needs_confirm" not in c), None)
         if answered is not None:

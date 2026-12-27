@@ -305,8 +305,9 @@ class Logger:
         self._setup_logging()
 
     def get_logs_directory(self) -> Path:
-        """Get the logs directory path (anchored to the repo root)"""
-        return _REPO_ROOT / "logs"
+        """Get the logs directory path (anchored to the repo root, unless
+        WONY_LOG_DIR names another one, as the tests do)"""
+        return Path(os.environ.get("WONY_LOG_DIR") or _REPO_ROOT / "logs")
 
     def wipe_logs(self) -> int:
         """Delete every log file. Windows refuses to unlink one this process

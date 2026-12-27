@@ -315,7 +315,9 @@ def _failure(exc: Exception, where: str) -> str:
     logger.log_error(str(exc), where)
     response = getattr(exc, "response", None)
     if response is not None and response.status_code in (401, 403):
-        return f"Home Assistant rejected the access token. Check {_TOKEN_ENV} in .env."
+        from helpers.settings import where
+
+        return f"Home Assistant rejected the access token. Check {where(_TOKEN_ENV)}."
     return f"Could not reach Home Assistant at {_base_url()}."
 
 
