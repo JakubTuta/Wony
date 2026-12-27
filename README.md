@@ -93,7 +93,7 @@ switched off (Music without Spotify, say) is left out.
 tile** for anything not already placed, or the × on a tile to remove it. A
 tile is a routine, a device, a timer (5, 10, 15 or 30 minutes), volume, music
 play/pause, Sleep, or a switch for what Wony watches on its own (meeting
-reminders, new mail, new calendar events: tap to turn it on or off) — whole-button
+reminders, time to leave, new mail, new calendar events: tap to turn it on or off) — whole-button
 actions that run the moment you tap them, no confirmation needed except for a
 locked door or an alarm. Until you change anything, Home fills itself: a light,
 blinds, a lock and your first routines if the house has them, then a timer, the
@@ -170,7 +170,7 @@ night.
 
 The panel itself has no chat, but on Telegram or in `./wony.sh text` you can
 ask _"how long before the clock screen shows"_, _"how do I set up Gmail"_ or
-_"why is the weather switched off"_. Wony looks the answer up in its own
+_"why is Spotify switched off"_. Wony looks the answer up in its own
 settings and in this guide instead of guessing, and tells you where to change
 something. It cannot change a setting for you, and it never shows your keys. Ask
 _"check setup"_ there for the same checklist as `./wony.sh doctor`.
@@ -231,8 +231,8 @@ keeps it.
 Tap the **cog** in the top bar, then **Settings**. You never need a text editor:
 everything you might want to change is here, except passwords and keys.
 
-- **Assistant** — its name, what it calls you, its personality, and your home
-  address for local weather
+- **Assistant** — its name, what it calls you, its personality, your home
+  address for local weather, and with Telegram on the quiet hours
 - **AI** — which service answers, the Ollama model, how many past exchanges
   it keeps in mind, whether it may offer **Harder questions** to a smarter AI,
   and whether your email and calendar are kept from it
@@ -282,7 +282,7 @@ change that. Claude and Gemini always use their fastest model.
 
 **Learning about you** keeps the things you mention in passing — the dog's name,
 that you cycle to work — instead of only what you say "remember that" about.
-With Gmail on it also reads your sent mail once a week to describe how you
+With Gmail or Outlook on it also reads your sent mail once a week to describe how you
 write, so a drafted reply sounds like you. Ask _"what do you know about me"_ to
 see everything it kept; the ones it worked out for itself say so, and _"forget
 that"_ throws one away. _"What's going on with Anna"_ gathers what you told it
@@ -303,9 +303,9 @@ tile on the panel still asks before it cancels: a tap has no _"undo"_ beside it.
 
 Always on, with nothing to set up: the weather for the next five days with the
 chance of rain, the time and date, sums and unit conversions, and power off or
-restart (off until you allow it). What do you need for the weather? No account
-and no key. Weather data by [Open-Meteo.com](https://open-meteo.com/) (CC BY
-4.0), free for personal use.
+restart (off until you allow it). The weather needs no account and no key: the
+data is by [Open-Meteo.com](https://open-meteo.com/) (CC BY 4.0), free for
+personal use.
 
 ### Gmail, Calendar, Drive and Tasks
 
@@ -520,7 +520,7 @@ out if the device is short on it.
 
 ## Privacy
 
-Conversations, remembered facts, lists, reminders and the Smart home map (the
+Conversations, remembered facts, lists, reminders, watches and the Smart home map (the
 picture, shrunk and stripped of its camera data and location, and where your
 devices sit on it) live in `wony.db` in this folder. The panel has no button to clear it. To start clean, stop Wony and delete
 `wony.db`, `cache.json` (the Spotify sign-in) and the files in `logs/`; they are
@@ -533,6 +533,7 @@ What leaves the device, and only when a feature you set up needs it:
 | ----------------------------- | ----------------------------------------------------------- |
 | Your AI service               | Your requests, recent turns, remembered facts and whatever it reads to answer (mail, calendar entries). Not mail or calendar contents while **Keep my email and calendar from the AI** is on |
 | Open-Meteo                    | A city name or coordinates, for the weather                 |
+| A web page you ask Wony to watch | Its address, each time Wony looks                        |
 | OpenStreetMap                 | Place and route searches, and with **Speak up on its own** the locations of coming calendar events |
 | Google Maps (only with a key) | Place and route searches, instead of OpenStreetMap          |
 | ipinfo.io                     | Only to guess your city when no home address is set in Settings |

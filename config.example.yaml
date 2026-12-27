@@ -20,8 +20,8 @@ assistant:
     # Reminders and timers you set still ring. Empty: never.
     hours: ""
   memory:
-    # Let Wony work out facts about you from your conversations (and, with Gmail
-    # on, how you write from your sent mail) without being asked. While off it
+    # Let Wony work out facts about you from your conversations (and, with Gmail or
+    # Outlook on, how you write from your sent mail) without being asked. While off it
     # remembers only what you tell it to. Ask "what do you know about me" to see
     # and correct what it kept.
     learn_from_my_data: false

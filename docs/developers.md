@@ -23,6 +23,8 @@ confirm gate and Google/Microsoft/Spotify/Home Assistant modules with the PC bui
 | `helpers/display.py`   | Which command switches this panel off and on (wlopm, backlight, ...)      |
 | `helpers/wayland.py`   | Finds the Wayland session from a process that was not started inside it   |
 | `helpers/panels.py`    | Structured data for each screen, read through `/api/panel/{key}`          |
+| `helpers/weather.py`   | Open-Meteo, for the weather job, the panels and the watches               |
+| `helpers/watches.py`   | "Tell me when…": each watch is a trigger (`helpers/quiet.py` has the quiet hours) |
 | `helpers/screen.py`    | What the panel needs from the OS: apt packages, the `qml6` tool, how to launch it |
 | `helpers/session.py`   | Builds labwc's config for the panel session: `kiosk/session` plus the user's touch/input settings |
 | `helpers/browser.py`   | The throwaway Chromium (plus keyboard) a Google, Microsoft or Spotify sign-in opens over the panel |
@@ -555,11 +557,13 @@ requests against.
 
 Both branches carry the same agent loop, registry, confirm gate, `tools.py`,
 `turn.py`, Google and Microsoft auth and the Gmail/Calendar/Outlook/Spotify/Home
-Assistant/Weather/Telegram modules. A fix to any of them belongs on both: port it when you make
+Assistant/Telegram modules, the weather, the watches and quiet hours. A fix to any of them belongs on both: port it when you make
 it, and say so in the commit. `google_auth.py` and `spotify.py` call
 `helpers/browser.sign_in()`, so `main` needs a `helpers/browser.py` too (there it
 just opens the default browser), and the Google wording ("signed me out", no
 weekly or day-before warning) is the same on both. What is deleted here is
 deleted, not switched off.
 Telegram differs only where the device does: no voice notes, and it stays
-running through sleep.
+running through sleep. Watches have no battery kind and read web pages with
+`helpers/pages.py` (main uses its web module); quiet hours only silence the
+phone; "About me" is `kiosk/screens/AboutMe.qml` over the same `facts` panel.
