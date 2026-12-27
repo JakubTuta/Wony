@@ -42,7 +42,7 @@ you switch on, and nothing you don't.
    to install it), then asks which features you want (arrow keys to move, space to
    tick, Enter to confirm), then for the keys and sign-ins those features need
    and how you want Wony to behave (its personality, whether it may speak up on
-   its own or learn about you, its voice). Press Enter to skip anything you do
+   its own or learn about you, when to stay quiet, its voice). Press Enter to skip anything you do
    not have yet; it lists what is left. Every answer can be changed later on the
    Settings page.
 3. **Double-click `Wony.bat`.** A tray icon appears near the clock and the chat
@@ -136,10 +136,11 @@ Nothing is kept: the files are used for that one question. Up to 4 files of
 
 | Tab        | What it is                                                                 |
 | ---------- | -------------------------------------------------------------------------- |
-| Dashboard  | Tiles for what is worth looking at and using: music (with volume), today's events, weather, this PC's volume and brightness, timers, to-dos, shopping, mail, your devices. A tile appears when you switch its feature on. Above them, **Quick controls**: one-tap buttons (your routines, "when am I free") and on/off switches for what Wony watches. Tap **Edit** to remove one or add it back. |
+| Dashboard  | Tiles for what is worth looking at and using: music (with volume), today's events, weather, this PC's volume and brightness, timers, to-dos, shopping, mail, your devices, and what you asked Wony to watch. A tile appears when you switch its feature on. Above them, **Quick controls**: one-tap buttons (your routines, "when am I free") and on/off switches for what Wony watches on its own. Press **Customize** to remove one or add it back. |
 | Smart home | Appears when Home Assistant is on. Your devices as a **List** by room, or on a **Map** of your home. |
 | Features   | Every feature, an on/off switch for each, what it needs, and every command it has. |
 | Routines   | Your routines in plain words — run one, edit it, schedule it.              |
+| About me   | What Wony remembers about you, to correct or forget.                       |
 | Settings   | Name, voice, microphone, AI provider, your Google and Microsoft accounts, and the safety switches. |
 
 The chat is on the right. The **bell** holds anything Wony said while you were
@@ -153,16 +154,14 @@ Wony out), **Settings**, **Check for updates**, **Update now** (once a check
 found one), **Pause assistant**, **Restart**,
 **Exit**.
 
----
-
 ### Tell me when…
 
 Ask Wony to keep an eye on something: _"tell me when the washer is done"_,
 _"tell me if the garage stays open for 10 minutes"_, _"warn me when the battery is
 under 20%"_, _"tell me if it will rain tomorrow"_, _"tell me when tickets go on
-sale on shop.example/concert"_. It can watch a Home Assistant device, this PC's
-battery and disks, the weather, and a public web page (one that shows its text
-without scripts). Each watch speaks once and ends; say _"every time"_ to keep it.
+sale on shop.example/concert"_. It can watch the weather, a Home Assistant device
+(with Home Assistant on), this PC's battery and disks (with Computer health), and
+a public web page (with Web search; one that shows its text without scripts). Each watch speaks once and ends; say _"every time"_ to keep it.
 _"What are you watching for"_ lists them, _"stop watching the battery"_ removes
 one. They work with **Speak up on its own** off, and use no AI.
 
@@ -180,6 +179,8 @@ Set **Settings → Assistant → Quiet hours** (for example `22:00-07:00`) and W
 stays silent then: messages still reach the bell and your phone, without a sound.
 Timers and reminders you set still speak. **Quiet during Focus** does the same
 while Windows is hiding notification pop-ups.
+
+---
 
 ## What Wony may do on its own
 
@@ -206,7 +207,7 @@ These start **off**. Nothing else can turn them on. Change them in
 | Tell it what I'm looking at      | Sees nothing unless you ask             | Sends the front window's title every message |
 
 **Speak up on its own** lets Wony watch for a meeting about to start and new
-mail Gmail marked important — and say something in its own words. It mentions
+mail that Gmail or Outlook marked important — and say something in its own words. It mentions
 each email once; the email stays unread in Gmail. Ask _"what do you watch
 for"_ to see the list, or _"stop watching my inbox"_ to switch the mail watcher
 off. Say _"watch my inbox"_ to hear about all new mail,
@@ -217,8 +218,8 @@ leave reminders"_ turns that one off). One more watcher stays off until you ask:
 calendar"_ tells you about events newly added to it.
 
 **Learn about me on its own** lets Wony keep the things you mention in passing —
-the dog's name, that you cycle to work. With Gmail on it also reads your sent
-mail once a week to describe how you write. Ask _"what do you know about me"_ to
+the dog's name, that you cycle to work. With Gmail or Outlook on it also reads
+your sent mail once a week to describe how you write. Ask _"what do you know about me"_ to
 see everything it kept, and _"forget that"_ throws one away.
 
 **Tell it what I'm looking at** puts the title of your front window into each
@@ -274,8 +275,9 @@ incomplete simply stays off — nothing crashes, and Features says what is missi
 | Accounts — as many Google and Microsoft accounts as you like | always on (Settings → Accounts)                        |
 | Home Assistant                               | a long-lived token from your Home Assistant profile                            |
 | Desktop control — apps, games, windows, files | none                                                                          |
-| Screen reading                               | none; downloads OCR models once                                                |
+| Screen reading                               | none; uses Windows' own text recognition                                       |
 | Song recognition                             | none                                                                           |
+| Better memory — find things by meaning       | none; downloads a small model the first time                                   |
 | Telegram — message Wony from your phone      | a free bot token from @BotFather in Telegram                                   |
 | Extra tools (MCP servers)                    | none; for people who already use MCP servers, added by asking Wony             |
 
@@ -292,15 +294,15 @@ Music plays on the device Wony runs on. To use another one, pick it on the Now
 playing card or under **Play Spotify on** on the Settings page. The choice is
 yours alone: the assistant cannot see or change it.
 
-### Google — Gmail, Calendar, Drive and Contacts
+### Google — Gmail, Calendar, Drive, Contacts and Tasks
 
-All four share **one sign-in per account**, and Wony asks Google only for what
+All five share **one sign-in per account**, and Wony asks Google only for what
 your switches allow: read-only until you turn on a "Change my …" switch, which
 then asks Google once more.
 
 1. In [Google Cloud Console](https://console.cloud.google.com/), pick or create a
    project and enable the APIs for what you ticked (setup lists them: Gmail API,
-   Google Calendar API, Drive/Docs/Sheets APIs, People API).
+   Google Calendar API, Drive/Docs/Sheets APIs, People API, Google Tasks API).
 2. On the OAuth consent screen choose **External**, then press **Publish app**
    so it is **In production**. You do not need to get it verified.
 3. Create an OAuth client of type **Desktop** and download the JSON. Setup offers
@@ -476,7 +478,8 @@ which asks Google once more.
 ### Documents you can search
 
 _"Add my Documents folder"_ (or one file) makes what is in it searchable by meaning:
-_"what does my lease say about the deposit"_. A folder is indexed in the background
+_"what does my lease say about the deposit"_. This needs **Better memory** (tick
+it in `install.bat`). A folder is indexed in the background
 and kept up to date as files come and go (text, Markdown, PDF, Word, PowerPoint and
 Excel files; up to 300 per folder). Folders that OneDrive or Google Drive keep in
 step on this computer count. Wony's own keys and settings are never indexed.
@@ -487,8 +490,8 @@ Give Wony the folder your Markdown notes are in (an Obsidian vault works as it i
 under Settings → Features → Notes folder. _"Add call the dentist to my daily
 note"_ adds a line to today's note, where Obsidian's own Daily notes setting keeps
 it. _"Read my Project Alpha note"_ and _"find notes about the lease"_ read and
-search them. _"Read my notes in"_ lets Wony search them by meaning too, with the
-same local search as your documents (_"what do my notes say about the lease"_).
+search them. With **Better memory** ticked, _"read my notes in"_ lets Wony search
+them by meaning too, with the same local search as your documents (_"what do my notes say about the lease"_).
 Adding needs **Add to my notes**. Nothing leaves this computer except what you
 ask the AI about.
 
@@ -516,7 +519,7 @@ you first unless the server says it only reads.
 
 Then type, send a voice note, or send a photo or a document (with a question as the
 caption), and Wony answers like it does on the chat page, with the bold, lists
-and links in place. Timers and reminders arrive there too. A message that asks for something risky
+and links in place. Timers, reminders and alerts arrive there too. A message that asks for something risky
 ("delete that email") gets the same question it would at the PC — reply _yes_.
 While it is working on something long, the chat shows "typing…", and _stop_
 calls it off.
@@ -602,7 +605,7 @@ Ask Wony _"check setup"_ for a full checklist.
 
 ## Privacy
 
-Conversations, remembered facts, lists, reminders and the floor plan you
+Conversations, remembered facts, lists, reminders, watches and the floor plan you
 upload for the Smart home map are stored in `wony.db` in this folder. The picture
 is re-saved without the location and camera details a phone photo carries. Speech recognition, speech and the wake word run locally — nothing about
 your voice has to leave this computer for those to work. Looking at the screen
@@ -610,8 +613,8 @@ your voice has to leave this computer for those to work. Looking at the screen
 AI provider, and nowhere at all with Ollama; reading text to click it uses
 Windows' own text recognition, on this computer.
 
-**Wipe data** (Settings page) deletes `wony.db`, the Spotify sign-in cache and
-every log file for good. It does **not** remove your API keys or sign you out
+**Wipe data** (Settings page) empties `wony.db` and deletes the Spotify sign-in
+cache and every log file, for good. It does **not** remove your API keys or sign you out
 of Google or Microsoft — those are separate, deliberate steps: remove an account from
 Settings → Accounts, or delete a key by hand from `.env` (Settings →
 Features can replace a key with a new one, but not clear it).
@@ -640,9 +643,9 @@ Only when a feature you switched on needs it:
 | OpenStreetMap, or Google with a Maps key | Place and route searches, and with "Speak up on its own" the locations of coming calendar events. Your location itself stays here except as part of one | A maps request                             |
 | ipinfo.io                               | Nothing identifying — just enough to guess your city when Windows location is off | Only if Windows can't say where you are    |
 | The AI you picked for Harder questions  | Your question and what Wony looked up for it       | Only after you say yes, each time           |
-| Open-Meteo                              | City name or coordinates                           | A weather request                           |
+| Open-Meteo                              | City name or coordinates                           | A weather request, or a watch on the weather |
 | DuckDuckGo, or Tavily with a key        | Your search terms                                  | A web search                                |
-| Whatever site you browse                | The URL, same as any browser                       | Reading or working through a page           |
+| Whatever site you browse                | The URL, same as any browser                       | Reading or working through a page; every half hour for a page you asked Wony to watch |
 | Google (Gmail, Calendar, Drive, Contacts) | Whatever the feature you're using needs         | A Google feature, once signed in            |
 | Microsoft (Outlook, Calendar, To Do, OneDrive) | Whatever the feature you're using needs    | A Microsoft feature, once signed in         |
 | Spotify                                 | Playback commands                                  | A music request                             |

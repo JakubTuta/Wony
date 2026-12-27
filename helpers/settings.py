@@ -304,7 +304,7 @@ _FIELDS: typing.List[typing.Tuple[str, typing.List[Field]]] = [
               restart=True),
         Field("assistant.memory.learn_from_my_data", "Learn about me on its own", "toggle",
               "Off: Wony remembers only what you tell it to remember. On: it reads "
-              "back your own conversations, and your sent mail if Gmail is on, to "
+              "back your own conversations, and your sent mail if Gmail or Outlook is on, to "
               "save facts about you and how you write. Ask 'what do you know about "
               "me' to see and correct them.",
               restart=True),
