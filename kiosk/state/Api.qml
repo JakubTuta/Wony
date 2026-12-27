@@ -77,6 +77,26 @@ QtObject {
         request("POST", "/notifications/ack-all")
     }
 
+    // done(errands): newest first, or null when the server did not say.
+    function fetchErrands(done) {
+        request("GET", "/errands", undefined, function (status, data) {
+            done(status === 200 && data && data.errands ? data.errands : null)
+        })
+    }
+
+    // done(message): what Wony says back.
+    function stopErrand(id, done) {
+        request("POST", "/errands/" + id + "/stop", undefined, function (status, data) {
+            done(status === 200 && data ? data.message : _detail(status, data))
+        })
+    }
+
+    function answerErrand(approvalId, approve, done) {
+        request("POST", "/approvals/" + approvalId, { approve: approve }, function (status, data) {
+            done(status === 200 && data ? data.message : _detail(status, data))
+        })
+    }
+
     // done({ data, error }): error is null when data is present.
     function fetchPanel(key, done) {
         request("GET", "/panel/" + key, undefined, function (status, data) {

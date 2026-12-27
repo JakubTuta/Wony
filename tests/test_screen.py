@@ -206,6 +206,31 @@ class TestPanel(unittest.TestCase):
         self.assertIsNone(self.find_item("forecastSheet"))
         self.assertEqual(self.qml_problems(), [])
 
+    def test_an_errands_question_is_answered_and_the_errand_stopped_from_its_sheet(self) -> None:
+        self.assertIsNone(self.find_item("errandsButton", shown=True), "a button with no errands behind it")
+        self.state["errands"] = [{
+            "id": 3, "goal": "Compare quiet dishwashers and put the result in a document", "status": "waiting",
+            "plan": ["Search for quiet dishwashers", "Compare the three best", "Write the document"], "step": 2,
+            "result": "", "cost": 0.21, "updated": "2026-01-05T10:00:00",
+            "questions": [{"id": 8, "text": "edit file (action: create doc; title: Dishwashers)"}],
+        }]
+        try:
+            self.tearDown()
+            self.setUp()
+            self.tap_item("errandsButton")
+            self.assertIsNotNone(self.find_item("errandsSheet"))
+            self.tap_item("errandYes")
+            self.pump_until(lambda: self.state["posted"], "the answer never reached the API")
+            self.pump(500)
+            self.assertIsNone(self.find_item("errandYes", shown=True), "the answered question is still asked")
+            self.tap_item("errandStop")
+            self.assertEqual(
+                self.state["posted"], [("approval", {"id": 8, "approve": True}), ("errand-stop", 3)]
+            )
+            self.assertEqual(self.qml_problems(), [])
+        finally:
+            self.state["errands"] = []
+
     def test_the_panel_draws_instead_of_staying_blank(self) -> None:
         image = self.window.grabWindow()
         self.assertEqual((image.width(), image.height()), (1280, 800))

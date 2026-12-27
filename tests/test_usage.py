@@ -23,14 +23,29 @@ class _Kv(unittest.TestCase):
 
 class TestMeter(_Kv):
 
-    def test_haiku_and_sonnet_are_priced_and_cache_reads_cost_a_tenth(self) -> None:
+    def test_haiku_and_sonnet_are_priced_and_each_has_its_cache_rate(self) -> None:
         from helpers import usage
 
         usage.record("claude-haiku-5-5", 1_000_000, 1_000_000)
         usage.record("claude-sonnet-5-5", 0, 100_000, cache_read=1_000_000)
         rows = {m["model"]: m["cost"] for m in usage.summary()["models"]}
         self.assertAlmostEqual(rows["claude-haiku-5-5"], 0.60)
-        self.assertAlmostEqual(rows["claude-sonnet-5-5"], 0.2 + 1.0)
+        self.assertAlmostEqual(rows["claude-sonnet-5-5"], 0.1 + 1.0)
+
+    def test_a_tally_counts_only_the_calls_made_inside_it_on_its_thread(self) -> None:
+        import threading
+
+        from helpers import usage
+
+        usage.record("claude-haiku-5-5", 1_000_000, 0)
+        with usage.tally() as mine:
+            usage.record("claude-sonnet-5-6", 1_000_000, 0)
+            other = threading.Thread(target=usage.record, args=("claude-sonnet-5-6", 9_000_000, 0))
+            other.start()
+            other.join()
+        usage.record("claude-haiku-5-5", 1_000_000, 0)
+        self.assertAlmostEqual(usage.cost_of(mine), 2.0)
+        self.assertIsNone(usage.cost_of({}))
 
     def test_the_model_a_hard_question_goes_to_is_priced(self) -> None:
         from helpers import model, usage

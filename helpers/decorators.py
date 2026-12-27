@@ -3,24 +3,23 @@ import threading
 import traceback
 import typing
 
+from helpers.turn_context import turn_vars
+
 T = typing.TypeVar("T")
 
-# Set to True by the agent loop while executing tools so capture_response
-# suppresses per-tool print/TTS output. The final narrated answer is output once.
-_agent_active: bool = False
-
 # Process-wide lock: serializes agent runs so wake-word and web /api/chat
-# calls don't interleave on shared Conversation state or _agent_active.
+# calls don't interleave on shared Conversation state.
 agent_lock = threading.Lock()
 
 
 def set_agent_active(value: bool) -> None:
-    global _agent_active
-    _agent_active = value
+    """Set by whatever runs an agent loop, on its thread, so capture_response
+    suppresses per-tool print/TTS output: the final answer is output once."""
+    turn_vars()["agent_active"] = value
 
 
 def is_agent_active() -> bool:
-    return _agent_active
+    return turn_vars().get("agent_active", False)
 
 
 # capture_response turns a raised exception into an ordinary string so the
@@ -41,17 +40,19 @@ def is_error_response(text: typing.Optional[str]) -> bool:
 
 # ── Per-turn tool outcome ledger ────────────────────────────────────────────
 # Whether the final narration is spoken: skipped when every call this turn was a
-# quiet-on-success job that worked. Touched under agent_lock; list.append is atomic.
-_tool_outcomes: typing.List[typing.Tuple[str, bool, bool, bool]] = []  # (name, quiet, one_message, ok)
+# quiet-on-success job that worked. One list a turn; list.append is atomic.
+
+
+def _outcomes() -> typing.List[typing.Tuple[str, bool, bool, bool]]:  # (name, quiet, one_message, ok)
+    return turn_vars().setdefault("outcomes", [])
 
 
 def begin_tool_outcomes() -> None:
-    global _tool_outcomes
-    _tool_outcomes = []
+    turn_vars()["outcomes"] = []
 
 
 def record_tool_outcome(name: str, quiet: bool, ok: bool, one_message: bool = False) -> None:
-    _tool_outcomes.append((name, quiet, one_message, ok))
+    _outcomes().append((name, quiet, one_message, ok))
 
 
 def turn_is_quiet_success() -> bool:
@@ -59,9 +60,10 @@ def turn_is_quiet_success() -> bool:
     success and actually succeeded. False (speak) for zero tool calls, any
     non-quiet job, any failure, or any untracked/unwrapped call — the gate
     must never silence a call it didn't fully account for."""
-    if not _tool_outcomes:
+    outcomes = _outcomes()
+    if not outcomes:
         return False
-    return all(quiet and ok for _, quiet, _one_message, ok in _tool_outcomes)
+    return all(quiet and ok for _, quiet, _one_message, ok in outcomes)
 
 
 # Set from inside a job when this particular call reports a value instead of
@@ -86,7 +88,7 @@ def turn_wants_one_message() -> bool:
     succeeded — the voice conversation loop ends the session after this turn
     instead of listening for a follow-up (e.g. "play song X" shouldn't leave
     the mic open waiting for more)."""
-    return any(one_message and ok for _, _quiet, one_message, ok in _tool_outcomes)
+    return any(one_message and ok for _, _quiet, one_message, ok in _outcomes())
 
 
 def capture_response(
@@ -145,7 +147,7 @@ def capture_response(
                 if logger:
                     logger.log_error(traceback.format_exc(), f"{class_name}.{function_name}")
 
-                if _agent_active:
+                if is_agent_active():
                     record_tool_outcome(function_name, mute, False, one_message)
                 # Always vocalize errors so user knows the action failed.
                 elif Cache and Audio and Cache.get_audio():
@@ -162,7 +164,7 @@ def capture_response(
 
             # Suppress per-tool output while the agent loop is running;
             # the agent will narrate the final answer once.
-            if _agent_active:
+            if is_agent_active():
                 if not unrecorded:
                     record_tool_outcome(function_name, quiet, True, ends_session)
             else:

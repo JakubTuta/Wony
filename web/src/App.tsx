@@ -9,6 +9,9 @@ import { SmartHome } from './views/SmartHome';
 import { Modules } from './views/Modules';
 import { Macros } from './views/Macros';
 import { Memory } from './views/Memory';
+import { Errands } from './views/Errands';
+import { fetchErrands, type Errand } from './api';
+import { usePolling } from './lib/usePolling';
 import { Settings } from './views/Settings';
 
 const TITLES: Record<View, [string, string]> = {
@@ -16,6 +19,7 @@ const TITLES: Record<View, [string, string]> = {
   home: ['Smart home', 'Your devices by room, or on a map of your home'],
   modules: ['Features', 'Run any command directly'],
   macros: ['Routines', 'Steps in plain words, run on tap or on a schedule'],
+  errands: ['Errands', 'Long jobs that run in the background and ask before changing anything'],
   memory: ['About me', 'What Wony remembers, to correct or forget'],
   settings: ['Settings', 'Voice, integrations, accounts, and what Wony may do on its own'],
 };
@@ -24,7 +28,7 @@ const TITLES: Record<View, [string, string]> = {
 function parseHash(): { view: View; sub: string | null } {
   const raw = location.hash.replace(/^#/, '');
   const [view, sub] = raw.split('/');
-  const known: View[] = ['dashboard', 'home', 'modules', 'macros', 'memory', 'settings'];
+  const known: View[] = ['dashboard', 'home', 'modules', 'macros', 'errands', 'memory', 'settings'];
   return {
     view: known.includes(view as View) ? (view as View) : 'dashboard',
     sub: sub ? decodeURIComponent(sub) : null,
@@ -35,6 +39,17 @@ function AppShell() {
   const { jobs, routinesCount, pins } = useWony();
   const [{ view, sub }, setRoute] = useState(parseHash);
   const [editing, setEditing] = useState(false);
+
+  // Read on every page, for the count of questions waiting; more often on its own.
+  const [errands, setErrands] = useState<Errand[] | null>(null);
+  const [errandsRead, setErrandsRead] = useState(0);
+  const reloadErrands = useCallback(() => setErrandsRead((n) => n + 1), []);
+  usePolling(
+    () => fetchErrands().then((found) => found && setErrands(found)),
+    view === 'errands' ? 3000 : 15000,
+    errandsRead,
+  );
+  const asked = errands?.reduce((sum, errand) => sum + errand.questions.length, 0) ?? 0;
 
   useEffect(() => {
     const onHashChange = () => setRoute(parseHash());
@@ -59,7 +74,7 @@ function AppShell() {
           view={view}
           onNavigate={navigate}
           onOpenModule={openModule}
-          counts={{ dashboard: pins?.length ?? 0, modules: jobs.length, macros: routinesCount }}
+          counts={{ dashboard: pins?.length ?? 0, modules: jobs.length, macros: routinesCount, errands: asked || undefined }}
         />
 
         <header className="flex items-end justify-between gap-4 flex-wrap px-8 pt-6.5 pb-4.5">
@@ -88,6 +103,7 @@ function AppShell() {
           <Modules selectedModule={sub} onSelectModule={(key) => (location.hash = `modules/${encodeURIComponent(key)}`)} />
         )}
         {view === 'macros' && <Macros />}
+        {view === 'errands' && <Errands errands={errands} reload={reloadErrands} />}
         {view === 'memory' && <Memory />}
         {view === 'settings' && <Settings />}
       </main>

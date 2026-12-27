@@ -149,6 +149,14 @@ def check(job_name: str, args: typing.Dict[str, typing.Any]) -> typing.Optional[
     )
 
 
+def arm(job_name: str, args: typing.Dict[str, typing.Any]) -> None:
+    """A call Wony itself offered to make: a "yes" in the next turn runs it."""
+    with _lock:
+        _armed[_fingerprint(job_name, args)] = _Armed(
+            _turn_counter, time.monotonic(), job_name, normalize(job_name, args)
+        )
+
+
 def after_untrusted(args: typing.Dict[str, typing.Any]) -> bool:
     """A `confirms=` predicate: true once this turn has read text someone
     other than the user wrote (helpers/untrusted.py). `args` is unused — the

@@ -24,6 +24,11 @@ _UNPROMPTED = "(Nobody asked. You said this on your own: {source}.)"
 # a morning of alerts must not push the conversation out of the window.
 _KEPT_NOTICES = 3
 
+
+def unprompted(source: str) -> str:
+    """How the history words something Wony said on its own."""
+    return _UNPROMPTED.format(source=source)
+
 # Turns trimmed off the window are folded into a short summary, a few at a time
 # (one model call per batch), so a long chat does not forget how it started.
 _SUMMARIZE_EVERY = 3

@@ -17,4 +17,27 @@ QtObject {
     readonly property Panel music: Panel { key: "music"; interval: 5000; active: live.polling }
     readonly property Panel library: Panel { key: "music_library"; interval: 5 * 60000; active: live.polling }
     readonly property Panel routines: Panel { key: "routines"; interval: 5 * 60000; active: live.polling }
+
+    // Background errands: the header's button and the sheet behind it.
+    property var errands: []
+    property string _errands: "[]"
+    readonly property int errandQuestions: errands.reduce(function (sum, e) { return sum + e.questions.length }, 0)
+
+    function refreshErrands() {
+        Api.fetchErrands(function (found) {
+            var json = JSON.stringify(found)
+            if (found === null || json === live._errands)
+                return
+            live._errands = json
+            live.errands = found
+        })
+    }
+
+    property Timer _errandTimer: Timer {
+        interval: 15000
+        repeat: true
+        running: live.polling
+        triggeredOnStart: true
+        onTriggered: live.refreshErrands()
+    }
 }

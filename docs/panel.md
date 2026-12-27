@@ -191,6 +191,28 @@ _"stop watching the garage"_ removes one; the bell lists them too, each with a
 After a reminder goes off, **Snooze** on it under the bell, or _"remind me again
 in 10 minutes"_, sets it again.
 
+### Errands
+
+Some jobs take longer than one answer: _"compare three quiet dishwashers under
+3000 zł"_. Ask on Telegram or in `./wony.sh text` and Wony runs it as an
+**errand** while you carry on. It also offers one when a request turns out too
+long to finish in one go. It writes a short plan, works through it and tells you
+the result under the bell and on your phone.
+
+Once there is an errand, a button with a robot appears at the top of the screen.
+It opens the plan, how far it got, the result, what it cost and **Stop**.
+
+**It asks before it changes anything.** On its own an errand only reads. Anything
+else is put to you first, with exactly what it would do: the button lights up,
+and you answer **Yes** or **No** there, or reply _"yes"_ to the question on
+Telegram (_"approve 3"_ and _"no to 3"_ work later). A question nobody answers is
+dropped after three days, and a yes does not get past a switch that is off.
+
+Errands use the stronger model of your AI service (Claude's Sonnet or Gemini's
+Pro, without asking), so one costs noticeably more than an everyday answer; each
+shows its cost. With Ollama they use your local model. With **Keep my email and
+calendar from the AI** on, they can't use your mail or calendar.
+
 ### About me
 
 Under the gear, **About me** lists what Wony remembers about you, marking what it
@@ -528,7 +550,7 @@ out if the device is short on it.
 
 ## Privacy
 
-Conversations, remembered facts, lists, reminders, watches and the Smart home map (the
+Conversations, remembered facts, lists, reminders, watches, errands and the Smart home map (the
 picture, shrunk and stripped of its camera data and location, and where your
 devices sit on it) live in `wony.db` in this folder. The panel has no button to clear it. To start clean, stop Wony and delete
 `wony.db`, `cache.json` (the Spotify sign-in) and the files in `logs/`; they are

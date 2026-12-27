@@ -16,6 +16,8 @@ export const WATCHER_NEEDS: Record<string, string[]> = {
 
 /** "trigger:event_soon" reads "meeting reminder"; any other source is left as it is. */
 export function sourceLabel(source: string): string {
+  // The number after it says which question a "yes" answers.
+  if (source.startsWith('errand-question:')) return 'errand';
   if (!source.startsWith('trigger:')) return source;
   const name = source.slice('trigger:'.length);
   if (name.startsWith('watch:')) return 'watch';

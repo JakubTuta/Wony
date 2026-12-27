@@ -5,11 +5,14 @@ goes to the model as "[number 1]"; the model hands that placeholder to a job,
 and the digits are put back here, on this computer, before the job runs. Older
 turns go out with "[a number]" in place of any number at all.
 
-The placeholders of one turn live here while it runs (begin/end, under
-agent_lock); jobs of that turn on worker threads read the same table.
+The placeholders of one turn live with that turn while it runs (begin/end,
+helpers/turn_context.py): jobs of the turn on worker threads read the same
+table, and an errand running beside a chat keeps its own.
 """
 import re
 import typing
+
+from helpers.turn_context import turn_vars
 
 # Digits, optionally led by + or a bracket, with the spaces, dashes, dots and
 # brackets people write numbers with — the Unicode ones pasted text brings too.
@@ -38,7 +41,10 @@ _PRICE_BEFORE = re.compile(rf"(?:{_CURRENCY})\s?$", re.IGNORECASE)
 _TOKEN = re.compile(r"\[number (\d+)\]")
 _HIDDEN = "[a number]"
 
-_turn: typing.Dict[str, str] = {}  # "[number 1]" -> "+48 600 700 800"
+
+
+def _turn() -> typing.Dict[str, str]:  # "[number 1]" -> "+48 600 700 800"
+    return turn_vars().setdefault("numbers", {})
 
 
 def _digits(text: str) -> str:
@@ -62,22 +68,29 @@ def _each_number(text: str, replace: typing.Callable[[str], str]) -> str:
     return _CANDIDATE.sub(run, text)
 
 
-def begin() -> None:
-    _turn.clear()
+def begin(known: typing.Optional[typing.Dict[str, str]] = None) -> None:
+    """Start a turn's table, with what an errand had hidden before, if any."""
+    turn_vars()["numbers"] = dict(known or {})
 
 
 def end() -> None:
-    _turn.clear()
+    turn_vars()["numbers"] = {}
+
+
+def known() -> typing.Dict[str, str]:
+    """This turn's placeholders, to be kept by an errand between its steps."""
+    return dict(_turn())
 
 
 def mask(text: str) -> str:
     """The user's words with each number swapped for this turn's placeholder."""
     def swap(number: str) -> str:
-        for token, known in _turn.items():
-            if _digits(known) == _digits(number):
+        table = _turn()
+        for token, held in table.items():
+            if _digits(held) == _digits(number):
                 return token
-        token = f"[number {len(_turn) + 1}]"
-        _turn[token] = number
+        token = f"[number {len(table) + 1}]"
+        table[token] = number
         return token
 
     return _each_number(text, swap)
@@ -91,7 +104,8 @@ def hide(text: str) -> str:
 def reveal(value: typing.Any) -> typing.Any:
     """Placeholders back to digits — job arguments, and the answer the user sees."""
     if isinstance(value, str):
-        return _TOKEN.sub(lambda m: _turn.get(m.group(0), m.group(0)), value)
+        table = _turn()
+        return _TOKEN.sub(lambda m: table.get(m.group(0), m.group(0)), value)
     if isinstance(value, dict):
         return {key: reveal(item) for key, item in value.items()}
     if isinstance(value, list):
@@ -102,12 +116,13 @@ def reveal(value: typing.Any) -> typing.Any:
 def conceal(text: str) -> str:
     """A job's result with this turn's numbers placeholdered again, so a job that
     repeats its argument back ("Saved 600 700 800") does not undo the masking."""
-    if not _turn:
+    table = _turn()
+    if not table:
         return text
 
     def swap(number: str) -> str:
-        for token, known in _turn.items():
-            if _digits(known) == _digits(number):
+        for token, held in table.items():
+            if _digits(held) == _digits(number):
                 return token
         return number
 

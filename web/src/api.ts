@@ -385,6 +385,45 @@ export async function ackNotifications(id?: number): Promise<void> {
   await fetch(url, { method: 'POST' }).catch(() => {});
 }
 
+export type ErrandStatus = 'queued' | 'running' | 'waiting' | 'done' | 'failed' | 'stopped';
+
+export interface Errand {
+  id: number;
+  goal: string;
+  status: ErrandStatus;
+  plan: string[];
+  /** How many of the plan's steps are done. */
+  step: number;
+  result: string;
+  /** Dollars, 0 for a model without a price. */
+  cost: number;
+  updated: string;
+  questions: { id: number; text: string }[];
+}
+
+/** Null when the list could not be read. */
+export async function fetchErrands(): Promise<Errand[] | null> {
+  try {
+    const res = await fetch(`${BASE}/errands`);
+    if (!res.ok) return null;
+    return (await res.json()).errands ?? [];
+  } catch {
+    return null;
+  }
+}
+
+export async function stopErrand(id: number): Promise<void> {
+  await fetch(`${BASE}/errands/${id}/stop`, { method: 'POST' }).catch(() => {});
+}
+
+export async function answerErrand(approvalId: number, approve: boolean): Promise<void> {
+  await fetch(`${BASE}/approvals/${approvalId}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ approve }),
+  }).catch(() => {});
+}
+
 export interface AppConfig {
   assistant: { name: string };
   /** False when the server was started on its own (no tray to relaunch it). */

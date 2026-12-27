@@ -12,6 +12,8 @@ const PREFIX = "trigger:"
 
 // "trigger:event_soon" reads "meeting reminder"; any other source is left as it is.
 export function sourceLabel(source) {
+    // The number after it says which question a "yes" answers.
+    if (source.indexOf("errand-question:") === 0) return "errand"
     if (source.indexOf(PREFIX) !== 0) return source
     const name = source.slice(PREFIX.length)
     // Something the user asked to be told about; its id means nothing to them.

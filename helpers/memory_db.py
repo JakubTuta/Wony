@@ -149,6 +149,25 @@ def _init_schema(conn: sqlite3.Connection) -> None:
             data TEXT NOT NULL
         )
     """)
+    # Long work running in the background (helpers/errands.py), and the calls it
+    # waits for the user to allow (helpers/approvals.py).
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS errands (
+            id     INTEGER PRIMARY KEY AUTOINCREMENT,
+            status TEXT NOT NULL,
+            ts     TEXT NOT NULL,
+            data   TEXT NOT NULL
+        )
+    """)
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS approvals (
+            id        INTEGER PRIMARY KEY AUTOINCREMENT,
+            errand_id INTEGER NOT NULL,
+            status    TEXT NOT NULL,
+            ts        TEXT NOT NULL,
+            data      TEXT NOT NULL
+        )
+    """)
     conn.execute("""
         CREATE TABLE IF NOT EXISTS mcp_servers (
             name         TEXT PRIMARY KEY,
@@ -859,6 +878,9 @@ def prune_old(days: int) -> None:
     with _lock:
         conn.execute("DELETE FROM notifications WHERE ts < ?", (cutoff,))
         conn.execute("UPDATE turns SET calls = NULL WHERE calls IS NOT NULL AND ts < ?", (cutoff,))
+        finished = "status IN ('done', 'failed', 'stopped') AND ts < ?"
+        conn.execute(f"DELETE FROM approvals WHERE errand_id IN (SELECT id FROM errands WHERE {finished})", (cutoff,))
+        conn.execute(f"DELETE FROM errands WHERE {finished}", (cutoff,))
         conn.commit()
 
 
@@ -934,6 +956,110 @@ def delete_watch(watch_id: str) -> None:
         conn.commit()
 
 
+# ------------------------------------------------------------------ errands and what they ask
+
+def _job_row(row: sqlite3.Row) -> typing.Dict[str, typing.Any]:
+    """An errand or a question: its columns over what was saved as JSON."""
+    found = _json.loads(row["data"])
+    found.update({key: row[key] for key in row.keys() if key != "data"})
+    return found
+
+
+def _rows(table: str, where: str = "", values: typing.Sequence[typing.Any] = ()) -> typing.List[typing.Dict]:
+    conn = _get_conn()
+    with _lock:
+        rows = conn.execute(f"SELECT * FROM {table} {where} ORDER BY id", tuple(values)).fetchall()
+    return [_job_row(row) for row in rows]
+
+
+def add_errand(status: str, data: typing.Dict) -> int:
+    conn = _get_conn()
+    with _lock:
+        cursor = conn.execute(
+            "INSERT INTO errands (status, ts, data) VALUES (?, ?, ?)",
+            (status, datetime.now().isoformat(timespec="seconds"), _json.dumps(data)),
+        )
+        conn.commit()
+        return int(cursor.lastrowid)
+
+
+def get_errand(errand_id: int) -> typing.Optional[typing.Dict]:
+    found = _rows("errands", "WHERE id = ?", (errand_id,))
+    return found[0] if found else None
+
+
+def errand_rows(statuses: typing.Sequence[str] = ()) -> typing.List[typing.Dict]:
+    if not statuses:
+        return _rows("errands")
+    return _rows("errands", f"WHERE status IN ({','.join('?' * len(statuses))})", statuses)
+
+
+def save_errand(errand: typing.Dict, only_if: typing.Sequence[str] = ()) -> bool:
+    """Write an errand back, with the status it now has. only_if: just while the
+    stored status is one of these, so a Stop made meanwhile is not undone.
+    False when nothing was written."""
+    data = {k: v for k, v in errand.items() if k not in ("id", "status", "ts")}
+    where, values = "id = ?", [errand["id"]]
+    if only_if:
+        where += f" AND status IN ({','.join('?' * len(only_if))})"
+        values += list(only_if)
+    conn = _get_conn()
+    with _lock:
+        cursor = conn.execute(
+            f"UPDATE errands SET status = ?, ts = ?, data = ? WHERE {where}",
+            (errand["status"], datetime.now().isoformat(timespec="seconds"), _json.dumps(data), *values),
+        )
+        conn.commit()
+        return cursor.rowcount > 0
+
+
+def add_approval(errand_id: int, data: typing.Dict) -> int:
+    conn = _get_conn()
+    with _lock:
+        cursor = conn.execute(
+            "INSERT INTO approvals (errand_id, status, ts, data) VALUES (?, 'pending', ?, ?)",
+            (errand_id, datetime.now().isoformat(timespec="seconds"), _json.dumps(data)),
+        )
+        conn.commit()
+        return int(cursor.lastrowid)
+
+
+def get_approval(approval_id: int) -> typing.Optional[typing.Dict]:
+    found = _rows("approvals", "WHERE id = ?", (approval_id,))
+    return found[0] if found else None
+
+
+def approval_rows(status: str = "") -> typing.List[typing.Dict]:
+    return _rows("approvals", "WHERE status = ?", (status,)) if status else _rows("approvals")
+
+
+def finish_approval(approval_id: int, result: str) -> None:
+    """The allowed call ran: keep what it returned with the question."""
+    approval = get_approval(approval_id)
+    if approval is None:
+        return
+    data = {k: v for k, v in approval.items() if k not in ("id", "errand_id", "status", "ts")}
+    data["result"] = result
+    conn = _get_conn()
+    with _lock:
+        conn.execute(
+            "UPDATE approvals SET status = 'done', data = ? WHERE id = ?", (_json.dumps(data), approval_id)
+        )
+        conn.commit()
+
+
+def move_approval(approval_id: int, from_status: str, to_status: str) -> bool:
+    """Change a question's status only from the one expected: two answers to the
+    same question, or a restart, can never run its call twice."""
+    conn = _get_conn()
+    with _lock:
+        cursor = conn.execute(
+            "UPDATE approvals SET status = ? WHERE id = ? AND status = ?", (to_status, approval_id, from_status)
+        )
+        conn.commit()
+        return cursor.rowcount > 0
+
+
 def get_home_map() -> typing.Optional[typing.Dict[str, typing.Any]]:
     """The floor plan and its placements as stored, or None before an upload."""
     conn = _get_conn()
@@ -979,7 +1105,7 @@ def delete_home_map() -> None:
 
 def wipe_all() -> None:
     """Delete every row the user owns: turns, facts, notes, routines, reminders, watches,
-    notifications, mcp servers, embeddings, the home map, and everything in kv except the
+    errands, notifications, mcp servers, embeddings, the home map, and everything in kv except the
     remembered web port (not user data, and losing it would change the URL
     a bookmark points at for no reason connected to what Wipe is for).
 
@@ -997,7 +1123,8 @@ def wipe_all() -> None:
         except sqlite3.OperationalError:
             pass
         for table in ("turns", "facts", "notes", "routines", "reminders",
-                      "notifications", "mcp_servers", "embeddings", "home_map", "watches"):
+                      "notifications", "mcp_servers", "embeddings", "home_map", "watches",
+                      "errands", "approvals"):
             try:
                 conn.execute(f"DELETE FROM {table}")
             except sqlite3.OperationalError:

@@ -110,6 +110,7 @@ _ALWAYS_ON_MODULES: typing.List[typing.Tuple[str, str, str]] = [
     ("status", "System status", "Reports what Wony can do and what is broken."),
     ("employer", "Conversation", "Runs your requests through the AI and the other jobs."),
     ("accounts", "Accounts", "Sign in to Google and Microsoft accounts, add more, pick the default."),
+    ("errands", "Errands", "Long jobs that run in the background and ask before changing anything."),
     ("basics", "Weather and everyday basics",
      "Weather here or anywhere, time, date, exact sums and unit conversions"
      + edition.pick(", shut down the PC.", ".")),

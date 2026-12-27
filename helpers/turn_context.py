@@ -11,6 +11,16 @@ import typing
 _local = threading.local()
 
 
+def turn_vars() -> typing.Dict[str, typing.Any]:
+    """What one turn keeps while it runs (whether tools speak, their outcomes,
+    hidden numbers). Per thread, so an errand beside a chat keeps its own, and
+    shared with the turn's worker threads by capture()/carried()."""
+    found = getattr(_local, "vars", None)
+    if found is None:
+        found = _local.vars = {}
+    return found
+
+
 @contextlib.contextmanager
 def _scope(present: bool, at_machine: bool, text: str) -> typing.Iterator[None]:
     previous = (
@@ -55,6 +65,7 @@ def capture() -> typing.Tuple[typing.Any, ...]:
         getattr(_local, "text", ""),
         getattr(_local, "untrusted", False),
         set(getattr(_local, "search_hrefs", None) or ()),
+        turn_vars(),
     )
 
 
@@ -66,9 +77,11 @@ def carried(state: typing.Tuple[typing.Any, ...]) -> typing.Iterator[typing.Dict
     seen: typing.Dict[str, typing.Any] = {}
     with _scope(state[0], state[1], state[2]):
         _local.untrusted, _local.search_hrefs = state[3], set(state[4])
+        own, _local.vars = getattr(_local, "vars", None), state[5]
         try:
             yield seen
         finally:
+            _local.vars = own
             seen["untrusted"], seen["search_hrefs"] = _local.untrusted, set(_local.search_hrefs)
 
 

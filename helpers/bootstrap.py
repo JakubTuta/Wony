@@ -259,6 +259,8 @@ def bootstrap(
     _start_learning(quiet)
     _start_telegram(quiet)
     _start_idle_sweeper()
+    if ai_ok:
+        _resume_errands()
 
     if not quiet:
         print()
@@ -383,6 +385,22 @@ def _start_learning(quiet: bool) -> None:
         pass
 
 
+def _resume_errands() -> None:
+    """Carry on with what the last run was doing when it ended."""
+    from helpers import errands
+
+    errands.resume()
+
+
+def _expire_questions() -> None:
+    try:
+        from helpers import errands
+
+        errands.expire()
+    except Exception:
+        pass
+
+
 def _start_idle_sweeper() -> None:
     """Periodic background thread, ticking every 60s: it unloads models after
     _IDLE_UNLOAD_MINUTES of disuse, and has the scheduler look at the clock
@@ -397,6 +415,7 @@ def _start_idle_sweeper() -> None:
         while not _idle_sweeper_stop.wait(60):
             _wake_scheduler()
             _housekeeping()
+            _expire_questions()
             if _IDLE_UNLOAD_MINUTES > 0:
                 _unload_idle_models(_IDLE_UNLOAD_MINUTES * 60.0)
 

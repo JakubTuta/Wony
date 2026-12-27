@@ -16,6 +16,7 @@ Item {
     signal openSystem()
     signal openInbox()
     signal openForecast()
+    signal openErrands()
 
     height: 96
 
@@ -107,6 +108,38 @@ Item {
                 anchors.centerIn: parent
                 text: root.editing ? "Done" : "Edit"
                 font.weight: Font.DemiBold
+            }
+        }
+
+        // Only once there is an errand; lit while one is asking something.
+        Pressable {
+            id: errandsButton
+            readonly property int asked: Live.errandQuestions
+            objectName: "errandsButton"
+            visible: Live.errands.length > 0
+            width: Math.max(64, errandsRow.implicitWidth + 44)
+            height: 64
+            radius: 32
+            color: asked > 0 ? Theme.accent : Theme.surface
+            onClicked: root.openErrands()
+
+            Row {
+                id: errandsRow
+                anchors.centerIn: parent
+                spacing: 8
+
+                Icon {
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: "bot"
+                    size: 22
+                    color: errandsButton.asked > 0 ? Theme.accentInk : Theme.muted
+                }
+                Txt {
+                    visible: errandsButton.asked > 0
+                    text: errandsButton.asked
+                    color: Theme.accentInk
+                    font.weight: Font.Bold
+                }
             }
         }
 

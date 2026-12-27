@@ -170,6 +170,8 @@ def build_fixture_app(origin: str = "") -> FastAPI:
         "reply": "Okay.",
         # Which watchers are on (/api/health).
         "triggers": {"event_soon": True, "new_email": False, "new_event": False},
+        # Background errands: none, so the header has no button for them.
+        "errands": [],
         # The Smart home map: None until a picture is chosen.
         "map": None,
         "pictures": [
@@ -213,6 +215,22 @@ def build_fixture_app(origin: str = "") -> FastAPI:
     @app.post("/api/notifications/ack-all")
     def ack_all() -> dict:
         return {"acknowledged": 2}
+
+    @app.get("/api/errands")
+    def errands() -> dict:
+        return {"errands": state["errands"]}
+
+    @app.post("/api/errands/{errand_id}/stop")
+    def stop_errand(errand_id: int) -> dict:
+        state["posted"].append(("errand-stop", errand_id))
+        return {"message": "Stopped."}
+
+    @app.post("/api/approvals/{approval_id}")
+    def answer(approval_id: int, body: dict) -> dict:
+        state["posted"].append(("approval", {"id": approval_id, **body}))
+        for errand in state["errands"]:
+            errand["questions"] = [q for q in errand["questions"] if q["id"] != approval_id]
+        return {"message": "OK, doing it."}
 
     @app.get("/api/sleep")
     def sleep_status() -> dict:

@@ -156,7 +156,10 @@ def run_turn(
                 # Read again here, they count as read in this turn too.
                 if OPEN in prompt or any(OPEN in str(m["content"]) for m in history):
                     mark_untrusted_read()
-                quick = None if quoted or attachments or not from_user else _answer_without_model(user_input)
+                quick = (
+                    None if quoted or attachments or not from_user
+                    else _answer_without_model(user_input, history)
+                )
                 if quick is not None:
                     agent_result = quick
                     if on_text is not None and quick.text:
@@ -185,6 +188,8 @@ def run_turn(
                         text=private_numbers.reveal(agent_result.text),
                         calls=[private_numbers.reveal(call) for call in agent_result.calls],
                     )
+                    if from_user and agent_result.ran_out:
+                        agent_result = _offer_errand(agent_result, user_input, on_text)
         except Exception as exc:
             agent_err = exc
         finally:
@@ -267,12 +272,38 @@ _SEND_TO_PHONE = (
 )
 
 
-def _answer_without_model(user_input: str) -> typing.Optional[typing.Any]:
-    """An AgentResult for a bare yes / no / undo / "send this to my phone", or
-    None for the model."""
+_ERRAND_OFFER = "I ran out of steps for this one. Shall I carry on with it in the background?"
+
+
+def _offer_errand(
+    result: typing.Any, user_input: str, on_text: typing.Optional[typing.Callable[[str], None]]
+) -> typing.Any:
+    """A request too long for one turn: offer it as an errand (helpers/errands.py),
+    which a "yes" then starts."""
+    from helpers import confirm
+    from helpers.registry import ServiceRegistry
+
+    if "errand" not in ServiceRegistry.get_all_jobs():
+        return result
+    args = {"action": "start", "goal": user_input}
+    confirm.arm("errand", args)
+    if on_text is not None:
+        on_text(f"\n\n{_ERRAND_OFFER}")
+    call = {
+        "name": "errand", "args": args, "needs_confirm": True,
+        "result": "NOT DONE — offered to the user; it starts if they say yes.",
+    }
+    return result._replace(text=f"{result.text}\n\n{_ERRAND_OFFER}".strip(), calls=result.calls + [call])
+
+
+def _answer_without_model(
+    user_input: str, history: typing.Sequence[typing.Dict[str, str]] = ()
+) -> typing.Optional[typing.Any]:
+    """An AgentResult for a bare yes / no / undo / "send this to my phone", or an
+    answer to an errand's question; None for the model."""
     import re
 
-    from helpers import confirm, private_data, undo
+    from helpers import confirm, errands, private_data, undo
     from helpers.agent import AgentResult
     from helpers.logger import logger
     from helpers.registry import ServiceRegistry
@@ -292,6 +323,12 @@ def _answer_without_model(user_input: str) -> typing.Optional[typing.Any]:
     if said in _UNDO:
         result = undo.undo()
         return AgentResult(text=result, calls=[{"name": "undo", "args": {}, "result": result}])
+
+    # Before the confirm gate: a question announced since the last turn is
+    # what was said last, so a "yes" is its answer.
+    replied = errands.reply_to(said, history, _YES, _NO)
+    if replied is not None:
+        return AgentResult(text=replied, calls=[])
 
     if said not in _YES and said not in _NO:
         return None

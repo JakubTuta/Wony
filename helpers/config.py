@@ -14,7 +14,7 @@ _MISSING = object()
 # enabled_modules and never appear on the settings page — before this they only
 # stayed on because their jobs passed module_name=None, which left them with a
 # blank badge in the UI and in `what can you do`.
-ALWAYS_ON = ("ai", "status", "employer", "accounts", "basics")
+ALWAYS_ON = ("ai", "status", "employer", "accounts", "basics", "errands")
 
 
 class ProactiveSettings(BaseModel):

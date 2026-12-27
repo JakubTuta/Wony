@@ -174,12 +174,17 @@ def browse(url: str, task: str = "", offset: int = 0) -> str:
 def _start_task(url: str, task: str) -> str:
     from helpers import browser
     from helpers.jobs import BackgroundJobs
+    from helpers.turn_context import turn_vars
 
     if not browser.available():
         return (
             "Clicking through pages needs the Web browsing feature: run install.bat again "
             "and tick it. I can still read the page without a task."
         )
+    stop = turn_vars().get("inline_stop")
+    if stop is not None:
+        # An errand waits for the answer instead of being told it later.
+        return f"Content from {url}:\n\n{wrap(_run_task(browser, url, task, stop, speech=False), url)}"
     if BackgroundJobs.is_running(_BROWSE_JOB):
         return "I'm already working through a page. Ask me to stop background jobs to cancel it."
 
@@ -193,7 +198,9 @@ def _start_task(url: str, task: str) -> str:
     return f"On it — I'll open {url} and tell you what I find."
 
 
-def _run_task(browser: typing.Any, url: str, task: str, stop: typing.Any) -> str:
+def _run_task(browser: typing.Any, url: str, task: str, stop: typing.Any, speech: bool = True) -> str:
+    """speech=False for an errand's page: "stop" said to Wony is about what it is
+    saying, and ends an errand only when asked to."""
     import threading
 
     from helpers.events import session_cancel
@@ -205,7 +212,7 @@ def _run_task(browser: typing.Any, url: str, task: str, stop: typing.Any) -> str
     class _Cancel:
         @staticmethod
         def is_set() -> bool:
-            return stop.is_set() or session_cancel.is_set() or timed_out.is_set()
+            return stop.is_set() or (speech and session_cancel.is_set()) or timed_out.is_set()
 
     timer.start()
     try:

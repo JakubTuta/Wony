@@ -761,7 +761,7 @@ class TestOneTurnPath(unittest.TestCase):
         self.assertIn("run_turn", inspect.getsource(web_app.build_app))
 
     def test_the_ledger_starts_empty_on_every_turn(self) -> None:
-        """_tool_outcomes is process-wide. Web turns never reset it, so in a
+        """The ledger outlives a turn on its thread. Web turns never reset it, so in a
         headless install it grew without bound and turn_wants_one_message()
         answered from another turn's tools."""
         from unittest import mock
@@ -777,7 +777,7 @@ class TestOneTurnPath(unittest.TestCase):
         def _fake_agent(**kwargs):
             from helpers.agent import AgentResult
 
-            seen["ledger"] = list(decorators._tool_outcomes)
+            seen["ledger"] = list(decorators._outcomes())
             return AgentResult(text="hi", calls=[])
 
         with mock.patch("helpers.agent.run_agent", _fake_agent), \

@@ -141,6 +141,7 @@ Both editions serve these routes, with the same bodies, from
 | `POST /api/devices/control`            | One Home Assistant device by exact id                                  |
 | `POST /api/music/device`               | Pick the Spotify device by name; not a job, so the model never sees it |
 | `GET /api/notifications`, `POST /api/notifications/{id}/ack`, `POST /api/notifications/ack-all` | The bell |
+| `GET /api/errands`, `POST /api/errands/{id}/stop`, `POST /api/approvals/{id}` | Background errands: list, stop, and `{"approve": bool}` to what one asks |
 | `GET/POST /api/settings`, `POST /api/data/wipe` | Settings the UI may show and write; wiping the data           |
 
 The rest belong to one edition: the PC has `/api/restart`, `/api/capabilities`,
@@ -331,6 +332,8 @@ cheap to reverse (a light, a list item, a playlist track, a timer, a fact)
 calls `helpers/undo.push(what, revert)` instead of declaring `confirms`, and
 "undo" reverses the latest one within 15 minutes. Only a user's request pushes.
 
+Errands (below) have a gate of their own in place of this one.
+
 A bare "yes", "no" or "undo" never reaches the model (`turn._answer_without_model`):
 "yes" runs exactly what the previous turn armed (`confirm.take_previous_turn`),
 "no" drops it.
@@ -435,7 +438,8 @@ gate because the UI dialog already confirmed.
 
 `BackgroundJobs` holds two kinds: services that run for as long as Wony does
 (Telegram, the watchers, learning) and tasks the user asked for (`user_task=True`:
-a browsing task). "Stop background jobs" ends only the tasks (`stop_tasks`);
+a browsing task, the errand worker). "Stop background jobs" ends only the tasks
+(`stop_tasks`) and stops every errand;
 pausing the assistant suspends everything and resumes it.
 
 What the user asked to be told about lives in the `watches` table, and
@@ -447,6 +451,36 @@ there, returning whether the condition holds; `poll` handles "becomes true",
 
 `notify` is where quiet hours apply (`helpers/quiet.py`): anything that is not
 `kind="reminder"` is saved and shown but makes no sound.
+
+## Errands
+
+`helpers/errands.py` runs long work on the `BackgroundJobs` worker `errands`,
+one errand at a time, never under `agent_lock`. The stronger model writes a plan
+of up to 8 steps; each step is its own `run_agent` call (`strong=True`) given the
+goal, the plan, the notes so far and the calls already made. Only those are
+saved, so a restart repeats at most one step. Limits: 12 tool calls a step, 30
+minutes of work in all.
+
+`helpers/approvals.py` sorts every job: `READS` runs at once, `NEVER` is not
+offered, and anything else (`ASKS`, and any job on no list, MCP tools included)
+is saved in the `approvals` table while the errand waits. **A new job goes on one
+of the three lists**; `tests/test_errands.py` fails until it does. The allowed
+call is run by the errand's worker, not by the model, and exactly as saved: its
+status moves `pending` → `approved` → `running` → `done`, and a call found
+`running` after a restart is reported as unsure instead of run again.
+
+An announced question has the source `errand-question:<id>`. A bare "yes" answers
+it only when that was the last thing in the history (`errands.reply_to`), which
+text inside a message cannot fake. "approve 3" and "no to 3" work any time.
+
+What one turn keeps (whether tools speak, their outcomes, the hidden phone
+numbers) is per thread and travels to tool workers with
+`turn_context.capture`/`carried`, so an errand beside a chat shares none of it.
+
+`strong=True` (`helpers/model.py`) is Sonnet on Claude and Pro on Gemini; Ollama
+keeps its model. The Claude request sets `effort`, and asks for server-side
+`fallbacks` so a declined request is passed to another model; `usage.tally()`
+prices what one errand used.
 
 ## MCP servers
 

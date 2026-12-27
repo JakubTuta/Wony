@@ -14,6 +14,7 @@ Item {
     property bool notifOpen: false
     property bool inboxOpen: false
     property bool forecastOpen: false
+    property bool errandsOpen: false
 
     readonly property int idleMinutes: Wony.config ? Wony.config.kiosk.idle_minutes : 15
 
@@ -54,6 +55,7 @@ Item {
         onOpenSystem: shell.changeTab("system")
         onOpenInbox: shell.inboxOpen = true
         onOpenForecast: shell.forecastOpen = true
+        onOpenErrands: shell.errandsOpen = true
     }
 
     Item {
@@ -130,6 +132,13 @@ Item {
         active: shell.forecastOpen
         sourceComponent: ForecastSheet {
             onClosed: shell.forecastOpen = false
+        }
+    }
+
+    Loader {
+        active: shell.errandsOpen
+        sourceComponent: ErrandsSheet {
+            onClosed: shell.errandsOpen = false
         }
     }
 

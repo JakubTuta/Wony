@@ -54,5 +54,8 @@
   {"say": "why is my pc slow", "feature": "system"},
   {"say": "write in my journal that i went running", "feature": "vault"},
   {"say": "name that tune", "feature": "shazam"},
-  {"say": "which song is on the radio", "feature": "shazam"}
+  {"say": "which song is on the radio", "feature": "shazam"},
+  {"say": "compare quiet dishwashers in the background", "feature": "errands"},
+  {"say": "research this for me while i do something else", "feature": "errands"},
+  {"say": "how is that errand going", "feature": "errands"}
 ]

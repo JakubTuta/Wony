@@ -127,6 +127,35 @@ your own words, so it can use anything Wony can do. Saving or deleting one is
 read back to you first. A timer can run one: _"every weekday at 8am run my
 briefing"_. A routine of several steps gets the room it needs to finish them all.
 
+### Errands
+
+Some jobs take longer than one answer: _"compare three quiet dishwashers under
+3000 zł and put the result in a doc"_, _"research flights to Lisbon in May in the
+background"_. Wony runs these as **errands** while you carry on talking to it. It
+also offers one when a request turns out too long to finish in one go.
+
+An errand writes a short plan, works through it step by step and tells you the
+result when it is done: in the bell, out loud and on your phone. The **Errands**
+tab shows the plan, how far it got, what it cost and a **Stop** button. _"How is
+that errand going"_ and _"stop the errand"_ work too. One runs at a time and the
+rest wait their turn; after a restart it carries on from the step it was on.
+
+**It asks before it changes anything.** On its own an errand only reads: searches,
+web pages, your devices' state, and your mail, calendar and files if those
+features are on. Anything else — sending, adding, switching, saving — is put to
+you first, with exactly what it would do. Answer with **Yes** or **No** on the
+Errands tab, or say or type _"yes"_ right after the question; _"approve 3"_ and
+_"no to 3"_ work later. A question nobody answers is dropped after three days.
+An errand never gets desktop control, the screen, this PC's controls, power,
+phone calls, accounts or tool server setup, and a yes does not get past a switch
+under **What Wony may do on its own**.
+
+Errands use the stronger model of your AI service (Claude's Sonnet or Gemini's
+Pro, without asking), so one costs noticeably more than an everyday answer; each
+shows its cost, and Settings shows the month's. With Ollama they use your local
+model. With **Keep my email and calendar from the AI** on, errands can't use
+your mail or calendar.
+
 ### Pictures and documents
 
 Drop a picture or a document on the chat page, paste a screenshot, or use the
@@ -144,6 +173,7 @@ Nothing is kept: the files are used for that one question. Up to 4 files of
 | Smart home | Appears when Home Assistant is on. Your devices as a **List** by room, or on a **Map** of your home. |
 | Features   | Every feature, an on/off switch for each, what it needs, and every command it has. |
 | Routines   | Your routines in plain words — run one, edit it, schedule it.              |
+| Errands    | Long jobs running in the background: their plan and progress, what they ask before changing, the result and cost. |
 | About me   | What Wony remembers about you, to correct or forget.                       |
 | Settings   | Name, voice, microphone, AI provider, your Google and Microsoft accounts, and the safety switches. |
 
@@ -609,7 +639,7 @@ Ask Wony _"check setup"_ for a full checklist.
 
 ## Privacy
 
-Conversations, remembered facts, lists, reminders, watches and the floor plan you
+Conversations, remembered facts, lists, reminders, watches, errands and the floor plan you
 upload for the Smart home map are stored in `wony.db` in this folder. The picture
 is re-saved without the location and camera details a phone photo carries. Speech recognition, speech and the wake word run locally — nothing about
 your voice has to leave this computer for those to work. Looking at the screen

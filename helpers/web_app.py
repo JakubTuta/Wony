@@ -73,6 +73,10 @@ class InvokeRequest(BaseModel):
     args: typing.Dict[str, typing.Any] = {}
 
 
+class ApprovalRequest(BaseModel):
+    approve: bool
+
+
 class ChatRequest(BaseModel):
     message: str
     # Pictures and documents handed over with it: {"name", "mime", "data": base64}.
@@ -602,6 +606,26 @@ def build_app() -> FastAPI:
         from helpers.memory_db import acknowledge_all_notifications
 
         return {"cleared": acknowledge_all_notifications()}
+
+    @app.get("/api/errands")
+    def list_errands() -> typing.Dict[str, typing.Any]:
+        """Background errands, newest first, each with what it is asking."""
+        from helpers import errands
+
+        return errands.snapshot()
+
+    @app.post("/api/errands/{errand_id}/stop")
+    def stop_errand(errand_id: int) -> typing.Dict[str, str]:
+        from helpers import errands
+
+        return {"message": errands.stop(errand_id)}
+
+    @app.post("/api/approvals/{approval_id}")
+    def answer_approval(approval_id: int, req: ApprovalRequest) -> typing.Dict[str, str]:
+        """The Yes and No buttons on an errand's question."""
+        from helpers import errands
+
+        return {"message": errands.answer(approval_id, req.approve)}
 
     @app.get("/api/settings")
     def get_settings() -> typing.Dict[str, typing.Any]:

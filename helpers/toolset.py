@@ -18,7 +18,9 @@ _SELECT_ABOVE = 25
 # Features picked by what the request says, on top of the ones always sent.
 _TOP_FEATURES = 3
 # Any turn may need these. "" is a job registered outside any feature.
-_ALWAYS = {"", "employer", "status", "ai", "routines", "scheduler", "notes", "web", "basics", "telegram"}
+_ALWAYS = {
+    "", "employer", "status", "ai", "routines", "scheduler", "notes", "web", "basics", "telegram", "errands",
+}
 
 # How people talk about a feature, where neither its description nor its jobs use
 # the word. Matching by words has nothing else to go on.

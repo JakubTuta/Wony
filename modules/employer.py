@@ -338,10 +338,15 @@ class Employer:
         wanted = (action or "list").strip().lower()
 
         if wanted in ("stop", "cancel", "stop all"):
-            stopped = BackgroundJobs.stop_tasks()
+            from helpers import errands
+
+            # Errands first: their worker stopping alone would leave them to resume.
+            ended = errands.stop_all()
+            stopped = [name for name in BackgroundJobs.stop_tasks() if name != "errands"]
+            said = list(ended)
             if stopped:
-                return f"Stopped {len(stopped)} background task(s): {', '.join(stopped)}."
-            return "No background tasks were running."
+                said.append(f"Stopped {len(stopped)} background task(s): {', '.join(stopped)}.")
+            return "\n".join(said) or "No background tasks were running."
 
         if wanted not in ("list", "show"):
             return f"Unknown action '{action}'. Use list or stop."

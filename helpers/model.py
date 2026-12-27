@@ -48,6 +48,13 @@ _FALLBACK_GEMINI_PRO = "gemini-2.5-pro"
 _SMARTER_MAX_TOKENS = 4096
 _SMARTER_TIMEOUT_SECONDS = 90.0
 
+# Long work (`strong`, helpers/errands.py) goes to the same stronger model, with
+# thinking on and time to use it.
+_STRONG_MAX_TOKENS = 16000
+_STRONG_TIMEOUT_SECONDS = 180.0
+# Claude can decline a request; with this the API passes it to another model.
+_FALLBACK_BETA = "server-side-fallback-2026-07-01"
+
 # Ceiling on a single reply. Generous enough that nothing Wony says is ever cut
 # off mid-sentence, and it costs nothing when unused — output is billed on what
 # the model actually produces, not on this number.
@@ -196,6 +203,13 @@ def _get_anthropic_model(client: "anthropic.Anthropic") -> str:
     return _resolve_model("anthropic", client, pick_haiku, _FALLBACK_ANTHROPIC_MODEL)
 
 
+def _get_strong_model(client: typing.Any) -> str:
+    """The stronger model of the client's own provider: Sonnet or Pro."""
+    if is_instance(client, "anthropic", "Anthropic"):
+        return _resolve_model("strong-anthropic", client, pick_sonnet, _FALLBACK_SONNET)
+    return _resolve_model("strong-gemini", client, pick_pro, _FALLBACK_GEMINI_PRO)
+
+
 def current_model_name(provider: str) -> typing.Optional[str]:
     """The model id in use, for display."""
     from helpers.config import Config
@@ -330,8 +344,12 @@ def _gemini_config(
     model: str,
     think: bool = False,
     quick: bool = False,
+    strong: bool = False,
 ) -> typing.Optional["genai_types.GenerateContentConfig"]:
     kwargs: typing.Dict[str, typing.Any] = {}
+    if strong:
+        kwargs["http_options"] = genai_types.HttpOptions(timeout=int(_STRONG_TIMEOUT_SECONDS * 1000))
+        kwargs["max_output_tokens"] = _STRONG_MAX_TOKENS
     system_text = _system_text(system_instructions)
     if system_text:
         kwargs["system_instruction"] = system_text
@@ -374,6 +392,46 @@ def _drop_stale_thinking(options: typing.Dict[str, typing.Any]) -> typing.Dict[s
         "thinking": {"type": "adaptive", "block_binding": {"prefix_mismatch_behavior": "drop_block"}},
         "extra_headers": {"anthropic-beta": _BINDING_BETA},
     }
+
+
+def _strong_options(tools_added: bool) -> typing.Dict[str, typing.Any]:
+    """What a request to the stronger Claude model adds. Effort is set because
+    the default differs between models; the fallback because it can decline."""
+    options: typing.Dict[str, typing.Any] = {
+        "thinking": {"type": "adaptive"},
+        "output_config": {"effort": "medium"},
+        "betas": [_FALLBACK_BETA],
+        "fallbacks": "default",
+    }
+    if tools_added:
+        options["thinking"] = _drop_stale_thinking({})["thinking"]
+        options["betas"] = [_FALLBACK_BETA, _BINDING_BETA]
+    return options
+
+
+def _without_rejected(options: typing.Dict[str, typing.Any], error: Exception) -> typing.Optional[typing.Dict[str, typing.Any]]:
+    """The options to try once more with after Claude refused `error`'s request
+    over one of them, or None when trying again would not help."""
+    if not options or getattr(error, "status_code", None) != 400:
+        return None
+    if "fallbacks" in options and "fallback" in str(error).lower():
+        kept = {k: v for k, v in options.items() if k != "fallbacks"}
+        kept["betas"] = [beta for beta in kept.get("betas", []) if beta != _FALLBACK_BETA]
+        return kept
+    return {} if _rejects_options(error) else None
+
+
+def _claude_request(
+    client: typing.Any, has_tools: bool, think: bool, tools_added: bool, strong: bool
+) -> typing.Tuple[str, typing.Any, int, typing.Dict[str, typing.Any]]:
+    """(model, the SDK's messages resource, max_tokens, options) for one call."""
+    if strong:
+        timed = client.with_options(timeout=_STRONG_TIMEOUT_SECONDS)
+        return _get_strong_model(client), timed.beta.messages, _STRONG_MAX_TOKENS, _strong_options(tools_added)
+    options = _anthropic_options(has_tools, think)
+    if tools_added:
+        options = _drop_stale_thinking(options)
+    return _get_anthropic_model(client), client.messages, _MAX_TOKENS, options
 
 
 def keeps_history_unchanged(client: typing.Any) -> bool:
@@ -807,6 +865,7 @@ def send_agent_messages(
     available_tools: typing.Optional[typing.List[typing.Callable]] = None,
     think: bool = False,
     tools_added: bool = False,
+    strong: bool = False,
 ) -> typing.Union[
     genai_types.GenerateContentResponse, anthropic.types.Message, ollama.ChatResponse
 ]:
@@ -819,6 +878,7 @@ def send_agent_messages(
 
     This function converts that neutral list to the provider's native format.
     think: reason before calling tools (see _should_think).
+    strong: use the provider's stronger model (Sonnet or Pro); Ollama keeps its own.
     """
     if client is None:
         raise Exception("AI client not initialized.")
@@ -826,35 +886,35 @@ def send_agent_messages(
     parsed_tools = _tool_schemas(client, available_tools)
 
     if is_instance(client, "google.genai", "Client"):
-        model = _get_gemini_model(client)
-        config = _gemini_config(system_instructions, parsed_tools, model, think)
+        model = _get_strong_model(client) if strong else _get_gemini_model(client)
+        config = _gemini_config(system_instructions, parsed_tools, model, think, strong=strong)
         return _gemini_generate(client, model, _to_gemini_contents(messages), config)
 
     elif is_instance(client, "anthropic", "Anthropic"):
 
-        model = _get_anthropic_model(client)
-        options = _anthropic_options(bool(parsed_tools), think)
-        if tools_added:
-            options = _drop_stale_thinking(options)
+        model, resource, max_tokens, options = _claude_request(
+            client, bool(parsed_tools), think, tools_added, strong
+        )
 
         def _create(extra: typing.Dict[str, typing.Any]) -> typing.Any:
-            reply = client.messages.create(
+            reply = resource.create(
                 model=model,
-                max_tokens=_MAX_TOKENS,
+                max_tokens=max_tokens,
                 messages=_cache_last_message(_to_anthropic_messages(messages)),
                 system=_anthropic_system(system_instructions),
                 tools=_cached_tools(parsed_tools),  # type: ignore
                 **extra,
             )
-            _note_usage(model, reply.usage)
+            _note_usage(_served_by(reply, model), reply.usage)
             return reply
 
         try:
             return _create(options)
         except Exception as e:
-            if options and _rejects_options(e):
-                return _create({})
-            raise
+            retry = _without_rejected(options, e)
+            if retry is None:
+                raise
+            return _create(retry)
 
     elif is_instance(client, "ollama", "Client"):
         sent = _to_ollama_messages(messages, system_instructions)
@@ -885,21 +945,49 @@ def _stop_note(stop_reason: typing.Optional[str], said: str) -> str:
     return f" {note}" if note and said else note
 
 
+def _served_by(reply: typing.Any, asked: str) -> str:
+    """The model that answered, which a fallback can make another than asked."""
+    served = getattr(reply, "model", None)
+    return served if isinstance(served, str) and served else asked
+
+
+def _replayable(content: typing.Sequence[typing.Any]) -> typing.List[typing.Any]:
+    """What of a Claude reply is acted on and sent back. After a fallback took
+    over mid-reply, the declined model's thinking and tool calls before that
+    point must be left out; its text and the marker itself stay."""
+    marks = [i for i, block in enumerate(content) if getattr(block, "type", None) == "fallback"]
+    if not marks:
+        return list(content)
+    return [
+        block for i, block in enumerate(content)
+        if i >= marks[-1] or getattr(block, "type", None) in ("text", "fallback")
+    ]
+
+
+def is_claude_reply(response: typing.Any) -> bool:
+    """A Claude reply: the stronger model's calls answer with the beta type."""
+    return (
+        is_instance(response, "anthropic.types", "Message")
+        or is_instance(response, "anthropic.types.beta", "BetaMessage")
+    )
+
+
 def _anthropic_tool_calls(message: "anthropic.types.Message") -> typing.List[typing.Dict[str, typing.Any]]:
     """The tool calls in a Claude reply, the first carrying the whole reply."""
     if message.stop_reason in _STOP_NOTES:
         return []
+    content = _replayable(message.content)
     calls: typing.List[typing.Dict[str, typing.Any]] = [
         {
             "id": getattr(block, "id", str(uuid.uuid4())[:16]),
             "name": block.name.strip(),
             "args": dict(block.input) if block.input else {},
         }
-        for block in message.content
+        for block in content
         if getattr(block, "type", None) == "tool_use"
     ]
     if calls:
-        calls[0]["_anthropic_content"] = list(message.content)
+        calls[0]["_anthropic_content"] = content
     return calls
 
 
@@ -913,6 +1001,7 @@ def stream_agent_step(
     on_text: typing.Optional[typing.Callable[[str], None]] = None,
     think: bool = False,
     tools_added: bool = False,
+    strong: bool = False,
 ) -> typing.Tuple[str, typing.List[typing.Dict[str, typing.Any]]]:
     """Run one agent step with streaming: text deltas are emitted through
     on_text the moment they arrive, so TTS can start before the model finishes.
@@ -922,7 +1011,7 @@ def stream_agent_step(
     first entry, the provider's raw reply for faithful history replay —
     "_gemini_content" (thought signatures, which Gemini 3 requires) or
     "_anthropic_content" (thinking blocks, which Claude requires back unchanged).
-    think: reason before calling tools (see _should_think).
+    think, strong: as for send_agent_messages.
     """
     if client is None:
         raise Exception("AI client not initialized.")
@@ -933,16 +1022,15 @@ def stream_agent_step(
 
     if is_instance(client, "anthropic", "Anthropic"):
 
-        model = _get_anthropic_model(client)
-        options = _anthropic_options(bool(parsed_tools), think)
-        if tools_added:
-            options = _drop_stale_thinking(options)
-        for attempt in range(2):
+        model, resource, max_tokens, options = _claude_request(
+            client, bool(parsed_tools), think, tools_added, strong
+        )
+        for attempt in range(3):
             text_parts: typing.List[str] = []
             try:
-                with client.messages.stream(
+                with resource.stream(
                     model=model,
-                    max_tokens=_MAX_TOKENS,
+                    max_tokens=max_tokens,
                     messages=_cache_last_message(_to_anthropic_messages(messages)),
                     system=_anthropic_system(system_instructions),
                     tools=_cached_tools(parsed_tools),  # type: ignore
@@ -953,14 +1041,16 @@ def stream_agent_step(
                             text_parts.append(chunk)
                             emit(chunk)
                     final = stream.get_final_message()
-                _note_usage(model, final.usage)
+                _note_usage(_served_by(final, model), final.usage)
                 break
             except Exception as e:
-                # The model rejected thinking or effort: retry once without,
-                # but only if nothing was said yet, so no text repeats.
-                if attempt or not options or text_parts or not _rejects_options(e):
+                # The model rejected thinking, effort or the fallback: try
+                # again without, but only if nothing was said yet, so no text
+                # repeats.
+                retry = None if attempt == 2 or text_parts else _without_rejected(options, e)
+                if retry is None:
                     raise
-                options = {}
+                options = retry
 
         note = _stop_note(final.stop_reason, "".join(text_parts))
         if note:
@@ -969,9 +1059,9 @@ def stream_agent_step(
         return "".join(text_parts), _anthropic_tool_calls(final)
 
     elif is_instance(client, "google.genai", "Client"):
-        model = _get_gemini_model(client)
+        model = _get_strong_model(client) if strong else _get_gemini_model(client)
         contents = _to_gemini_contents(messages)
-        config = _gemini_config(system_instructions, parsed_tools, model, think)
+        config = _gemini_config(system_instructions, parsed_tools, model, think, strong=strong)
 
         for attempt in range(2):
             text_parts = []
@@ -1065,7 +1155,7 @@ def get_text_from_response(
     if is_instance(response, "google.genai.types", "GenerateContentResponse"):
         return response.text
 
-    elif is_instance(response, "anthropic.types", "Message"):
+    elif is_claude_reply(response):
         said = "".join(
             block.text for block in response.content if getattr(block, "type", None) == "text"
         )

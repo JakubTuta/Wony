@@ -22,6 +22,8 @@ from helpers.untrusted import unfence
 class AgentResult(typing.NamedTuple):
     text: str
     calls: typing.List[typing.Dict[str, typing.Any]]
+    ran_out: bool = False  # the step limit ended it while tools were still being used
+    failed: str = ""  # why the model could not be asked, "" when it could
 
 
 def _fallback_from_calls(calls: typing.List[typing.Dict[str, typing.Any]]) -> str:
@@ -73,6 +75,9 @@ def run_agent(
     more_jobs: typing.Optional[typing.Callable[[str, str], typing.Dict[str, typing.Callable]]] = None,
     more_steps: typing.Optional[typing.Callable[[str, str], int]] = None,
     images: typing.Optional[typing.List[typing.Dict[str, str]]] = None,
+    strong: bool = False,
+    gate: typing.Optional[typing.Callable[[str, typing.Dict[str, typing.Any]], typing.Optional[str]]] = None,
+    stop_after: typing.Optional[typing.Callable[[], bool]] = None,
 ) -> AgentResult:
     """Run the agent loop for one user turn.
 
@@ -108,6 +113,15 @@ def run_agent(
 
     images: pictures the user attached, [{"mime", "data" (base64)}], seen with
     this request only.
+
+    strong: use the provider's stronger model (helpers/model.py).
+
+    gate(name, args): asked about each call in place of the user's-go-ahead check
+    (helpers/confirm.py): None runs it, a string is handed back to the model
+    instead. An errand asks its own way (helpers/approvals.py).
+
+    stop_after(): asked once a step's calls have run; True ends the turn there,
+    with no more model calls and no text.
 
     A result helpers/private_data.py withholds reaches on_text and the answer as
     it is, and the model a note in its place. A turn that found nothing else
@@ -157,8 +171,14 @@ def run_agent(
         shown.append(result)
         paragraph_break = True
 
-    def _reply(text: str) -> AgentResult:
-        return AgentResult(text="\n\n".join((shown + [text]) if text else shown), calls=calls_made)
+    def _reply(text: str, ran_out: bool = False, failed: str = "") -> AgentResult:
+        return AgentResult(
+            text="\n\n".join((shown + [text]) if text else shown),
+            calls=calls_made, ran_out=ran_out, failed=failed,
+        )
+
+    # What every model call of this turn gets besides the messages.
+    chosen: typing.Dict[str, bool] = {"strong": True} if strong else {}
 
     budget, step = max_steps, 0
     while step < budget:
@@ -172,7 +192,7 @@ def run_agent(
         if keep_full_results is not None and not helpers_model.keeps_history_unchanged(client):
             _trim_old_results(messages, keep_full_results)
         # Only a turn that added tools needs it, and only Claude reads it.
-        changed: typing.Dict[str, bool] = {"tools_added": True} if tools_added else {}
+        changed: typing.Dict[str, bool] = {**chosen, "tools_added": True} if tools_added else dict(chosen)
 
         if on_text is not None:
             heard: typing.List[str] = []
@@ -198,11 +218,11 @@ def run_agent(
                     # Part of the answer is already out; a retry would say all of it again.
                     tail = " — sorry, I lost the connection there."
                     _emit(tail)
-                    return _reply("".join(heard) + tail)
+                    return _reply("".join(heard) + tail, failed=str(e))
                 if not_worth_retrying(e):
                     error_text = explain_api_error(e) or f"Error communicating with AI: {e}"
                     _emit(error_text)
-                    return _reply(error_text)
+                    return _reply(error_text, failed=error_text)
 
         if not streamed:
             try:
@@ -218,7 +238,7 @@ def run_agent(
                 logger.log_error(str(e), "agent_loop.send")
                 error_text = explain_api_error(e) or f"Error communicating with AI: {e}"
                 _emit(error_text)
-                return _reply(error_text)
+                return _reply(error_text, failed=error_text)
             tool_calls = _extract_all_tool_calls(response)
             text = helpers_model.get_text_from_response(response) or ""
 
@@ -250,7 +270,7 @@ def run_agent(
 
         # Checked one by one, in order: the confirm gate and the argument
         # check decide per call, and neither may race another call.
-        planned = [_plan(tc, available_jobs, _widen, isolated, record, user_input) for tc in tool_calls]
+        planned = [_plan(tc, available_jobs, _widen, isolated, record, user_input, gate) for tc in tool_calls]
 
         # Run what passed. Calls the model made in the same step do not depend
         # on each other's results, so different features run side by side; calls
@@ -290,6 +310,9 @@ def run_agent(
                 result_message["is_error"] = True
             messages.append(result_message)
 
+        if stop_after is not None and stop_after():
+            return _reply("")
+
         answered = next((c for c in calls_made if c["name"] in _ANSWERS_ITSELF and "needs_confirm" not in c), None)
         if answered is not None:
             # A smarter AI's answer is the reply. A small model asked to put it in
@@ -310,7 +333,7 @@ def run_agent(
             "role": "user",
             "content": "Summarize what you found from the tool results above in one or two sentences.",
         })
-        changed = {"tools_added": True} if tools_added else {}
+        changed = {**chosen, "tools_added": True} if tools_added else dict(chosen)
         if on_text is not None:
             text, _ = helpers_model.stream_agent_step(
                 client=client,
@@ -339,7 +362,21 @@ def run_agent(
         text = _fallback_from_calls(calls_made)
         _emit(text)
 
-    return _reply(text)
+    return _reply(text, ran_out=True)
+
+
+def run_call(name: str, args: typing.Dict[str, typing.Any]) -> str:
+    """Run one call that no model is waiting on: one the user allowed."""
+    from helpers.registry import ServiceRegistry
+    from helpers.tools import validate_args
+
+    func = ServiceRegistry.get_all_jobs().get(name)
+    if func is None:
+        return f"Error: {name} is no longer available."
+    invalid = validate_args(func, args)
+    if invalid is not None:
+        return invalid
+    return _execute(name, func, args, record_tool_outcome)
 
 
 # Jobs whose result is the whole answer: shown as it is, and the turn ends there.
@@ -353,6 +390,7 @@ def _plan(
     isolated: bool,
     record: typing.Callable[..., None],
     user_input: str,
+    gate: typing.Optional[typing.Callable[[str, typing.Dict[str, typing.Any]], typing.Optional[str]]] = None,
 ) -> typing.Dict[str, typing.Any]:
     """What to do with one tool call: a job to run, or the answer already
     decided for it (unknown name, bad arguments, needs the user's go-ahead)."""
@@ -385,7 +423,7 @@ def _plan(
         record(exec_name, False, False)
         return plan
 
-    needs_ok = None if isolated else confirm.check(exec_name, args)
+    needs_ok = None if isolated else (gate or confirm.check)(exec_name, args)
     if needs_ok is not None:
         plan["result"], plan["needs_confirm"] = needs_ok, True
         record(exec_name, False, False)
@@ -514,7 +552,7 @@ def _extract_all_tool_calls(
                 results.append(entry)
         return results
 
-    if is_instance(response, "anthropic.types", "Message"):
+    if helpers_model.is_claude_reply(response):
         return helpers_model._anthropic_tool_calls(response)
 
     if is_instance(response, "ollama", "ChatResponse"):

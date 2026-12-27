@@ -111,7 +111,7 @@ GOOGLE_CREDENTIALS = os.path.join(CREDENTIALS, "google_credentials.json")
 
 # What the feature list shows as part of every install. The app keeps these on by
 # itself (helpers/config.ALWAYS_ON), so they are not written into enabled_modules.
-ALWAYS_ON = ["weather and everyday basics"]
+ALWAYS_ON = ["weather and everyday basics", "background errands"]
 
 
 # ── This edition's own features and steps ─────────────────────────────────────
