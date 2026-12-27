@@ -9,6 +9,7 @@ import { Reminders } from './dashboard/Reminders';
 import { Todo } from './dashboard/Todo';
 import { Shopping } from './dashboard/Shopping';
 import { Inbox } from './dashboard/Inbox';
+import { Watches } from './dashboard/Watches';
 
 export function Dashboard({ editing }: { editing: boolean }) {
   return (
@@ -31,6 +32,7 @@ export function Dashboard({ editing }: { editing: boolean }) {
         <ModuleGate modules={['scheduler']} label="Timers & reminders">
           <Reminders />
         </ModuleGate>
+        <Watches />
         <ModuleGate modules={['tasks', 'todo']} label="To-do">
           <Todo />
         </ModuleGate>

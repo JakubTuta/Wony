@@ -417,7 +417,7 @@ def _run_tray() -> None:
             _current_state[0] = state
             if _icon_ref[0] is not None:
                 _icon_ref[0].icon = _make_icon_image(state)
-        elif kind == "notification":
+        elif kind == "notification" and not payload.get("silent"):
             _toast(payload.get("text", ""), payload.get("source", ""))
 
     def _toast(text: str, source: str) -> None:

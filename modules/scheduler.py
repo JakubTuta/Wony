@@ -30,6 +30,10 @@ _WEEKDAYS: typing.Dict[str, str] = {
 }
 
 
+# A text reminder as it was announced (_fire_reminder, _fire_missed_reminder).
+_SAID_REMINDER = re.compile(r"^Reminder(?: \(missed[^)]*\))?: (.+)$", re.DOTALL)
+
+
 def _scheduler_requirement() -> Requirement:
     return Requirement(
         pip_modules=["apscheduler", "dateparser"],
@@ -466,7 +470,7 @@ class Scheduler:
     @method_job(confirms=_reminder_needs_confirm)
     def manage_reminders(
         self,
-        action: typing.Literal["list", "edit", "cancel", "run"] = "list",
+        action: typing.Literal["list", "edit", "cancel", "run", "snooze"] = "list",
         id_or_text: str = "",
         new_when: str = "",
         new_text: str = "",
@@ -478,15 +482,18 @@ class Scheduler:
     ) -> str:
         """
         [TIMER JOB] Lists the running timers, alarms and reminders, changes one,
-        cancels one, or runs a reminder's action now. Use this for "how long is left",
-        "make it 10 minutes instead", "forget that timer" and a "yes" to a missed
-        one. Setting a new one is add_reminder.
+        cancels one, runs a reminder's action now, or snoozes one that just went
+        off. Use this for "how long is left", "make it 10 minutes instead", "forget
+        that timer", "remind me again in an hour" and a "yes" to a missed one.
+        Setting a new one is add_reminder.
 
         Args:
-            action (str): "list" (the default), "edit", "cancel" or "run".
+            action (str): "list" (the default), "edit", "cancel", "run" or "snooze".
             id_or_text (str): Which timer — its 8-character id, part of its message,
-                or "all" to cancel everything. (required for edit and cancel)
+                or "all" to cancel everything. (required for edit and cancel) For
+                snooze, part of its message; empty means the last one that went off.
             new_when (str): New time, as add_reminder reads `when`, e.g. "tomorrow at 9am".
+                For snooze, default "in 10 minutes".
             new_text (str): New message to announce.
             new_action_job (str): New job to run when it fires.
             new_action_args (dict): Keyword arguments for new_action_job.
@@ -507,8 +514,10 @@ class Scheduler:
             return self._cancel_reminder(id_or_text)
         if wanted == "run":
             return self._run_now(id_or_text)
+        if wanted == "snooze":
+            return self._snooze(id_or_text, new_when or "in 10 minutes")
         if wanted != "list":
-            return f"Unknown action '{action}'. Use list, edit, cancel or run."
+            return f"Unknown action '{action}'. Use list, edit, cancel, run or snooze."
 
         jobs = self._sched.get_jobs()
         missed = [
@@ -532,6 +541,29 @@ class Scheduler:
             )
             lines.append(f"  [{job.id}] {_label(meta)} — next: {next_str}{recurrence}")
         return "\n".join(lines + missed)
+
+    def _snooze(self, which: str, when: str) -> str:
+        """Say a reminder that already went off once more, later. `which` is its
+        notification's number (the page's button), part of its message, or empty
+        for the latest."""
+        from helpers.memory_db import acknowledge_notification, all_notifications
+
+        needle = which.strip().lower()
+        for note in all_notifications(include_acknowledged=True, limit=200):
+            said = _SAID_REMINDER.match(note["text"])
+            if note["source"] != "scheduler" or note["kind"] != "reminder" or not said:
+                continue
+            text = said.group(1)
+            if needle and needle != str(note["id"]) and needle not in text.lower():
+                continue
+            reminder_id = str(uuid.uuid4())[:8]
+            meta, shown = self._schedule(reminder_id, when, "", "", 1, text, None)
+            if meta is None:
+                return shown
+            acknowledge_notification(note["id"])
+            undo.push(f"snoozing {_label(meta)}", lambda: self._cancel_reminder(reminder_id))
+            return f"Snoozed: {_label(meta)} — {shown} (id: {reminder_id})"
+        return "No reminder has gone off that I can snooze."
 
     def _edit_reminder(
         self, id_or_text: str = "", new_when: str = "", new_text: str = "",

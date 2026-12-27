@@ -487,6 +487,10 @@ export interface Reminder {
   next_run: string | null;
 }
 
+export interface WatchesPanel {
+  watches: { id: string; text: string }[];
+}
+
 export interface RemindersPanel {
   reminders: Reminder[];
 }

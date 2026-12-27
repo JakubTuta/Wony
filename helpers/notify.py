@@ -25,6 +25,9 @@ def notify(
 ) -> None:
     """Record a proactive message, push it to the UI, and speak it.
 
+    During quiet hours (helpers/quiet.py) it is not spoken and reaches the phone
+    without a sound, unless it is a reminder or timer the user set.
+
     text: one message, or several that belong together (joined into one).
     kind: one of KINDS.
     source: which module raised it ("scheduler", "gmail", ...).
@@ -55,6 +58,16 @@ def notify(
         # DB unavailable (locked, disk full). Still show and say it.
         record = {"id": None, "kind": kind, "source": source, "text": combined}
 
+    silent = False
+    try:
+        from helpers import quiet
+
+        silent = kind != "reminder" and quiet.now()
+    except Exception:
+        pass
+    if silent:
+        record = {**record, "silent": True}
+
     if not private:
         # Before it goes out: a reply from the phone can be back in seconds.
         try:
@@ -78,7 +91,8 @@ def notify(
     try:
         from helpers.audio import Audio
 
-        Audio.notify(combined)
+        if not silent:
+            Audio.notify(combined)
     except Exception:
         pass
 

@@ -16,5 +16,6 @@ export const WATCHER_NEEDS: Record<string, string[]> = {
 export function sourceLabel(source: string): string {
   if (!source.startsWith('trigger:')) return source;
   const name = source.slice('trigger:'.length);
+  if (name.startsWith('watch:')) return 'watch';
   return WATCHER_LABELS[name] ?? name;
 }

@@ -1009,6 +1009,8 @@ def step_assistant():
     )
     ask_setting("assistant.personality")
     ask_setting("assistant.proactive.enabled")
+    ask_setting("assistant.quiet.hours")
+    ask_setting("assistant.quiet.during_focus")
     ask_setting("assistant.memory.learn_from_my_data")
 
 

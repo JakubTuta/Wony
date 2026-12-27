@@ -155,6 +155,27 @@ found one), **Pause assistant**, **Restart**,
 
 ---
 
+### Tell me when…
+
+Ask Wony to keep an eye on something: _"tell me when the washer is done"_,
+_"tell me if the garage stays open for 10 minutes"_, _"warn me when the battery is
+under 20%"_, _"tell me if it will rain tomorrow"_, _"tell me when tickets go on
+sale on shop.example/concert"_. It can watch a Home Assistant device, this PC's
+battery and disks, the weather, and a public web page (one that shows its text
+without scripts). Each watch speaks once and ends; say _"every time"_ to keep it.
+_"What are you watching for"_ lists them, _"stop watching the battery"_ removes
+one. They work with **Speak up on its own** off, and use no AI.
+
+After a timer or reminder goes off, _"remind me again in 10 minutes"_ sets it
+again; the notification also has a **Snooze** button.
+
+### Quiet hours
+
+Set **Settings → Assistant → Quiet hours** (for example `22:00-07:00`) and Wony
+stays silent then: messages still reach the bell and your phone, without a sound.
+Timers and reminders you set still speak. **Quiet during Focus** does the same
+while Windows is hiding notification pop-ups.
+
 ## What Wony may do on its own
 
 These start **off**. Nothing else can turn them on. Change them in

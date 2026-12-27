@@ -27,6 +27,12 @@ class MemorySettings(BaseModel):
     learn_from_my_data: bool = False
 
 
+class QuietSettings(BaseModel):
+    # "22:00-07:00": no sound then (helpers/quiet.py). Empty: never.
+    hours: str = ""
+    during_focus: bool = False
+
+
 class AssistantSettings(BaseModel):
     name: str = "Wony"
     owner_name: str = "User"
@@ -35,6 +41,7 @@ class AssistantSettings(BaseModel):
     home_address: str = ""
     proactive: ProactiveSettings = Field(default_factory=ProactiveSettings)
     memory: MemorySettings = Field(default_factory=MemorySettings)
+    quiet: QuietSettings = Field(default_factory=QuietSettings)
 
 
 class SttSettings(BaseModel):

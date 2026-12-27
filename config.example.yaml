@@ -14,6 +14,12 @@ assistant:
     # Let Wony speak up on its own: a meeting about to start, important mail.
     # Ask "what do you watch for" to see the list.
     enabled: false
+  quiet:
+    # When to make no sound, e.g. "22:00-07:00". Messages still reach the bell and
+    # your phone; reminders and timers you set still speak. Empty: never.
+    hours: ""
+    # Also stay silent while Windows is hiding notification pop-ups (Focus).
+    during_focus: false
   memory:
     # Let Wony work out facts about you from your conversations (and, with Gmail
     # on, how you write from your sent mail) without being asked. While off it

@@ -21,6 +21,7 @@ interface Row {
   ts: string;
   source: string;
   moduleKey?: string;
+  snooze?: () => void;
   dismiss: () => void;
 }
 
@@ -31,7 +32,7 @@ export function NotificationsMenu({
   onClose: () => void;
   onOpenModule: (moduleKey: string) => void;
 }) {
-  const { health, settings, jobs, notifications, diagnostics, ackOne, dismissDiagnostic } = useWony();
+  const { health, settings, jobs, notifications, diagnostics, ackOne, dismissDiagnostic, runJob } = useWony();
   const [filter, setFilter] = useState<Filter>('all');
   const ref = useRef<HTMLDivElement>(null);
 
@@ -74,6 +75,14 @@ export function NotificationsMenu({
         ts: n.ts,
         source: n.source,
         moduleKey: moduleFor(n.source),
+        // Only a text reminder can be said again (modules/scheduler.py).
+        snooze:
+          n.kind === 'reminder' && n.source === 'scheduler' && /^Reminder[ :]/.test(n.text) && n.id != null
+            ? () => {
+                runJob('manage_reminders', { action: 'snooze', id_or_text: String(n.id) }, { from: 'Notifications' })
+                  .then((r) => { if (r.ok) ackOne(n.id ?? undefined); });
+              }
+            : undefined,
         dismiss: () => ackOne(n.id ?? undefined),
       }));
     return [...diagRows, ...notifRows];
@@ -157,6 +166,11 @@ export function NotificationsMenu({
                     className="border-0 bg-transparent p-0 text-red text-xs font-semibold"
                   >
                     Open module
+                  </button>
+                )}
+                {row.snooze && (
+                  <button onClick={row.snooze} className="border-0 bg-transparent p-0 text-red text-xs font-semibold">
+                    Snooze 10 min
                   </button>
                 )}
                 <button onClick={row.dismiss} className="border-0 bg-transparent p-0 ml-auto text-muted text-xs font-semibold">

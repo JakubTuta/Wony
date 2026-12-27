@@ -367,6 +367,16 @@ gate because the UI dialog already confirmed.
 a browsing task). "Stop background jobs" ends only the tasks (`stop_tasks`);
 pausing the assistant suspends everything and resumes it.
 
+What the user asked to be told about lives in the `watches` table, and
+`helpers/watches.py` turns each row into a trigger marked `asked`: it runs with
+"Speak up on its own" off, is said as it is, with no model call, and does not
+wait out the gap between unprompted remarks. A new kind of watch is a reader
+there, returning whether the condition holds; `poll` handles "becomes true",
+"for N minutes" and repeating.
+
+`notify` is where quiet hours apply (`helpers/quiet.py`): anything that is not
+`kind="reminder"` is saved and shown but makes no sound.
+
 ## MCP servers
 
 `helpers/mcp_client.py` keeps one session per server on a background loop. `stdio`

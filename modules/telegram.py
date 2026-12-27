@@ -199,7 +199,8 @@ def _forward(payload: typing.Dict[str, typing.Any]) -> None:
     text = str(payload.get("text") or "")
     if bot is None or not text:
         return
-    threading.Thread(target=bot.push, args=(text,), daemon=True, name="telegram-push").start()
+    args = (text, True) if payload.get("silent") else (text,)
+    threading.Thread(target=bot.push, args=args, daemon=True, name="telegram-push").start()
 
 
 @register_service(
@@ -345,7 +346,8 @@ class Telegram:
             raise TelegramError(response.status_code, "could not download the file")
         return response.content
 
-    def _send(self, chat_id: str, text: str) -> None:
+    def _send(self, chat_id: str, text: str, silent: bool = False) -> None:
+        quietly = {"disable_notification": True} if silent else {}
         for piece in _chunks(text):
             try:
                 self._call(
@@ -354,6 +356,7 @@ class Telegram:
                     text=_html(piece),
                     parse_mode="HTML",
                     link_preview_options={"is_disabled": True},
+                    **quietly,
                 )
             except TelegramError as exc:
                 # A piece cut mid-formatting is not valid HTML: send it as it is.
@@ -364,9 +367,10 @@ class Telegram:
                     chat_id=chat_id,
                     text=piece,
                     link_preview_options={"is_disabled": True},
+                    **quietly,
                 )
 
-    def push(self, text: str) -> None:
+    def push(self, text: str, silent: bool = False) -> None:
         """Send a proactive message to the paired chat. Never raises."""
         owner = _owner()
         # Not running means paused (or the token was refused): stay quiet.
@@ -375,7 +379,7 @@ class Telegram:
         if not Config.get("modules.telegram.forward_notifications", True):
             return
         try:
-            self._send(owner, text)
+            self._send(owner, text, silent)
         except TelegramError as exc:
             logger.log_error(str(exc), "telegram.push")
 

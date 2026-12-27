@@ -151,6 +151,12 @@ _FIELDS: typing.List[typing.Tuple[str, typing.List[Field]]] = [
         Field("assistant.home_address", "Home address", "text",
               "Used for 'near me' and local weather when Windows location is off. "
               "Optional.", private=True),
+        Field("assistant.quiet.hours", "Quiet hours", "text",
+              "When to stay silent, for example 22:00-07:00. Messages still "
+              "reach the bell and your phone, without a sound. Reminders and "
+              "timers you set still speak. Empty: never."),
+        Field("assistant.quiet.during_focus", "Quiet during Focus", "toggle",
+              "Also stay silent while Windows is hiding notification pop-ups."),
     ]),
     ("Voice", [
         Field("voice.tts_voice", "Voice", "choice",
@@ -758,6 +764,13 @@ def _coerce(field: Field, value: typing.Any) -> typing.Any:
             return None
         return text
 
+    if field.key == "assistant.quiet.hours":
+        from helpers import quiet
+
+        try:
+            quiet.parse(text)
+        except ValueError:
+            raise SettingsError(f"{field.label} needs a range like 22:00-07:00, or nothing.") from None
     if field.key == "voice.hotkeys.push_to_talk" and not text:
         return None
     return text
