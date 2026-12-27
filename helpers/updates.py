@@ -25,8 +25,6 @@ from helpers.paths import REPO_ROOT, repo_path
 
 _REPO = "JakubTuta/Wony"
 _BRANCH = "main"
-# Panels were installed from this branch; it is no longer developed on its own.
-_OLD_PANEL_BRANCH = "raspberry-pi"
 # Release whose assets are the built web page, one per version of web/ (CI:
 # .github/workflows/web-ui.yml), plus the newest under a fixed name.
 _WEB_RELEASE = f"https://github.com/{_REPO}/releases/download/web-ui"
@@ -119,8 +117,7 @@ def _check_panel() -> str:
         return "Couldn't reach the update server. Check your internet connection."
 
     branch = _git("rev-parse", "--abbrev-ref", "HEAD") or "HEAD"
-    source = _BRANCH if branch == _OLD_PANEL_BRANCH else branch
-    counts = _git("rev-list", "--left-right", "--count", f"HEAD...origin/{source}")
+    counts = _git("rev-list", "--left-right", "--count", f"HEAD...origin/{branch}")
     if not counts:
         return f"No update information for the '{branch}' branch."
     try:
@@ -132,10 +129,9 @@ def _check_panel() -> str:
         return "Wony is up to date."
     change = "change" if behind == 1 else "changes"
     warning = " You have local edits that an update would need merging with." if ahead else ""
-    switch = f"    git switch {source}\n" if source != branch else ""
     return (
         f"{behind} new {change} available.{warning} To update, run:\n"
-        f"{switch}    git pull\n"
+        "    git pull\n"
         "    ./wony.sh setup"
     )
 
