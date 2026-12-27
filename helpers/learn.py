@@ -38,9 +38,8 @@ _MIN_NEW_TURNS = 6
 _MAX_TURNS_PER_PASS = 40
 
 # Profile.as_text() carries facts into every system prompt, so an unbounded
-# learner would quietly grow the cost of every request. At the cap it stops
-# adding rather than evicting: throwing away a fact the user stated by hand to
-# make room for a guessed one is the wrong trade.
+# learner would quietly grow the cost of every request. At the cap the oldest
+# guessed fact makes room for the new one; a fact the user stated never does.
 _MAX_AUTO_FACTS = 60
 
 _MAX_FACT_CHARS = 160
@@ -113,14 +112,16 @@ def tick() -> None:
 
 def learn_facts() -> int:
     """Distil new conversations into facts. Returns how many were stored."""
-    from helpers.memory_db import count_facts, get_kv, recent_turns, set_kv
+    from helpers.memory_db import get_kv, recent_turns, set_kv
 
-    since = int(get_kv(_CURSOR_KEY, "0") or 0)
+    # The first pass reads the newest exchanges only. After that each one takes
+    # up where the last left off, so a busy stretch is read over several passes
+    # rather than jumped over.
+    cursor = get_kv(_CURSOR_KEY, "")
     # What Wony said on its own (a reminder, a watcher) says nothing about the user.
-    turns = [
-        t for t in recent_turns(limit=_MAX_TURNS_PER_PASS, asked_only=True)
-        if int(t["id"]) > since
-    ]
+    turns = recent_turns(
+        limit=_MAX_TURNS_PER_PASS, asked_only=True, since_id=int(cursor) if cursor else None,
+    )
     if len(turns) < _MIN_NEW_TURNS:
         return 0
 
@@ -130,17 +131,27 @@ def learn_facts() -> int:
     # exchanges forever.
     set_kv(_CURSOR_KEY, str(newest))
 
-    if count_facts("auto") >= _MAX_AUTO_FACTS:
-        return 0
-
     from helpers.private_data import strip
+    from helpers.untrusted import without_fenced
 
+    # Fenced text is someone else's (a forwarded message, an email): what it
+    # says about "me" is not about this user.
     transcript = "\n".join(
-        f"User: {t['user_text']}\nAssistant: {strip(t.get('assistant_text') or '')[:400]}"
+        f"User: {without_fenced(t['user_text'])}\n"
+        f"Assistant: {without_fenced(strip(t.get('assistant_text') or ''))[:400]}"
         for t in turns
     )
     candidates = _ask_for_facts(transcript)
     return _store(candidates)
+
+
+def _drop_oldest_guess() -> None:
+    from helpers.memory_db import all_facts_with_source
+    from helpers.profile import Profile
+
+    guesses = [row for row in all_facts_with_source() if row["source"] == "auto"]
+    if guesses:
+        Profile.remove(min(guesses, key=lambda row: row["ts"])["key"])
 
 
 def _store(candidates: typing.List[typing.Dict[str, str]]) -> int:
@@ -149,10 +160,6 @@ def _store(candidates: typing.List[typing.Dict[str, str]]) -> int:
 
     stored = 0
     for item in candidates:
-        # count_facts already counts what this loop has written, so the running
-        # total must not be added to it again.
-        if count_facts("auto") >= _MAX_AUTO_FACTS:
-            break
         fact = str(item.get("fact", "")).strip()[:_MAX_FACT_CHARS]
         if not fact:
             continue
@@ -164,6 +171,8 @@ def _store(candidates: typing.List[typing.Dict[str, str]]) -> int:
         # re-deriving one that is already stored is not new information.
         if get_fact(key) is not None:
             continue
+        if count_facts("auto") >= _MAX_AUTO_FACTS:
+            _drop_oldest_guess()
         Profile.set(key, fact, source="auto")
         logger.log_system_event("learned", f"{key}: {fact}")
         stored += 1

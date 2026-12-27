@@ -3,6 +3,7 @@ from __future__ import annotations  # so that naming a client type imports nothi
 import base64
 import os
 import re
+import time
 import typing
 import uuid
 
@@ -52,6 +53,9 @@ _MAX_TOKENS = 8192
 # Auto-resolved model ids, cached per process — resolving costs a models.list()
 # HTTP round-trip, which would otherwise be paid on every message.
 _resolved_model_cache: typing.Dict[str, str] = {}
+# When to ask for the model list again after it could not be read.
+_list_again_at: typing.Dict[str, float] = {}
+_LIST_RETRY_SECONDS = 300.0
 
 # Models that rejected thinking_config — don't retry it on them.
 _thinking_unsupported: typing.Set[str] = set()
@@ -162,30 +166,31 @@ def ask_smarter(service: str, system: str, prompt: str) -> str:
     return (reply.text or "").strip()
 
 
-def _get_gemini_model(client: "genai.Client") -> str:
-    if "gemini" in _resolved_model_cache:
-        return _resolved_model_cache["gemini"]
+def _resolve_model(provider: str, client: typing.Any, pick: typing.Callable, fallback: str) -> str:
+    """The newest model of the kind `pick` chooses, or `fallback` while the list
+    cannot be read. A failure is remembered for a while, so it is not one more
+    failed request in front of every call."""
+    if provider in _resolved_model_cache:
+        return _resolved_model_cache[provider]
+    if time.monotonic() < _list_again_at.get(provider, 0.0):
+        return fallback
     try:
-        resolved = pick_flash(client.models.list())
+        resolved = pick(client.models.list())
         if resolved:
-            _resolved_model_cache["gemini"] = resolved
+            _resolved_model_cache[provider] = resolved
             return resolved
     except Exception:
         pass
-    return _FALLBACK_GEMINI_MODEL
+    _list_again_at[provider] = time.monotonic() + _LIST_RETRY_SECONDS
+    return fallback
+
+
+def _get_gemini_model(client: "genai.Client") -> str:
+    return _resolve_model("gemini", client, pick_flash, _FALLBACK_GEMINI_MODEL)
 
 
 def _get_anthropic_model(client: "anthropic.Anthropic") -> str:
-    if "anthropic" in _resolved_model_cache:
-        return _resolved_model_cache["anthropic"]
-    try:
-        resolved = pick_haiku(client.models.list())
-        if resolved:
-            _resolved_model_cache["anthropic"] = resolved
-            return resolved
-    except Exception:
-        pass
-    return _FALLBACK_ANTHROPIC_MODEL
+    return _resolve_model("anthropic", client, pick_haiku, _FALLBACK_ANTHROPIC_MODEL)
 
 
 def current_model_name(provider: str) -> typing.Optional[str]:
@@ -677,11 +682,14 @@ def _to_anthropic_messages(
             tool_results = []
             while i < len(messages) and messages[i]["role"] == "tool_result":
                 tr = messages[i]
-                tool_results.append({
+                block = {
                     "type": "tool_result",
                     "tool_use_id": tr.get("id", f"tool_{i}"),
                     "content": str(tr["content"]),
-                })
+                }
+                if tr.get("is_error"):
+                    block["is_error"] = True
+                tool_results.append(block)
                 i += 1
             if tool_results:
                 anthropic_messages.append({"role": "user", "content": tool_results})
@@ -724,9 +732,9 @@ def _require_ollama_model() -> str:
 
     model = Config.get("ai.ollama_model") or os.getenv("AI_MODEL")
     if not model:
-        raise Exception(
-            "Ollama model not configured. Set ai.ollama_model in config.yaml."
-        )
+        from helpers.settings import where
+
+        raise Exception(f"Ollama is selected but no model is named. Enter it in {where('ai.ollama_model')}.")
     return model
 
 
@@ -1048,10 +1056,11 @@ def describe_readiness() -> typing.Tuple[bool, str]:
             f"ai.provider is '{configured_provider}' but no API key found. "
             f"Add {'GEMINI_API_KEY' if configured_provider == 'gemini' else 'ANTHROPIC_API_KEY'} to .env."
         )
-    if gemini_key:
-        return True, "Gemini AI configured (auto-detected)."
+    # The same order as get_model, so this names the one actually used.
     if anthropic_key:
         return True, "Anthropic AI configured (auto-detected)."
+    if gemini_key:
+        return True, "Gemini AI configured (auto-detected)."
 
     return False, (
         "No AI configured. Add ANTHROPIC_API_KEY or GEMINI_API_KEY to .env, "

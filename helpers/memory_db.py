@@ -1,5 +1,6 @@
 import atexit
 import json as _json
+import os
 import sqlite3
 import threading
 import typing
@@ -8,7 +9,9 @@ from datetime import datetime, timedelta
 
 from helpers.paths import repo_path
 
-_DB_FILE = repo_path("wony.db")
+# WONY_DB_FILE is for the tests (tests/__init__.py): an environment variable
+# reaches the processes they start too, which patching this name would not.
+_DB_FILE = os.environ.get("WONY_DB_FILE") or repo_path("wony.db")
 _lock = threading.Lock()
 _conn: typing.Optional[sqlite3.Connection] = None
 _fts_available: bool = False
@@ -280,27 +283,56 @@ def turns_on_date(date_str: str, limit: int = 50) -> typing.List[typing.Dict]:
         return [dict(r) for r in reversed(rows)]
 
 
-def recent_turns(limit: int = 10, asked_only: bool = False) -> typing.List[typing.Dict]:
+_TURN_COLUMNS = "id, session_id, ts, user_text, assistant_text, calls, source"
+
+
+def _turns(rows: typing.Iterable[sqlite3.Row]) -> typing.List[typing.Dict]:
+    result = []
+    for r in rows:
+        d = dict(r)
+        raw_calls = d.get("calls")
+        try:
+            d["calls"] = _json.loads(raw_calls) if raw_calls else []
+        except Exception:
+            d["calls"] = []
+        result.append(d)
+    return result
+
+
+def recent_turns(
+    limit: int = 10, asked_only: bool = False, since_id: typing.Optional[int] = None,
+) -> typing.List[typing.Dict]:
     """The last `limit` turns, oldest first. asked_only leaves out what Wony
-    said on its own, before the limit is counted."""
+    said on its own, before the limit is counted. With since_id, the first
+    `limit` turns after that one instead, for reading a backlog in order."""
     conn = _get_conn()
-    where = " WHERE COALESCE(source, '') = ''" if asked_only else ""
+    where = ["COALESCE(source, '') = ''"] if asked_only else []
+    params: typing.List[int] = []
+    if since_id is not None:
+        where.append("id > ?")
+        params.append(since_id)
+    clause = f" WHERE {' AND '.join(where)}" if where else ""
+    order = "DESC" if since_id is None else "ASC"
     with _lock:
         rows = conn.execute(
-            "SELECT id, session_id, ts, user_text, assistant_text, calls, source"
-            f" FROM turns{where} ORDER BY id DESC LIMIT ?",
-            (limit,),
+            f"SELECT {_TURN_COLUMNS} FROM turns{clause} ORDER BY id {order} LIMIT ?",
+            (*params, limit),
         ).fetchall()
-        result = []
-        for r in reversed(rows):
-            d = dict(r)
-            raw_calls = d.get("calls")
-            try:
-                d["calls"] = _json.loads(raw_calls) if raw_calls else []
-            except Exception:
-                d["calls"] = []
-            result.append(d)
-        return result
+    return _turns(reversed(rows) if since_id is None else rows)
+
+
+def turns_by_ids(ids: typing.Sequence[int]) -> typing.List[typing.Dict]:
+    """These turns, in the order asked for; an id that is gone is left out."""
+    if not ids:
+        return []
+    conn = _get_conn()
+    marks = ",".join("?" * len(ids))
+    with _lock:
+        rows = conn.execute(
+            f"SELECT {_TURN_COLUMNS} FROM turns WHERE id IN ({marks})", tuple(ids),
+        ).fetchall()
+    found = {turn["id"]: turn for turn in _turns(rows)}
+    return [found[i] for i in ids if i in found]
 
 
 _CLEARED_KV = "chat.cleared_after"

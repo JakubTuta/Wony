@@ -7,6 +7,7 @@ wony.db / cache.json next to wherever the process happened to start.
 Run directly: python tests/test_paths.py
 """
 import os
+import subprocess
 import sys
 import unittest
 
@@ -24,9 +25,14 @@ class TestPaths(unittest.TestCase):
         )
 
     def test_database_is_repo_anchored(self) -> None:
-        import helpers.memory_db as db
-
-        self._assert_in_repo(db._DB_FILE, "wony.db")
+        # What Wony uses when the tests' own WONY_DB_FILE is not set, asked of a
+        # fresh process: this one imported the module with it set.
+        environment = {k: v for k, v in os.environ.items() if k != "WONY_DB_FILE"}
+        done = subprocess.run(
+            [sys.executable, "-c", "import helpers.memory_db as db; print(db._DB_FILE)"],
+            cwd=_REPO_ROOT, env=environment, capture_output=True, text=True, check=True,
+        )
+        self._assert_in_repo(done.stdout.strip(), "wony.db")
 
     def test_credentials_are_repo_anchored(self) -> None:
         import helpers.accounts as accounts

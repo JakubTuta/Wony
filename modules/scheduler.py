@@ -188,6 +188,30 @@ def _parse_trigger(
     return "cron", cron, None
 
 
+def _cron_trigger(kw: typing.Dict[str, typing.Any]) -> typing.Any:
+    """The APScheduler trigger for a stored cron schedule.
+
+    A day some months do not have means the last day of those months: cron on
+    its own skips them, and a reminder set for the 31st would stay silent in
+    five months of twelve.
+    """
+    from apscheduler.triggers.combining import OrTrigger
+    from apscheduler.triggers.cron import CronTrigger
+
+    day = int(kw.get("day", 0) or 0)
+    if "month" in kw:  # yearly: only 29 February is ever missing
+        if day == 29 and int(kw["month"]) == 2:
+            return CronTrigger(**{**kw, "day": "last"})
+    elif day == 31:
+        return CronTrigger(**{**kw, "day": "last"})
+    elif day in (29, 30):
+        return OrTrigger([
+            CronTrigger(**kw, month="1,3-12"),
+            CronTrigger(**{**kw, "day": "last"}, month=2),
+        ])
+    return CronTrigger(**kw)
+
+
 def _when_of(meta: typing.Dict) -> str:
     """The schedule a reminder has now, in the form _parse_trigger reads."""
     kw = meta.get("trigger_kwargs", {})
@@ -408,10 +432,17 @@ class Scheduler:
                 self._sched.add_job(_fire, "date", run_date=run_date, id=rid, replace_existing=True)
                 shown = _describe(run_date)
                 persist = {"run_date": run_date.isoformat()}
-            else:
-                self._sched.add_job(_fire, trigger_type, id=rid, replace_existing=True, **trigger_kw)
+            elif trigger_type == "cron":
+                self._sched.add_job(_fire, _cron_trigger(trigger_kw), id=rid, replace_existing=True)
                 shown = _repeat_text(repeat, trigger_kw, every)
                 persist = trigger_kw
+            else:
+                # The first firing is kept with it: without that, every restart
+                # begins the count again, and "every 5 hours" may never come.
+                first = datetime.now() + timedelta(**trigger_kw)
+                persist = {**trigger_kw, "start_date": first.isoformat(timespec="seconds")}
+                self._sched.add_job(_fire, "interval", id=rid, replace_existing=True, **persist)
+                shown = _repeat_text(repeat, trigger_kw, every)
         except Exception as e:
             return None, f"Error scheduling reminder: {e}"
 
@@ -512,18 +543,23 @@ class Scheduler:
             return "Error: Provide at least new_when, new_text, new_action_job or a new repetition."
 
         # Resolve the reminder
-        rid = None
         if id_or_text in self._reminders:
-            rid = id_or_text
+            matches = [id_or_text]
         else:
             needle = id_or_text.lower()
-            for r_id, meta in self._reminders.items():
-                if needle in meta.get("text", "").lower() or needle in meta.get("when_str", "").lower():
-                    rid = r_id
-                    break
-
-        if rid is None:
+            matches = [
+                r_id for r_id, meta in self._reminders.items()
+                if needle in meta.get("text", "").lower() or needle in meta.get("when_str", "").lower()
+            ]
+        if not matches:
             return f"No reminder found matching '{id_or_text}'."
+        if len(matches) > 1:
+            listed = "; ".join(
+                f"[{r_id}] {_label(self._reminders[r_id])} ({self._reminders[r_id].get('when_str', '')})"
+                for r_id in matches
+            )
+            return f"Several match '{id_or_text}': {listed}. Which one? Give its id."
+        rid = matches[0]
 
         meta = self._reminders[rid]
         before = dict(meta)
@@ -672,7 +708,8 @@ class Scheduler:
         if meta is None or job is None:
             return
         zone = getattr(job.trigger, "timezone", None)
-        due = job.trigger.get_next_fire_time(None, datetime.now(zone))
+        now = datetime.now(zone) if zone else datetime.now().astimezone()
+        due = job.trigger.get_next_fire_time(None, now)
         if due is None:
             return
         meta["due"] = due.replace(tzinfo=None).isoformat(timespec="seconds")
@@ -914,11 +951,11 @@ class Scheduler:
                     )
                 elif trigger_type == "cron":
                     self._sched.add_job(
-                        _make_fire(), "cron", id=reminder_id,
-                        replace_existing=True, **trigger_kw,
+                        _make_fire(), _cron_trigger(trigger_kw), id=reminder_id,
+                        replace_existing=True,
                     )
                 elif trigger_type == "interval":
-                    kw = {k: int(v) for k, v in trigger_kw.items()}
+                    kw = {k: v if k == "start_date" else int(v) for k, v in trigger_kw.items()}
                     self._sched.add_job(
                         _make_fire(), "interval", id=reminder_id,
                         replace_existing=True, **kw,

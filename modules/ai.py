@@ -10,6 +10,9 @@ from helpers.registry import register_job, simple_service
 # the question (bge-small-en-v1.5 puts unrelated text at roughly 0.3-0.5). Left
 # out, an empty search never reached the keyword fallback.
 _MIN_RECALL_SCORE = 0.5
+# How much of each side of an old exchange a recall quotes.
+_RECALL_SAID_CHARS = 300
+_RECALL_ANSWER_CHARS = 200
 
 _AI_CLIENT_TIMEOUT_SECONDS = 45.0
 _ANTHROPIC_MAX_RETRIES = 1
@@ -408,16 +411,20 @@ class AI:
         if not results:
             return ""
 
-        lines = [f"Past exchanges about '{query}' ({len(results)} result(s)):"]
-        for result in results:
-            text = result["text"]
-            preview = text[:300] + ("…" if len(text) > 300 else "")
-            lines.append(f"\n  {preview}")
-        return "\n".join(lines)
+        # The turns themselves, not the embedded text: they carry the date, and
+        # "when did we talk about that" is half of what recall is asked.
+        from helpers.memory_db import turns_by_ids
+
+        turns = turns_by_ids([result["ref_id"] for result in results])
+        if not turns:
+            return ""
+        return AI._render_turns(turns, f"Past exchanges about '{query}'")
 
     @staticmethod
     def _render_turns(turns: typing.List[typing.Dict], header: str) -> str:
+        from helpers import turn_context
         from helpers.private_data import strip
+        from helpers.untrusted import OPEN, truncate
 
         lines = [f"{header} ({len(turns)} exchange(s)):"]
         for turn in turns:
@@ -426,12 +433,15 @@ class AI:
             if turn.get("source"):
                 lines.append(f"  (Nobody asked; the assistant spoke up: {turn['source']})")
             else:
-                lines.append(f"  You: {turn['user_text']}")
+                lines.append(f"  You: {truncate(turn['user_text'], _RECALL_SAID_CHARS)}")
             answer = strip(turn.get("assistant_text") or "")
             if answer:
-                preview = answer[:200] + ("…" if len(answer) > 200 else "")
-                lines.append(f"  Assistant: {preview}")
-        return "\n".join(lines)
+                lines.append(f"  Assistant: {truncate(answer, _RECALL_ANSWER_CHARS)}")
+        text = "\n".join(lines)
+        if OPEN in text:
+            # Someone else's words, read again: the confirm gate has to know.
+            turn_context.mark_untrusted_read()
+        return text
 
 
 # ------------------------------------------------------------------ harder questions

@@ -692,6 +692,8 @@ def build_app() -> FastAPI:
             ]
         }
 
+    chats: typing.Set["asyncio.Task"] = set()
+
     async def _ws_chat(ws: WebSocket, data: dict) -> None:
         """Handle a {type:"chat"} message on the WebSocket.
 
@@ -783,7 +785,11 @@ def build_app() -> FastAPI:
                 except (json.JSONDecodeError, ValueError):
                     continue
                 if data.get("type") == "chat":
-                    asyncio.create_task(_ws_chat(ws, data))
+                    # The loop holds tasks only weakly; an unheld one can be
+                    # collected halfway through its reply.
+                    task = asyncio.create_task(_ws_chat(ws, data))
+                    chats.add(task)
+                    task.add_done_callback(chats.discard)
                 elif data.get("type") == "stop":
                     from helpers.events import request_cancel
                     request_cancel()
