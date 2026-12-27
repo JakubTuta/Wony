@@ -206,7 +206,9 @@ each email once; the email stays unread in Gmail. Ask _"what do you watch
 for"_ to see the list, or _"stop watching my inbox"_ to switch the mail watcher
 off. Say _"watch my inbox"_ to hear about all new mail,
 not only the important kind. Say _"stop the meeting reminders"_ to silence the
-meeting watcher alone. One more watcher stays off until you ask: _"watch my
+meeting watcher alone. With Maps on, it also says when to set off for an event
+that has a location, using your usual way of getting around (_"stop the time to
+leave reminders"_ turns that one off). One more watcher stays off until you ask: _"watch my
 calendar"_ tells you about events newly added to it.
 
 **Learn about me on its own** lets Wony keep the things you mention in passing —
@@ -630,7 +632,7 @@ Only when a feature you switched on needs it:
 | Goes to                                | What                                              | When                                       |
 | --------------------------------------- | -------------------------------------------------- | ------------------------------------------- |
 | Your AI provider                        | Your requests, the last few turns, facts it remembered, and whatever it reads to answer you (an email, a web page, a file, a Drive document, a screenshot). No email or calendar contents while **Keep my email and calendar from the AI** is on | Every request (nowhere at all with Ollama) |
-| OpenStreetMap, or Google with a Maps key | Place and route searches. Your location itself stays here except as part of one | A maps request                             |
+| OpenStreetMap, or Google with a Maps key | Place and route searches, and with "Speak up on its own" the locations of coming calendar events. Your location itself stays here except as part of one | A maps request                             |
 | ipinfo.io                               | Nothing identifying — just enough to guess your city when Windows location is off | Only if Windows can't say where you are    |
 | The AI you picked for Harder questions  | Your question and what Wony looked up for it       | Only after you say yes, each time           |
 | Open-Meteo                              | City name or coordinates                           | A weather request                           |

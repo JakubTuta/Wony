@@ -595,18 +595,16 @@ def _google_places(
     return places
 
 
-def _google_route(
+def _google_best(
     origin: str,
     start: typing.Optional[typing.Tuple[float, float]],
     destination: str,
     how: str,
-    depart_at: str,
-    arrive_by: str,
-) -> typing.Optional[str]:
-    """A route summary from Google, or None when this month's allowance is spent."""
-    from helpers.timeutil import parse_when
-    from helpers.units import current
-
+    times: typing.Dict[str, str],
+    miles: bool = False,
+) -> typing.Optional[typing.Tuple[typing.Dict[str, typing.Any], bool]]:
+    """(Google's best route, or {} for none; whether it counts traffic). None
+    when this month's allowance is spent."""
     traffic = how == "car" and _within_allowance("routes", "pro")
     tier = "pro" if traffic else "essentials"
     if not _within_allowance("routes", tier):
@@ -626,32 +624,98 @@ def _google_route(
         "destination": waypoint(destination, None),
         "travelMode": _GOOGLE_MODE[how],
         "languageCode": "en",
-        "units": "IMPERIAL" if current().miles else "METRIC",
+        "units": "IMPERIAL" if miles else "METRIC",
+        **times,
     }
     if traffic:
         body["routingPreference"] = "TRAFFIC_AWARE"
+
+    data = _google_post(_ROUTES_URL, body, _ROUTE_FIELDS)
+    _count_request("routes", tier)
+    routes = data.get("routes") or []
+    return (routes[0] if routes else {}), traffic
+
+
+def _route_seconds(route: typing.Dict[str, typing.Any]) -> float:
+    return float(str(route.get("duration", "0s")).rstrip("s") or 0)
+
+
+class Trip(typing.NamedTuple):
+    seconds: float
+    how: str  # "by car", "on foot"...
+    rough: bool  # where the user is was only guessed from the internet connection
+
+
+def travel_time(destination: str) -> typing.Optional[Trip]:
+    """How long it takes from here the user's usual way, or None when that can't
+    be told. For helpers/triggers.py; the job is `directions`."""
+    from helpers.location import here
+
+    place = here()
+    if place is None:
+        return None
+    start, how = (place.lat, place.lon), _travel_mode("")
+    seconds = 0.0
+    if _google_key():
+        try:
+            found = _google_best("", start, destination, how, {})
+            if found is not None:
+                if not found[0]:
+                    return None
+                seconds = _route_seconds(found[0])
+        except _GoogleError:
+            pass  # logged where it happened; OpenStreetMap is next
+    if not seconds:
+        if how == "transit":
+            return None  # no timetables without Google
+        from helpers import osm
+
+        try:
+            end = _osm_point(destination)
+            if end is None:
+                return None
+            seconds = float(osm.route(start, end, _OSM_PROFILE[how])["seconds"])
+        except osm.OsmError as e:
+            logger.log_error(str(e), "maps.travel_time")
+            return None
+    return Trip(seconds, _MODE_WORDS[how], place.approximate)
+
+
+def _google_route(
+    origin: str,
+    start: typing.Optional[typing.Tuple[float, float]],
+    destination: str,
+    how: str,
+    depart_at: str,
+    arrive_by: str,
+) -> typing.Optional[str]:
+    """A route summary from Google, or None when this month's allowance is spent."""
+    from helpers.timeutil import parse_when
+    from helpers.units import current
+
     note = ""
+    times: typing.Dict[str, str] = {}
     if depart_at:
         when = parse_when(depart_at)
         if when is None:
             return f"I couldn't understand the time '{depart_at}'."
-        body["departureTime"] = when.isoformat()
+        times["departureTime"] = when.isoformat()
     if arrive_by:
         when = parse_when(arrive_by)
         if when is None:
             return f"I couldn't understand the time '{arrive_by}'."
         if how == "transit":
-            body["arrivalTime"] = when.isoformat()
+            times["arrivalTime"] = when.isoformat()
         else:
             note = " (Arrival times only work for public transport; this is for leaving now.)"
 
-    data = _google_post(_ROUTES_URL, body, _ROUTE_FIELDS)
-    _count_request("routes", tier)
-    routes = data.get("routes") or []
-    if not routes:
+    found = _google_best(origin, start, destination, how, times, current().miles)
+    if found is None:
+        return None
+    best, traffic = found
+    if not best:
         return "Google Maps found no route between those places."
-    best = routes[0]
-    seconds = float(str(best.get("duration", "0s")).rstrip("s") or 0)
+    seconds = _route_seconds(best)
     line = f"About {_duration(seconds)} {_MODE_WORDS[how]} ({_distance(float(best.get('distanceMeters', 0)))})"
     if best.get("description"):
         line += f", via {best['description']}"
