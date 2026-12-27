@@ -58,6 +58,30 @@ def calculate(expression: str) -> str:
         return str(e)
 
 
+# --- weather ---
+
+
+@register_job(module_name="basics", summary="Weather now and the next few days")
+@capture_response
+def weather(city: str = "", when: typing.Literal["now", "today", "tomorrow", "week"] = "now") -> str:
+    """
+    [WEATHER JOB] Reports the weather for any city, or for wherever this computer is:
+    conditions right now, or the forecast for today, tomorrow or the next few days,
+    with the chance of rain.
+
+    Args:
+        city (str): The city to report on. Leave empty for wherever this computer is.
+        when (str): "now" (the default) for current conditions, or "today",
+            "tomorrow" or "week" for the forecast.
+
+    Returns:
+        str: The weather report.
+    """
+    from helpers import weather as service
+
+    return service.report(city, when)
+
+
 # --- system ---
 
 

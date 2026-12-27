@@ -265,10 +265,13 @@ tile on the panel still asks before it cancels: a tap has no _"undo"_ beside it.
 
 ## Connecting your services
 
-### Weather
+### Weather and everyday basics
 
-1. Get a free key at [openweathermap.org/api](https://openweathermap.org/api)
-2. Paste it when setup asks. A brand-new key can take up to two hours to work.
+Always on, with nothing to set up: the weather for the next five days with the
+chance of rain, the time and date, sums and unit conversions, and power off or
+restart (off until you allow it). What do you need for the weather? No account
+and no key. Weather data by [Open-Meteo.com](https://open-meteo.com/) (CC BY
+4.0), free for personal use.
 
 ### Gmail, Calendar, Drive and Tasks
 
@@ -495,7 +498,8 @@ What leaves the device, and only when a feature you set up needs it:
 | Goes to                       | What                                                        |
 | ----------------------------- | ----------------------------------------------------------- |
 | Your AI service               | Your requests, recent turns, remembered facts and whatever it reads to answer (mail, calendar entries). Not mail or calendar contents while **Keep my email and calendar from the AI** is on |
-| OpenWeatherMap, OpenStreetMap | A city name or coordinates for the weather, and place and route searches |
+| Open-Meteo                    | A city name or coordinates, for the weather                 |
+| OpenStreetMap                 | Place and route searches                                    |
 | Google Maps (only with a key) | Place and route searches, instead of OpenStreetMap          |
 | ipinfo.io                     | Only to guess your city when no home address is set in Settings |
 | Google (Gmail, Calendar, Drive, Tasks) | What the feature needs, once signed in             |

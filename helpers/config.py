@@ -12,7 +12,7 @@ _MISSING = object()
 # enabled_modules and never appear on the settings page — before this they only
 # stayed on because their jobs passed module_name=None, which left them with a
 # blank badge in the UI and in `what can you do`.
-ALWAYS_ON = ("ai", "status", "employer", "accounts")
+ALWAYS_ON = ("ai", "status", "employer", "accounts", "basics")
 
 
 class ProactiveSettings(BaseModel):
@@ -189,7 +189,7 @@ class AppSettings(BaseSettings):
     assistant: AssistantSettings = Field(default_factory=AssistantSettings)
     ai: AiSettings = Field(default_factory=AiSettings)
     enabled_modules: list[str] = Field(
-        default_factory=lambda: ["basics", "routines", "scheduler", "notes", "weather"]
+        default_factory=lambda: ["routines", "scheduler", "notes"]
     )
     modules: ModulesSettings = Field(default_factory=ModulesSettings)
     kiosk: KioskSettings = Field(default_factory=KioskSettings)

@@ -79,10 +79,9 @@ CREDENTIALS = os.path.join(ROOT, "credentials")
 GOOGLE_CREDENTIALS = os.path.join(CREDENTIALS, "google_credentials.json")
 KIOSK = os.path.join(ROOT, "kiosk")
 
-# The modules setup always installs. "ai", "status" and "employer" are always-on
-# in the app itself (helpers/config.ALWAYS_ON) and are not written into
-# enabled_modules; "basics" is a real choice that everyone gets by default.
-ALWAYS_ON = ["basics"]
+# What the feature list shows as part of every install. The app keeps these on by
+# itself (helpers/config.ALWAYS_ON), so they are not written into enabled_modules.
+ALWAYS_ON = ["weather and everyday basics"]
 
 
 # key, label, requirement files, config module (None = run-mode/enhancement),
@@ -97,15 +96,6 @@ FEATURES = [
         "desc": "Run Wony as a wall panel: tap tiles, devices and routines — touch only, no keyboard.",
         "needs": "Raspberry Pi OS Trixie — setup installs the screen's system packages with apt. "
         "Start with: ./wony.sh, then ./wony.sh panel in a second terminal.",
-    },
-    {
-        "key": "weather",
-        "label": "Weather",
-        "reqs": ["weather.txt"],
-        "module": "weather",
-        "default": True,
-        "desc": "Current weather and forecasts.",
-        "needs": "A free API key from openweathermap.org/api — setup asks for it.",
     },
     {
         "key": "scheduler",
@@ -835,8 +825,7 @@ def configure(chosen):
     env = env_values()
     step_assistant()
     step_ai(env, pending)
-    if "weather" in keys:
-        step_weather(env, pending)
+    step_location()
     if "maps" in keys:
         step_maps(env)
     if "spotify" in keys:
@@ -1016,26 +1005,10 @@ def _setup_ollama(env, pending):
 # ── Weather and web search ────────────────────────────────────────────────────
 
 
-def check_weather(key):
-    return http_request(
-        f"https://api.openweathermap.org/data/2.5/weather?q=London&appid={key}"
-    )[0]
-
-
-def step_weather(env, pending):
-    section("Weather")
-    key = ask_key(
-        "WEATHER_API_KEY",
-        "openweathermap.org/api — free, on the 'API keys' tab",
-        env.get("WEATHER_API_KEY", ""),
-        check_weather,
-        rejected_note="A brand-new OpenWeather key can take up to two hours to start working.",
-    )
-    if key:
-        env_set({"WEATHER_API_KEY": key})
-    else:
-        pending.append("Weather: no WEATHER_API_KEY yet (openweathermap.org/api).")
-    note("Units follow the device's region. Say \"remember I prefer Fahrenheit\" to change them.")
+def step_location():
+    section("Where this device is")
+    note("Weather comes from Open-Meteo, free and without a key. Units follow the")
+    note("device's region. Say \"remember I prefer Fahrenheit\" to change them.")
     write_config({"assistant.home_address": ask(
         "Where is this device, for local weather? (Enter to let Wony guess)",
         config_value("assistant.home_address", ""),
@@ -1486,7 +1459,7 @@ def _carry_over_port(raw):
 def apply_enabled_modules(chosen):
     if not ensure_config():
         return
-    wanted = list(ALWAYS_ON) + [f["module"] for f in chosen if f["module"]]
+    wanted = [f["module"] for f in chosen if f["module"]]
     with open(CONFIG, "r", encoding="utf-8") as fh:
         backup = fh.read()
     with open(CONFIG + ".bak", "w", encoding="utf-8") as bk:

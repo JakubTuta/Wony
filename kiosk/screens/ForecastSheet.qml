@@ -69,4 +69,13 @@ BottomSheet {
             }
         }
     }
+
+    // Open-Meteo's licence (CC BY 4.0) asks for the credit beside its numbers.
+    Txt {
+        visible: root.data !== null && root.data !== undefined && !root.problem
+        width: parent.width
+        text: "Weather data by Open-Meteo.com"
+        color: Theme.muted
+        font.pixelSize: 16
+    }
 }

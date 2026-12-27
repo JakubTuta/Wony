@@ -33,13 +33,13 @@ def _service(module: str) -> typing.Any:
 
 
 def _weather() -> typing.Dict[str, typing.Any]:
-    from modules import weather
+    from helpers import weather
 
     return weather.snapshot()
 
 
 def _forecast() -> typing.Dict[str, typing.Any]:
-    from modules import weather
+    from helpers import weather
 
     return weather.forecast()
 
@@ -102,8 +102,8 @@ class _Panel(typing.NamedTuple):
 
 
 _PANELS: typing.Dict[str, _Panel] = {
-    "weather": _Panel(("weather",), "Weather", _weather),
-    "forecast": _Panel(("weather",), "Forecast", _forecast),
+    "weather": _Panel(("basics",), "Weather", _weather),
+    "forecast": _Panel(("basics",), "Forecast", _forecast),
     "agenda": _Panel(("calendar", "outlook_calendar"), "Today", _agenda),
     "reminders": _Panel(("scheduler",), "Timers", _reminders),
     "notes": _Panel(("notes",), "Lists", _notes),

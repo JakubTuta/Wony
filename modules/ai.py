@@ -48,12 +48,12 @@ def build_agent_system_prompt(request: str = "") -> typing.List[str]:
 
     from helpers import private_data
     from helpers.profile import Profile
-    from helpers.settings import MODULES, working_modules
+    from helpers.settings import BASICS, MODULES, working_modules
 
     working = working_modules()
     # Named from what is switched on and working, so it never claims an
     # account that isn't there or leaves out one that is.
-    features = "".join(f" {label}," for key, label, _ in MODULES if key in working)
+    features = "".join(f" {label}," for key, label, _ in [BASICS, *MODULES] if key in working)
     now = datetime.datetime.now().astimezone()
     volatile = (
         f"Current local date and time: {now.strftime('%A, %B %d, %Y, %H:%M')} ({now.tzname()})."

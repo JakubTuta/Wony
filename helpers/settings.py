@@ -19,11 +19,9 @@ CONFIG_FILE = repo_path("config.yaml")
 # Modules a user picks from, with what each one gives them. Order is the order
 # they appear in the UI.
 MODULES: typing.List[typing.Tuple[str, str, str]] = [
-    ("basics", "Everyday basics", "Time, date, power off this device."),
     ("routines", "Routines", "Named sets of steps you run by name, like the morning briefing."),
     ("scheduler", "Timers & reminders", "Timers and alarms that survive a restart."),
     ("notes", "Lists", "Shopping and todo lists you can add to by asking."),
-    ("weather", "Weather", "Now and the next few days, here or any city."),
     ("maps", "Maps & places", "Places near you and how long it takes to get somewhere."),
     ("system", "Device health", "Disk space, memory, processor load and network."),
     ("spotify", "Spotify", "Play, pause, skip, search, volume."),
@@ -40,6 +38,12 @@ MODULES: typing.List[typing.Tuple[str, str, str]] = [
 ]
 
 
+# Always on (helpers/config.ALWAYS_ON), so there is no switch for it, but it is
+# named with the others in what the assistant says it can do.
+BASICS = ("basics", "Weather and everyday basics",
+          "Weather here or anywhere, time, date, exact sums and unit conversions.")
+
+
 def working_modules() -> typing.Set[str]:
     """Keys of the switchable features that are on and actually working.
 
@@ -52,8 +56,9 @@ def working_modules() -> typing.Set[str]:
     enabled = Config.enabled_modules()
     statuses = ServiceRegistry.get_module_status()
     return {
-        key for key, _, _ in MODULES
-        if key in enabled and statuses.get(key, ("", ""))[0] == "enabled"
+        key for key, _, _ in [BASICS, *MODULES]
+        if (key == BASICS[0] or key in enabled)
+        and statuses.get(key, ("", ""))[0] == "enabled"
     }
 
 
@@ -153,8 +158,7 @@ _FIELDS: typing.List[typing.Tuple[str, typing.List[Field]]] = [
               "Off: lights and blinds still work, locks and alarms do not.",
               module="home_assistant"),
         Field("modules.basics.allow_power_off", "Power off this device", "toggle",
-              "Off: it refuses to shut down or restart the Pi.",
-              module="basics"),
+              "Off: it refuses to shut down or restart the Pi."),
         Field("assistant.proactive.enabled", "Speak up on its own", "toggle",
               "Off: Wony only answers. On: it can start a conversation about a "
               "full disk, the device running hot, a meeting about to start or "

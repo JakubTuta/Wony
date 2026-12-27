@@ -99,9 +99,9 @@ class TestExplain(unittest.TestCase):
         self.assertNotIn("Working day starts", text)
 
     def test_a_common_word_does_not_drown_the_subject(self) -> None:
-        """"set up weather" is about the weather; "set" is in half the help text."""
-        text = settings.explain(lookup.keywords("how do I set up weather"))
-        self.assertIn("- Weather: Now and the next few days", text)
+        """"set up telegram" is about Telegram; "set" is in half the help text."""
+        text = settings.explain(lookup.keywords("how do I set up telegram"))
+        self.assertIn("- Telegram: Message Wony from your phone", text)
         self.assertNotIn("Change my mailbox", text)
         self.assertNotIn("Spotify", text)
 
@@ -300,7 +300,7 @@ class TestTheRealGuide(unittest.TestCase):
 
     def test_a_feature_comes_with_what_to_bring(self) -> None:
         for question, answer in (
-            ("how do I set up weather", "openweathermap"),
+            ("what do I need for the weather", "Open-Meteo"),
             ("how do I set up spotify", "developer.spotify.com"),
             ("how do I set up home assistant", "Long-lived access tokens"),
             ("how do I set up gmail", "OAuth"),
