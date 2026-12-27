@@ -133,10 +133,14 @@ as a System view — see below.
 
 ### Routines
 
-Say _"save a routine called good night that turns off the lights and sets an
-alarm for seven"_ to Wony on Telegram, or in `./wony.sh text` (over SSH, or
-from a keyboard plugged in), then run it from the panel's Macros tab, or a Home
-tile you've added for it. A routine is just your own words, so it can use
+Wony comes with a **briefing** routine that you own. Say _"good morning"_ or
+_"brief me"_ on Telegram or in `./wony.sh text` to run it, and _"add my shopping
+list to the briefing"_ rewrites it. A plain _"hi"_ just gets a hello back.
+
+Make your own: say _"save a routine called good night that turns off the lights
+and sets an alarm for seven"_ to Wony on Telegram, or in `./wony.sh text` (over
+SSH, or from a keyboard plugged in), then run it from the panel's Macros tab, or a
+Home tile you've added for it. A routine is just your own words, so it can use
 anything Wony can do. Saving or deleting one is read back to you first. The
 panel has no chat, so routines are made and edited on Telegram or in the
 terminal and simply appear here to run.
