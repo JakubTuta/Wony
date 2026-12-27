@@ -256,7 +256,7 @@ on under **Settings → What Wony may do on its own**:
 | Change my OneDrive files         | Creating Word documents, adding to Excel sheets                          |
 | Change my tasks, Change my To Do tasks | Adding, ticking off, changing and deleting tasks                   |
 | Unlock doors and open the garage | Unlocking doors, opening the garage, disarming alarms                    |
-| Speak up on its own              | Speaking up about a drive nearly full, the device running hot, a meeting about to start, or important mail |
+| Speak up on its own              | Speaking up about a drive nearly full, the device running hot, a meeting about to start, when to leave for it, or important mail |
 | Learn about me on its own        | Keeping facts it works out from your own conversations, and how you write from your sent mail |
 
 **Speaking up on its own** says it in Wony's own words rather than a canned
@@ -264,7 +264,9 @@ alert. It mentions each email once; the email stays unread in Gmail. Ask _"what
 do you watch for"_ to see the list, or _"stop watching my inbox"_ to switch the
 mail watcher off. A meeting about to start comes with who is coming, what you
 last wrote to them and anything on your lists with its name on it; say _"stop
-the meeting reminders"_ to silence that watcher alone. _"Watch my inbox"_ widens
+the meeting reminders"_ to silence that watcher alone. With Maps on, it also says
+when to set off for an event that has a location, using your usual way of getting
+around (_"stop the time to leave reminders"_ turns that one off). _"Watch my inbox"_ widens
 the mail watcher from important mail to all new mail, and _"watch my calendar"_
 adds events newly put on it to the list, whatever that switch says. What you
 turn on or off is remembered.
@@ -525,7 +527,7 @@ What leaves the device, and only when a feature you set up needs it:
 | ----------------------------- | ----------------------------------------------------------- |
 | Your AI service               | Your requests, recent turns, remembered facts and whatever it reads to answer (mail, calendar entries). Not mail or calendar contents while **Keep my email and calendar from the AI** is on |
 | Open-Meteo                    | A city name or coordinates, for the weather                 |
-| OpenStreetMap                 | Place and route searches                                    |
+| OpenStreetMap                 | Place and route searches, and with **Speak up on its own** the locations of coming calendar events |
 | Google Maps (only with a key) | Place and route searches, instead of OpenStreetMap          |
 | ipinfo.io                     | Only to guess your city when no home address is set in Settings |
 | Google (Gmail, Calendar, Drive, Tasks) | What the feature needs, once signed in             |

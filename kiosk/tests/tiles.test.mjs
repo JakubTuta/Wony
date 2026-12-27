@@ -55,7 +55,7 @@ test("everything can be offered as a tile", () => {
     assert.ok(ids.includes("device:lock.front"))
     for (const fixed of [
         "timer:5", "timer:10", "timer:15", "timer:30", "music", "volume", "sleep",
-        "watch:event_soon", "watch:new_email", "watch:new_event",
+        "watch:event_soon", "watch:leave_time", "watch:new_email", "watch:new_event",
     ]) {
         assert.ok(ids.includes(fixed), fixed)
     }
@@ -76,7 +76,7 @@ test("a tile for a feature that is switched off is not offered or started with",
     ])
     assert.deepEqual(starterTiles([], null, 4, ["music"]), ["volume", "sleep", "music"])
     const offered = candidateTiles(routines, devices, withoutCalendarOrTimers).map((t) => t.id)
-    for (const gone of ["timer:5", "watch:event_soon", "watch:new_event"]) assert.ok(!offered.includes(gone), gone)
+    for (const gone of ["timer:5", "watch:event_soon", "watch:leave_time", "watch:new_event"]) assert.ok(!offered.includes(gone), gone)
     for (const kept of ["volume", "music", "sleep", "watch:new_email", "routine:movies", "device:light.lamp"]) {
         assert.ok(offered.includes(kept), kept)
     }

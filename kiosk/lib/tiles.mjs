@@ -8,6 +8,7 @@ import { upcomingTime } from "./time.mjs"
 // watcher means nothing without the feature behind it.
 const WATCHERS = {
     event_soon: { title: "Meeting reminders", panel: "agenda" },
+    leave_time: { title: "Time to leave", panel: "agenda" },
     new_email: { title: "New mail", panel: "inbox" },
     new_event: { title: "New calendar events", panel: "agenda" },
 }

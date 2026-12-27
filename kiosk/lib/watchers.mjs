@@ -3,6 +3,7 @@ const LABELS = {
     too_hot: "device running hot",
     disk_low: "disk nearly full",
     event_soon: "meeting reminder",
+    leave_time: "time to leave",
     new_email: "new mail",
     new_event: "new calendar event",
 }

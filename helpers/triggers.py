@@ -14,6 +14,7 @@ on/off the user says out loud is remembered across restarts.
 """
 
 import json
+import re
 
 import time
 import typing
@@ -36,6 +37,20 @@ _MIN_GAP_SECONDS = 300.0
 # modules.system's own threshold so the trigger and the health report agree.
 _LOW_DISK_PERCENT = 10
 _EVENT_SOON_MINUTES = 15
+
+# Time to leave: events this far ahead are looked at, and the warning comes this
+# long before the user has to be out of the door.
+_LEAVE_HORIZON_HOURS = 4
+_LEAVE_NOTICE_MINUTES = 10
+# A route is looked up once, and once more this close to leaving, for traffic.
+_LEAVE_RECHECK_MINUTES = 15
+# Shorter is next door. Longer is a room name the map took for a far-off place.
+_TRAVEL_RANGE_SECONDS = (180.0, 3 * 3600.0)
+# Locations that are not somewhere to go.
+_ONLINE = re.compile(
+    r"://|www\.|\b(zoom|skype|webex|google meet|teams meeting|microsoft teams)\b|^\s*(online|remote)\s*$",
+    re.IGNORECASE,
+)
 
 # Slack between a calendar server's clock and this one, so an event made just
 # before a check is not dated before it.
@@ -374,6 +389,76 @@ def _event_soon() -> typing.Optional[str]:
     return None
 
 
+# event -> (the trip, or None when it can't be told; whether it was rechecked)
+_travel: typing.Dict[str, typing.Tuple[typing.Any, bool]] = {}
+
+
+def _trip_to(location: str) -> typing.Any:
+    from modules.maps import travel_time
+
+    trip = travel_time(location)
+    low, high = _TRAVEL_RANGE_SECONDS
+    return trip if trip and low <= trip.seconds <= high else None
+
+
+def _leave_time() -> typing.Optional[str]:
+    from datetime import datetime, timedelta
+
+    from helpers import calendar_core
+    from helpers.timeutil import now_local
+
+    if not _module_on("maps") or not calendar_core.services():
+        return None
+
+    now = now_local()
+    announced = _leave_seen.seen() or set()
+    for event in calendar_core.agenda_all(days=2).get("events", []):
+        location = str(event.get("location") or "").strip()
+        if event.get("all_day") or event.get("declined") or not location or _ONLINE.search(location):
+            continue
+        try:
+            start = datetime.fromisoformat(str(event["start"]))
+        except (KeyError, ValueError):
+            continue
+        if start.tzinfo is None:
+            start = start.replace(tzinfo=now.tzinfo)
+        start = start.astimezone(now.tzinfo)
+        if not now < start <= now + timedelta(hours=_LEAVE_HORIZON_HOURS):
+            continue
+        key = f"{event.get('id') or event['title']}@{start.isoformat()}@{location}"
+        if key in announced:
+            continue
+
+        def leave_by(trip: typing.Any) -> datetime:
+            return start - timedelta(seconds=trip.seconds)
+
+        if key not in _travel:
+            if len(_travel) > 100:
+                _travel.clear()
+            # Found when it is nearly time already: that look is the fresh one.
+            trip = _trip_to(location)
+            close = trip is not None and now >= leave_by(trip) - timedelta(minutes=_LEAVE_RECHECK_MINUTES)
+            _travel[key] = (trip, close)
+        trip, rechecked = _travel[key]
+        if trip is None:
+            continue
+        if not rechecked and now >= leave_by(trip) - timedelta(minutes=_LEAVE_RECHECK_MINUTES):
+            trip = _trip_to(location) or trip
+            _travel[key] = (trip, True)
+        if now < leave_by(trip) - timedelta(minutes=_LEAVE_NOTICE_MINUTES):
+            continue
+
+        _leave_seen.hold([key])
+        minutes = max(1, round(trip.seconds / 60))
+        rough = " (measured from roughly where you are)" if trip.rough else ""
+        at = f"{start:%H:%M}"
+        journey = f"it's about {minutes} minutes {trip.how} to {location}{rough}"
+        if now > leave_by(trip):
+            return f"'{event['title']}' is at {at} and {journey}, so you'll be late unless you're on the way."
+        return f"Time to get going for '{event['title']}' at {at}: {journey}, so leave by {leave_by(trip):%H:%M}."
+    return None
+
+
 def _prep_for(event: typing.Dict[str, typing.Any]) -> str:
     """What the user would have gone looking for anyway: who is coming, what was
     last said to them, and anything on a list with the meeting's name on it.
@@ -426,6 +511,7 @@ def _notes_mentioning(title: str) -> str:
 _soon_seen = _Watermark("event_soon")
 _mail_seen = _Watermark("new_email")
 _events_seen = _Watermark("new_event")
+_leave_seen = _Watermark("leave_time")
 # When the calendar was last checked with nothing left to tell.
 _EVENTS_SINCE_KV = "trigger.new_event.since"
 
@@ -514,6 +600,17 @@ _TRIGGERS: typing.List[Trigger] = [
         # with them are all written by other people.
         trusted=False,
         watermark=_soon_seen,
+        reads=("calendar", "outlook_calendar"),
+    ),
+    Trigger(
+        "leave_time",
+        "When to set off for a calendar event with a location (needs Maps).",
+        _leave_time,
+        interval=300.0,
+        cooldown=0.0,
+        # Titles and locations are written by whoever sent the invite.
+        trusted=False,
+        watermark=_leave_seen,
         reads=("calendar", "outlook_calendar"),
     ),
     Trigger(
