@@ -156,6 +156,35 @@ shows its cost, and Settings shows the month's. With Ollama they use your local
 model. With **Keep my email and calendar from the AI** on, errands can't use
 your mail or calendar.
 
+### Automations
+
+Wony can also *do* something when something happens: _"when the washer is done
+after 22:00, turn off the kitchen light"_, _"when mail from the landlord
+arrives, add it to my tasks"_, _"when I get home, run my evening routine"_. It
+reads the condition and the action back to you and waits for your yes.
+
+What can set one off: a Home Assistant device, someone getting home or leaving,
+new mail (by sender or subject), an event about to start (by title, so many
+minutes before), the weather, this PC's battery and disks, and a web page. Any of
+them can be limited to hours and days: _"after 22:00"_, _"on weekdays"_. For a
+set time, ask for a timer instead.
+
+There are two kinds of action:
+
+- **Something that can be written out now**, like a light off, is saved as the
+  exact command. It runs at once without your AI, so it costs nothing, and your
+  yes covers exactly that.
+- **Something that needs judgment**, in your own words or as a routine, is
+  carried out by your everyday AI model each time. Like an errand, it asks before
+  it changes anything, and it shows up on the **Errands** tab.
+
+The **Routines** tab lists them with a switch, when each last ran, **Run now** and
+**Delete**; _"what are my automations"_ and _"switch off the washer automation"_
+work too. One that runs more than 20 times in a day switches itself off and tells
+you. Devices are checked every 10 seconds, so a light that must come on the
+moment you walk in is better set up in Home Assistant itself. Automations only
+run while Wony does, and pause when you pause it.
+
 ### Pictures and documents
 
 Drop a picture or a document on the chat page, paste a screenshot, or use the
@@ -172,7 +201,7 @@ Nothing is kept: the files are used for that one question. Up to 4 files of
 | Dashboard  | Tiles for what is worth looking at and using: music (with volume), today's events, weather, this PC's volume and brightness, timers, to-dos, shopping, mail, your devices, and what you asked Wony to watch. A tile appears when you switch its feature on. Above them, **Quick controls**: one-tap buttons (your routines, "when am I free") and on/off switches for what Wony watches on its own. Press **Customize** to remove one or add it back. |
 | Smart home | Appears when Home Assistant is on. Your devices as a **List** by room, or on a **Map** of your home. |
 | Features   | Every feature, an on/off switch for each, what it needs, and every command it has. |
-| Routines   | Your routines in plain words — run one, edit it, schedule it.              |
+| Routines   | Your routines in plain words (run one, edit it, schedule it) and your automations. |
 | Errands    | Long jobs running in the background: their plan and progress, what they ask before changing, the result and cost. |
 | About me   | What Wony remembers about you, to correct or forget.                       |
 | Settings   | Name, voice, microphone, AI provider, your Google and Microsoft accounts, and the safety switches. |
@@ -194,8 +223,10 @@ Ask Wony to keep an eye on something: _"tell me when the washer is done"_,
 _"tell me if the garage stays open for 10 minutes"_, _"warn me when the battery is
 under 20%"_, _"tell me if it will rain tomorrow"_, _"tell me when tickets go on
 sale on shop.example/concert"_. It can watch the weather, a Home Assistant device
-(with Home Assistant on), this PC's battery and disks (with Computer health), and
-a public web page (with Web search; one that shows its text without scripts). Each watch speaks once and ends; say _"every time"_ to keep it.
+or who is home (with Home Assistant on), this PC's battery and disks (with
+Computer health), new mail or a coming event, and a public web page (with Web
+search; one that shows its text without scripts). Each watch speaks once and
+ends; say _"every time"_ to keep it.
 _"What are you watching for"_ lists them, _"stop watching the battery"_ removes
 one. They work with **Speak up on its own** off, and use no AI.
 
@@ -639,7 +670,7 @@ Ask Wony _"check setup"_ for a full checklist.
 
 ## Privacy
 
-Conversations, remembered facts, lists, reminders, watches, errands and the floor plan you
+Conversations, remembered facts, lists, reminders, watches, automations, errands and the floor plan you
 upload for the Smart home map are stored in `wony.db` in this folder. The picture
 is re-saved without the location and camera details a phone photo carries. Speech recognition, speech and the wake word run locally — nothing about
 your voice has to leave this computer for those to work. Looking at the screen

@@ -231,6 +231,29 @@ class TestPanel(unittest.TestCase):
         finally:
             self.state["errands"] = []
 
+    def test_an_automation_is_run_and_switched_off_from_its_sheet(self) -> None:
+        self.tap(NAV["macros"], 700)
+        self.assertIsNone(self.find_item("automationsButton", shown=True), "a button with nothing behind it")
+        self.state["automations"] = [{
+            "id": "ab12", "when": "Washer is done, after 22:00", "enabled": True, "last_run": "", "last_result": "",
+            "does": "control home device (target: kitchen light; action: off)",
+        }]
+        try:
+            self.tearDown()
+            self.setUp()
+            self.tap(NAV["macros"], 700)
+            self.tap_item("automationsButton")
+            self.assertIsNotNone(self.find_item("automationsSheet"))
+            self.tap_item("automationRun")
+            self.pump_until(lambda: self.state["posted"], "the run never reached the API")
+            self.tap_item("automationSwitch")
+            self.assertEqual(
+                self.state["posted"], [("automation-run", "ab12"), ("automation", {"id": "ab12", "enabled": False})]
+            )
+            self.assertEqual(self.qml_problems(), [])
+        finally:
+            self.state["automations"] = []
+
     def test_the_panel_draws_instead_of_staying_blank(self) -> None:
         image = self.window.grabWindow()
         self.assertEqual((image.width(), image.height()), (1280, 800))

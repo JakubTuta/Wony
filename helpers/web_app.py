@@ -77,6 +77,10 @@ class ApprovalRequest(BaseModel):
     approve: bool
 
 
+class AutomationRequest(BaseModel):
+    enabled: bool
+
+
 class ChatRequest(BaseModel):
     message: str
     # Pictures and documents handed over with it: {"name", "mime", "data": base64}.
@@ -626,6 +630,30 @@ def build_app() -> FastAPI:
         from helpers import errands
 
         return {"message": errands.answer(approval_id, req.approve)}
+
+    @app.get("/api/automations")
+    def list_automations() -> typing.Dict[str, typing.Any]:
+        from helpers import automations
+
+        return automations.snapshot()
+
+    @app.post("/api/automations/{automation_id}")
+    def switch_automation(automation_id: str, req: AutomationRequest) -> typing.Dict[str, str]:
+        from helpers import automations, watches
+
+        try:
+            found = automations.set_enabled(automation_id, req.enabled)
+        except watches.Problem as e:
+            return {"message": str(e)}
+        if found is None:
+            raise HTTPException(status_code=404, detail="There's no such automation.")
+        return {"message": "Switched on." if req.enabled else "Switched off."}
+
+    @app.post("/api/automations/{automation_id}/run")
+    def run_automation(automation_id: str) -> typing.Dict[str, str]:
+        from helpers import automations
+
+        return {"message": automations.run_now(automation_id)}
 
     @app.get("/api/settings")
     def get_settings() -> typing.Dict[str, typing.Any]:

@@ -142,9 +142,15 @@ def check(job_name: str, args: typing.Dict[str, typing.Any]) -> typing.Optional[
 
         _armed[key] = _Armed(current_turn, now, job_name, normalize(job_name, args))
 
+    # A job whose arguments do not speak for themselves can say what they mean.
+    from helpers.registry import ServiceRegistry
+
+    read_back = getattr(ServiceRegistry.get_job_confirms().get(job_name), "read_back", None)
+    meaning = f"Read this out to them, leaving nothing out: {read_back(args)} " if read_back else ""
     return (
         f"NOT DONE — {job_name} needs the user's go-ahead first. "
         "Tell them exactly what it will do and ask them to confirm. "
+        f"{meaning}"
         "If they say yes, call it again with the same arguments."
     )
 

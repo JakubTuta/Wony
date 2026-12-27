@@ -160,7 +160,7 @@ def _parse_signature(
             "description": param_desc,
         }
         if json_type == "array":
-            entry["items"] = {"type": "string"}
+            entry["items"] = {"type": "object" if "Dict" in str(hint) or "dict" in str(hint) else "string"}
         enum = _schema_enum(hint)
         if enum is not None:
             entry["enum"] = enum

@@ -97,6 +97,26 @@ QtObject {
         })
     }
 
+    // done(automations): or null when the server did not say.
+    function fetchAutomations(done) {
+        request("GET", "/automations", undefined, function (status, data) {
+            done(status === 200 && data && data.automations ? data.automations : null)
+        })
+    }
+
+    // done(message): what Wony says back.
+    function switchAutomation(id, enabled, done) {
+        request("POST", "/automations/" + id, { enabled: enabled }, function (status, data) {
+            done(status === 200 && data ? data.message : _detail(status, data))
+        })
+    }
+
+    function runAutomation(id, done) {
+        request("POST", "/automations/" + id + "/run", undefined, function (status, data) {
+            done(status === 200 && data ? data.message : _detail(status, data))
+        })
+    }
+
     // done({ data, error }): error is null when data is present.
     function fetchPanel(key, done) {
         request("GET", "/panel/" + key, undefined, function (status, data) {

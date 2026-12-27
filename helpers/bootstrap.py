@@ -360,6 +360,14 @@ def _start_triggers(quiet: bool) -> None:
             print("[triggers] Watching for things worth mentioning.")
     except Exception:
         pass
+    try:
+        from helpers import automations
+
+        automations.sync()
+    except Exception as e:
+        from helpers.logger import logger
+
+        logger.log_error(str(e), "automations.sync")
 
 
 def _start_telegram(quiet: bool) -> None:

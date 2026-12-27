@@ -127,7 +127,8 @@ Assistant.
 to Spotify.
 
 **Macros** holds every routine you have as a tile (tap to run it), plus a row
-of quick timers (1/5/10/15/30/60 minutes).
+of quick timers (1/5/10/15/30/60 minutes). Once you have automations, a button
+above the tiles opens them.
 
 The **gear** icon in the header opens **Settings**, **Accounts**, **About me** and **Sleep**
 as a System view — see below.
@@ -182,7 +183,8 @@ Ask Wony to keep an eye on something, on Telegram or in `./wony.sh text`: _"tell
 me when the washer is done"_, _"tell me if the garage stays open for 10
 minutes"_, _"warn me when there is less than 5 GB free"_, _"tell me if it will
 rain tomorrow"_, _"tell me when tickets go on sale on shop.example/concert"_. It
-can watch a Home Assistant device, this device's disks, the weather, and a public
+can watch a Home Assistant device or who is home, this device's disks, the
+weather, new mail, a coming event, and a public
 web page (one that shows its text without scripts). Each watch speaks once and
 ends; say _"every time"_ to keep it. _"What are you watching for"_ lists them and
 _"stop watching the garage"_ removes one; the bell lists them too, each with a
@@ -212,6 +214,28 @@ Errands use the stronger model of your AI service (Claude's Sonnet or Gemini's
 Pro, without asking), so one costs noticeably more than an everyday answer; each
 shows its cost. With Ollama they use your local model. With **Keep my email and
 calendar from the AI** on, they can't use your mail or calendar.
+
+### Automations
+
+Wony can also *do* something when something happens: _"when the washer is done
+after 22:00, turn off the kitchen light"_, _"when mail from the landlord
+arrives, add it to my tasks"_, _"when I get home, run my evening routine"_. Ask
+on Telegram or in `./wony.sh text`; it reads the condition and the action back
+and waits for your yes.
+
+A device, someone getting home or leaving, new mail, an event about to start, the
+weather, this device's disks or a web page can set one off, within the hours and
+days you name. Something that can be written out now, like a light off, is saved
+as the exact command and runs without your AI. Something that needs judgment is
+carried out by your everyday AI model each time, and asks before it changes
+anything, as an errand does.
+
+The **Automations** button on **Macros** lists them with a switch, when each last
+ran and **Run now**. To remove one, ask: _"remove the washer automation"_. One
+that runs more than 20 times in a day switches itself off and tells you. Devices
+are checked every 10 seconds, so a light that must come on the moment you walk in
+is better set up in Home Assistant itself. They keep running while the screen
+sleeps.
 
 ### About me
 
@@ -550,7 +574,7 @@ out if the device is short on it.
 
 ## Privacy
 
-Conversations, remembered facts, lists, reminders, watches, errands and the Smart home map (the
+Conversations, remembered facts, lists, reminders, watches, automations, errands and the Smart home map (the
 picture, shrunk and stripped of its camera data and location, and where your
 devices sit on it) live in `wony.db` in this folder. The panel has no button to clear it. To start clean, stop Wony and delete
 `wony.db`, `cache.json` (the Spotify sign-in) and the files in `logs/`; they are

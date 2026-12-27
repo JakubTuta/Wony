@@ -13,6 +13,10 @@ Item {
     // No timers without the scheduler; the routines then take the whole screen.
     readonly property bool hasTimers: Wony.panels === null || Wony.panels.indexOf("reminders") !== -1
 
+    signal openAutomations()
+
+    Component.onCompleted: Live.refreshAutomations()
+
     function startTimer(minutes) {
         var text = minutes + " minute timer"
         Api.invokeJob("add_reminder", { when: "in " + minutes + " minutes", text: text }, function () {
@@ -28,6 +32,18 @@ Item {
         font.pixelSize: 15
         font.weight: Font.DemiBold
         font.letterSpacing: 1.5
+    }
+
+    TextButton {
+        objectName: "automationsButton"
+        visible: Live.automations.length > 0
+        anchors.right: parent.right
+        anchors.verticalCenter: routinesLabel.verticalCenter
+        implicitHeight: 40
+        text: "Automations (" + Live.automations.length + ")"
+        textSize: 17
+        hPad: 18
+        onClicked: root.openAutomations()
     }
 
     Item {

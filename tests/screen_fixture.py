@@ -172,6 +172,8 @@ def build_fixture_app(origin: str = "") -> FastAPI:
         "triggers": {"event_soon": True, "new_email": False, "new_event": False},
         # Background errands: none, so the header has no button for them.
         "errands": [],
+        # Automations: none, so the Routines screen has no button for them.
+        "automations": [],
         # The Smart home map: None until a picture is chosen.
         "map": None,
         "pictures": [
@@ -231,6 +233,22 @@ def build_fixture_app(origin: str = "") -> FastAPI:
         for errand in state["errands"]:
             errand["questions"] = [q for q in errand["questions"] if q["id"] != approval_id]
         return {"message": "OK, doing it."}
+
+    @app.get("/api/automations")
+    def automations() -> dict:
+        return {"automations": state["automations"]}
+
+    @app.post("/api/automations/{automation_id}")
+    def switch_automation(automation_id: str, body: dict) -> dict:
+        state["posted"].append(("automation", {"id": automation_id, **body}))
+        for automation in state["automations"]:
+            automation["enabled"] = body["enabled"]
+        return {"message": "Switched off."}
+
+    @app.post("/api/automations/{automation_id}/run")
+    def run_automation(automation_id: str) -> dict:
+        state["posted"].append(("automation-run", automation_id))
+        return {"message": "Done."}
 
     @app.get("/api/sleep")
     def sleep_status() -> dict:

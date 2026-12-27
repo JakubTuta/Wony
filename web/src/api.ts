@@ -416,6 +416,43 @@ export async function stopErrand(id: number): Promise<void> {
   await fetch(`${BASE}/errands/${id}/stop`, { method: 'POST' }).catch(() => {});
 }
 
+export interface Automation {
+  id: string;
+  when: string;
+  does: string;
+  enabled: boolean;
+  last_run: string;
+  last_result: string;
+}
+
+/** Null when the list could not be read. */
+export async function fetchAutomations(): Promise<Automation[] | null> {
+  try {
+    const res = await fetch(`${BASE}/automations`);
+    if (!res.ok) return null;
+    return (await res.json()).automations ?? [];
+  } catch {
+    return null;
+  }
+}
+
+async function automationRequest(path: string, body?: unknown): Promise<string> {
+  try {
+    const res = await fetch(`${BASE}/automations/${path}`, {
+      method: 'POST',
+      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    return (await res.json()).message ?? '';
+  } catch {
+    return 'Wony did not answer.';
+  }
+}
+
+export const switchAutomation = (id: string, enabled: boolean) => automationRequest(id, { enabled });
+
+export const runAutomation = (id: string) => automationRequest(`${id}/run`);
+
 export async function answerErrand(approvalId: number, approve: boolean): Promise<void> {
   await fetch(`${BASE}/approvals/${approvalId}`, {
     method: 'POST',

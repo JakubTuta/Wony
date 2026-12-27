@@ -1,9 +1,10 @@
-"""Conditions the user asked to be told about: "tell me when the washer is done".
+"""Conditions the user asked about: "tell me when the washer is done".
 
-Each watch is one row. helpers/triggers.py runs every row as a trigger, so they
-share its thread, its manners (nothing interrupts a running turn) and its
-delivery. A watch speaks when its condition *becomes* true, and remembers that it
-did only once the message has gone out. Nothing here calls a model.
+Each watch is one row. A watch that only tells is run by helpers/triggers.py, so
+it shares that thread, its manners (nothing interrupts a running turn) and its
+delivery; one that also *does* something ("do") is run by
+helpers/automations.py. A watch speaks when its condition *becomes* true, and
+remembers that it did only once that has gone out. Nothing here calls a model.
 """
 import hashlib
 import importlib
@@ -15,7 +16,10 @@ from helpers import edition
 
 # A panel runs on mains power, so it has no battery to watch.
 KINDS = tuple(
-    kind for kind in ("home_device", "battery", "disk_space", "temperature", "rain", "web_page")
+    kind for kind in (
+        "home_device", "battery", "disk_space", "temperature", "rain", "web_page",
+        "person", "new_mail", "event_soon",
+    )
     if kind != "battery" or edition.is_pc()
 )
 
@@ -27,6 +31,9 @@ _CONDITIONS: typing.Dict[str, typing.Tuple[str, ...]] = {
     "temperature": ("below", "above"),
     "rain": ("above",),
     "web_page": ("changes", "contains", "missing"),
+    "person": ("arrives", "leaves"),
+    "new_mail": ("arrives",),
+    "event_soon": ("starts",),
 }
 
 # Seconds between looks. Web pages and forecasts are other people's servers.
@@ -37,9 +44,21 @@ _INTERVALS: typing.Dict[str, float] = {
     "temperature": 900.0,
     "rain": 3600.0,
     "web_page": 1800.0,
+    "person": 60.0,
+    "new_mail": 180.0,
+    "event_soon": 60.0,
 }
 
-_DEFAULT_VALUES = {"battery": "20", "disk_space": "10", "rain": "50"}
+# Things that happen once each, rather than a state that holds: every new one is
+# news, so what has been dealt with is kept by id.
+_HAPPENINGS = ("new_mail", "event_soon")
+# What other people wrote is in the fact: said fenced, and kept from the AI with
+# the rest of the mail and calendar when the user asks for that.
+_OTHERS_WORDS = {"new_mail": ("gmail", "outlook"), "event_soon": ("calendar", "outlook_calendar")}
+_KEPT_IDS = 500
+_MAX_NAMED = 5
+
+_DEFAULT_VALUES = {"battery": "20", "disk_space": "10", "rain": "50", "event_soon": "10"}
 # A page with less text than this is built by scripts, which a plain request
 # does not run, so a change to it would never be seen.
 _MIN_PAGE_CHARS = 200
@@ -82,13 +101,14 @@ def _save(watch: typing.Dict) -> None:
     save_watch(watch["id"], watch)
 
 
-def _update(watch: typing.Dict) -> None:
+def update(watch: typing.Dict) -> None:
+    """Save a watch that is still there."""
     from helpers.memory_db import update_watch
 
     update_watch(watch["id"], watch)
 
 
-def _delete(watch_id: str) -> None:
+def delete(watch_id: str) -> None:
     from helpers.memory_db import delete_watch
 
     delete_watch(watch_id)
@@ -102,12 +122,75 @@ def _find(watch_id: str) -> typing.Optional[typing.Dict]:
 # ------------------------------------------------------------------ changes by the user
 
 
+def telling() -> typing.List[typing.Dict]:
+    """The watches that only tell; the others are automations."""
+    return [w for w in all_watches() if not w.get("do")]
+
+
+def default_condition(kind: str) -> str:
+    return _CONDITIONS.get(kind, ("",))[0]
+
+
+def default_value(kind: str) -> str:
+    return _DEFAULT_VALUES.get(kind, "")
+
+
+def clock_time(text: str) -> str:
+    """"22", "7:30" or "22:00" as "HH:MM", "" for nothing. Raises Problem."""
+    said = str(text or "").strip()
+    if not said:
+        return ""
+    hours, _, minutes = said.replace(".", ":").partition(":")
+    try:
+        hour, minute = int(hours), int(minutes or 0)
+    except ValueError:
+        hour, minute = -1, -1
+    if not (0 <= hour < 24 and 0 <= minute < 60):
+        raise Problem(f"'{text}' is not a time of day I understand; say it like 22:00.")
+    return f"{hour:02d}:{minute:02d}"
+
+
+_DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+
+
+def week_days(text: str) -> typing.List[int]:
+    """"mon,tue", "weekdays" or "weekends" as day numbers, [] for every day."""
+    said = str(text or "").strip().lower()
+    if not said or said in ("every day", "daily", "all"):
+        return []
+    if said == "weekdays":
+        return [0, 1, 2, 3, 4]
+    if said in ("weekends", "weekend"):
+        return [5, 6]
+    found = []
+    for word in said.replace(" and ", ",").replace(" ", ",").split(","):
+        if not word:
+            continue
+        if word[:3] not in _DAYS:
+            raise Problem(f"'{word}' is not a day of the week.")
+        found.append(_DAYS.index(word[:3]))
+    return sorted(set(found))
+
+
+def in_window(watch: typing.Dict, now: datetime) -> bool:
+    """Whether `now` is a time and day this watch acts on. A window may run past
+    midnight: after 22:00 and before 06:00 is the night."""
+    if watch.get("days") and now.weekday() not in watch["days"]:
+        return False
+    after, before, at = watch.get("after", ""), watch.get("before", ""), f"{now:%H:%M}"
+    if after and before and after > before:
+        return at >= after or at < before
+    return (not after or at >= after) and (not before or at < before)
+
+
 def add(
     kind: str, target: str = "", condition: str = "", value: str = "",
-    for_minutes: int = 0, repeat: bool = False,
+    for_minutes: int = 0, repeat: bool = False, after: str = "", before: str = "",
+    days: str = "", do: typing.Optional[typing.Dict] = None,
 ) -> typing.Tuple[typing.Dict, str]:
     """Set up a watch. Returns it, and how things stand right now if the
-    condition already holds (else ""). Raises Problem."""
+    condition already holds (else ""). do: what it also does, which makes it an
+    automation (helpers/automations.py). Raises Problem."""
     if kind not in KINDS:
         raise Problem(f"I can watch these: {', '.join(KINDS)}.")
     condition = condition or _CONDITIONS[kind][0]
@@ -128,7 +211,30 @@ def add(
         "created": datetime.now().isoformat(timespec="seconds"),
         "state": {},
     }
+    if after or before or days:
+        watch.update(after=clock_time(after), before=clock_time(before), days=week_days(days))
+    if do:
+        watch.update(do=do, enabled=True)
     _prepare(watch)
+    already = start_from_now(watch)
+    _save(watch)
+    return watch, already
+
+
+def start_from_now(watch: typing.Dict) -> str:
+    """Note how things stand, so that only what happens from here on counts.
+    Returns how they stand if the condition already holds, else "". Raises
+    Problem."""
+    if watch["kind"] in _HAPPENINGS:
+        # Mail already there is not news; a meeting already close still is.
+        try:
+            watch["ids"] = [i for i, _fact in _happened(watch)] if watch["kind"] == "new_mail" else []
+        except Problem:
+            raise
+        except Exception as e:
+            raise Problem(f"I couldn't read it just now: {e}") from e
+        return ""
+    watch["state"] = {}
     try:
         reading = _read(watch)
     except Problem:
@@ -147,10 +253,9 @@ def add(
         if not watch["for_minutes"]:
             state["told"], already = True, reading.now
     watch["state"] = state
-    if kind == "rain" and not watch["repeat"]:
+    if watch["kind"] == "rain" and not watch["repeat"]:
         watch["date"] = reading.period  # "tomorrow" means that day, not every next one
-    _save(watch)
-    return watch, already
+    return already
 
 
 def remove(id_or_text: str) -> typing.List[typing.Dict]:
@@ -158,12 +263,12 @@ def remove(id_or_text: str) -> typing.List[typing.Dict]:
     needle = (id_or_text or "").strip().lower()
     if not needle:
         return []
-    watches = all_watches()
+    watches = telling()
     if needle not in ("all", "everything"):
         exact = [w for w in watches if w["id"] == needle]
         watches = exact or [w for w in watches if needle in describe(w).lower()]
     for watch in watches:
-        _delete(watch["id"])
+        delete(watch["id"])
     return watches
 
 
@@ -178,6 +283,17 @@ def describe(watch: typing.Dict) -> str:
     words = {"is": "is", "is_not": "is not", "above": "goes above", "below": "drops below"}
     if kind == "home_device":
         text = f"{name} changes" if condition == "changes" else f"{name} {words[condition]} {value}"
+    elif kind == "person":
+        text = f"{name} {'gets home' if condition == 'arrives' else 'leaves home'}"
+    elif kind == "new_mail":
+        text = "new mail arrives"
+        if watch.get("target"):
+            text += f" from {watch['target']}"
+        if value:
+            text += f" about '{value}'"
+    elif kind == "event_soon":
+        what = f"'{watch['target']}'" if watch.get("target") else "an event"
+        text = f"{what} starts in {value} minutes"
     elif kind == "battery":
         text = f"the battery {words[condition]} {value}%"
     elif kind == "disk_space":
@@ -194,6 +310,14 @@ def describe(watch: typing.Dict) -> str:
         text = f"'{value}' {verb} {watch['target']}"
     if watch.get("for_minutes"):
         text += f" for {watch['for_minutes']} minutes"
+    if watch.get("after") and watch.get("before"):
+        text += f", between {watch['after']} and {watch['before']}"
+    elif watch.get("after"):
+        text += f", after {watch['after']}"
+    elif watch.get("before"):
+        text += f", before {watch['before']}"
+    if watch.get("days"):
+        text += f", on {', '.join(_DAYS[d].title() for d in watch['days'])}"
     return text
 
 
@@ -211,14 +335,16 @@ def poll(watch_id: str, now: typing.Optional[datetime] = None) -> typing.Optiona
     watch = _find(watch_id)
     if watch is None or not _switched_on(watch["kind"]):
         return None
+    now = now or datetime.now()
+    if watch["kind"] in _HAPPENINGS:
+        return _poll_happenings(watch, now)
     try:
         reading = _read(watch)
     except _Over:
-        _delete(watch_id)
+        delete(watch_id)
         return None
     if reading is None:
         return None
-    now = now or datetime.now()
     before = watch.get("state") or {}
     state = dict(before)
     if reading.period != state.get("period", ""):
@@ -236,29 +362,56 @@ def poll(watch_id: str, now: typing.Optional[datetime] = None) -> typing.Optiona
             done = {**state, "told": True}
             if watch["condition"] == "changes":
                 done = {"period": reading.period, "seen": reading.seen}
+            if not in_window(watch, now):
+                # It happened outside the hours asked for: not to be done later.
+                watch["state"] = done
+                update(watch)
+                return None
             _pending[watch_id] = done
             if state != before:
                 watch["state"] = state
-                _update(watch)
+                update(watch)
             return reading.fact
 
     if state != before:
         watch["state"] = state
-        _update(watch)
+        update(watch)
     return None
 
 
+def _poll_happenings(watch: typing.Dict, now: datetime) -> typing.Optional[str]:
+    found = _happened(watch)
+    if not found:
+        return None
+    ids = [i for i, _fact in found]
+    facts = [fact for _i, fact in found if fact]
+    if not facts or not in_window(watch, now):
+        _remember(watch, ids)
+        return None
+    if len(facts) > _MAX_NAMED:
+        facts[_MAX_NAMED:] = [f"And {len(facts) - _MAX_NAMED} more."]
+    _pending[watch["id"]] = {"ids": ids}
+    return " ".join(facts)
+
+
+def _remember(watch: typing.Dict, ids: typing.List[str]) -> None:
+    watch["ids"] = (watch.get("ids", []) + ids)[-_KEPT_IDS:]
+    update(watch)
+
+
 def delivered(watch_id: str) -> None:
-    """The sentence from poll() was said."""
+    """The sentence from poll() was said, or acted on."""
     done = _pending.pop(watch_id, None)
     watch = _find(watch_id)
     if done is None or watch is None:
         return
     if not watch.get("repeat"):
-        _delete(watch_id)
-        return
-    watch["state"] = done
-    _update(watch)
+        delete(watch_id)
+    elif watch["kind"] in _HAPPENINGS:
+        _remember(watch, done["ids"])
+    else:
+        watch["state"] = done
+        update(watch)
 
 
 class _Delivery:
@@ -282,17 +435,31 @@ def triggers() -> typing.List[typing.Any]:
             interval=_INTERVALS.get(watch["kind"], 900.0),
             cooldown=0.0,
             watermark=_Delivery(watch["id"]),  # type: ignore[arg-type]
+            trusted=watch["kind"] not in _OTHERS_WORDS,
+            reads=_OTHERS_WORDS.get(watch["kind"], ()),
             asked=True,
         )
-        for watch in all_watches()
+        for watch in telling()
     ]
+
+
+def interval(watch: typing.Dict) -> float:
+    return _INTERVALS.get(watch["kind"], 900.0)
+
+
+def others_words(watch: typing.Dict) -> typing.Tuple[str, ...]:
+    """The modules whose text this watch's facts quote, () when it is only Wony's."""
+    return _OTHERS_WORDS.get(watch["kind"], ("web",) if watch["kind"] == "web_page" else ())
 
 
 # ------------------------------------------------------------------ readers
 
 
 # The panel reads a page without the web feature (helpers/pages.py).
-_NEEDS = edition.pick({"home_device": "home_assistant", "web_page": "web"}, {"home_device": "home_assistant"})
+_NEEDS = edition.pick(
+    {"home_device": "home_assistant", "person": "home_assistant", "web_page": "web"},
+    {"home_device": "home_assistant", "person": "home_assistant"},
+)
 
 
 def _switched_on(kind: str) -> bool:
@@ -327,16 +494,33 @@ def _prepare(watch: typing.Dict) -> None:
     if condition in ("is", "is_not", "contains", "missing") and not watch["value"]:
         raise Problem("What value or text should I look for?")
 
-    if kind == "home_device":
-        _need("home_assistant", "a device")
+    if kind in ("home_device", "person"):
+        _need("home_assistant", "a device" if kind == "home_device" else "who is home")
         home = importlib.import_module("modules.home_assistant")
-        found = home._matches(home._fetch_index(), watch["target"]) if watch["target"] else []
+        entities = home._fetch_index()
+        if kind == "person":
+            entities = [e for e in entities if e.domain in ("person", "device_tracker")]
+            # A person stands for their phone's tracker: ask about one, not both.
+            people = [e for e in home._matches(entities, watch["target"]) if e.domain == "person"]
+            entities = people or entities
+        found = home._matches(entities, watch["target"]) if watch["target"] else []
         if not found:
             raise Problem(f"I found no device called '{watch['target']}'.")
         if len(found) > 1:
             names = ", ".join(f"{e.name} ({e.entity_id})" for e in found[:8])
             raise Problem(f"Several match '{watch['target']}': {names}. Which one?")
         watch["target"], watch["name"] = found[0].entity_id, found[0].name
+    elif kind == "new_mail":
+        from helpers import mail_core
+
+        if not mail_core.services():
+            raise Problem("Watching for mail needs Gmail or Outlook switched on and signed in.")
+    elif kind == "event_soon":
+        from helpers import calendar_core
+
+        if not calendar_core.services():
+            raise Problem("Watching for events needs a calendar switched on and signed in.")
+        _number(watch["value"])
     elif kind == "rain":
         watch["target"] = "today" if "today" in watch["target"].lower() else "tomorrow"
         watch["name"] = watch["target"]
@@ -358,6 +542,7 @@ def _compare(condition: str, actual: float, wanted: float) -> bool:
 
 def _read(watch: typing.Dict) -> typing.Optional[Reading]:
     reader = {
+        "person": _read_person,
         "home_device": _read_device, "battery": _read_battery, "disk_space": _read_disk,
         "temperature": _read_temperature, "rain": _read_rain, "web_page": _read_page,
     }[watch["kind"]]
@@ -389,6 +574,60 @@ def _read_device(watch: typing.Dict) -> typing.Optional[Reading]:
     else:
         fact = f"{name} is now {said}."
     return Reading(met, fact, f"{name} is {entity.reading()}", seen=state)
+
+
+def _read_person(watch: typing.Dict) -> typing.Optional[Reading]:
+    home = importlib.import_module("modules.home_assistant")
+    entity = next((e for e in home._fetch_index() if e.entity_id == watch["target"]), None)
+    if entity is None or entity.state in ("unavailable", "unknown", ""):
+        return None
+    at_home = entity.state.lower() == "home"
+    name = watch.get("name") or entity.name
+    now = f"{name} is {'at home' if at_home else 'away'}"
+    if watch["condition"] == "arrives":
+        return Reading(at_home, f"{name} got home.", now)
+    return Reading(not at_home, f"{name} left home.", now)
+
+
+def _happened(watch: typing.Dict) -> typing.List[typing.Tuple[str, str]]:
+    """(id, sentence) for what it has not dealt with: new mail, "" for the mail
+    this watch is not about so it is not read again, or a coming event."""
+    seen = set(watch.get("ids", []))
+    wanted = watch.get("target", "").lower()
+    if watch["kind"] == "new_mail":
+        from helpers import mail_core
+
+        about = watch.get("value", "").lower()
+        found = []
+        for core in mail_core.services():
+            for mail in core.new_messages(seen):
+                sentence = ""
+                if wanted in mail.sender.lower() and about in mail.subject.lower():
+                    sender = mail.sender.split("<")[0].strip() or mail.sender.strip() or "someone"
+                    sentence = f"Mail from {sender}: '{mail.subject.strip() or '(no subject)'}'."
+                found.append((mail.id, sentence))
+        return found
+
+    from helpers import calendar_core
+    from helpers.timeutil import now_local
+
+    now = now_local()
+    ahead = timedelta(minutes=_number(watch["value"]))
+    found = []
+    for event in calendar_core.agenda_all(days=2).get("events", []):
+        if event.get("all_day") or event.get("declined") or wanted not in str(event.get("title", "")).lower():
+            continue
+        try:
+            start = datetime.fromisoformat(str(event["start"]))
+        except (KeyError, ValueError):
+            continue
+        if start.tzinfo is None:
+            start = start.replace(tzinfo=now.tzinfo)
+        key = f"{event.get('id') or event['title']}@{start.isoformat()}"
+        if now <= start <= now + ahead and key not in seen:
+            minutes = max(1, round((start - now).total_seconds() / 60))
+            found.append((key, f"'{event['title']}' starts in {minutes} minutes."))
+    return found
 
 
 def _read_battery(watch: typing.Dict) -> Reading:

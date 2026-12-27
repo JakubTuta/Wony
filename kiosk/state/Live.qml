@@ -33,6 +33,20 @@ QtObject {
         })
     }
 
+    // Automations: the Routines screen's button and the sheet behind it.
+    property var automations: []
+    property string _automations: "[]"
+
+    function refreshAutomations() {
+        Api.fetchAutomations(function (found) {
+            var json = JSON.stringify(found)
+            if (found === null || json === live._automations)
+                return
+            live._automations = json
+            live.automations = found
+        })
+    }
+
     property Timer _errandTimer: Timer {
         interval: 15000
         repeat: true

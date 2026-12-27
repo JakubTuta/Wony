@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { fetchPanel, invokeJob } from '../api';
 import type { Reminder, RemindersPanel, RoutinesPanel } from '../api';
 import { useWony } from '../lib/wonyContext';
-import { CARD } from '../components/ui';
+import { CARD, SectionLabel } from '../components/ui';
+import { Automations } from './Automations';
 
 function scheduleFor(name: string, reminders: Reminder[]): string | null {
   const match = reminders.find(
@@ -76,7 +77,11 @@ export function Macros() {
   };
 
   return (
-    <div className="px-8 pb-10 grid gap-3 items-start" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))' }}>
+    <>
+    <div className="px-8 pb-3">
+      <SectionLabel>Routines</SectionLabel>
+    </div>
+    <div className="px-8 pb-8 grid gap-3 items-start" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))' }}>
       {items.map((routine) => {
         const schedule = hasReminders ? scheduleFor(routine.name, reminders) : null;
         const editing = editingName === routine.name;
@@ -158,5 +163,7 @@ export function Macros() {
         </button>
       </div>
     </div>
+    <Automations />
+    </>
   );
 }

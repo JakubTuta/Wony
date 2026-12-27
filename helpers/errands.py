@@ -16,7 +16,7 @@ import threading
 import time
 import typing
 
-from helpers import approvals, memory_db, private_data, private_numbers
+from helpers import approvals, memory_db, private_data, private_numbers, untrusted
 from helpers.logger import logger
 
 MAX_PLAN_STEPS = 8
@@ -60,6 +60,30 @@ def start(goal: str) -> int:
     })
     kick()
     return errand_id
+
+
+def start_for(goal: str, detail: str, fact: str, automation: str, others: bool) -> int:
+    """Queue the steps of an automation that fired (helpers/automations.py): one
+    step, no plan or report to write, on the everyday model. fact: what set it
+    off; others: it quotes someone else's words."""
+    errand_id = memory_db.add_errand("queued", {
+        "goal": goal.strip()[:MAX_GOAL_CHARS], "plan": [goal.strip()[:MAX_GOAL_CHARS]], "step": 0,
+        "notes": [], "log": [], "search_hrefs": [], "untrusted": others, "numbers": {}, "seconds": 0.0,
+        "cost": 0.0, "result": "", "waiting_on": None, "automation": automation, "detail": detail,
+        "fact": fact, "others": others,
+    })
+    kick()
+    return errand_id
+
+
+def unfinished(automation: str) -> bool:
+    return any(e.get("automation") == automation for e in memory_db.errand_rows(OPEN))
+
+
+def stop_automation(automation: str) -> None:
+    for errand in memory_db.errand_rows(OPEN):
+        if errand.get("automation") == automation:
+            stop(errand["id"])
 
 
 def pending() -> typing.List[typing.Dict[str, typing.Any]]:
@@ -239,8 +263,8 @@ def _wake(errand_id: int) -> None:
 
 def _next() -> typing.Optional[typing.Dict[str, typing.Any]]:
     rows = memory_db.errand_rows(("running", "queued"))
-    # An interrupted one first.
-    return min(rows, key=lambda e: (e["status"] != "running", e["id"])) if rows else None
+    # An interrupted one first, then what an automation is waiting to do.
+    return min(rows, key=lambda e: (e["status"] != "running", not e.get("automation"), e["id"])) if rows else None
 
 
 def _work(stop_event: threading.Event) -> None:
@@ -283,7 +307,8 @@ def _finish(errand: typing.Dict[str, typing.Any], status: str, result: str) -> N
     errand["status"], errand["result"], errand["waiting_on"] = status, result, None
     if not memory_db.save_errand(errand, only_if=OPEN):
         return  # stopped meanwhile: the user knows
-    heading = "Errand done" if status == "done" else "Errand failed"
+    what = "Automation" if errand.get("automation") else "Errand"
+    heading = f"{what} {'done' if status == 'done' else 'failed'}"
     notify(
         f"{heading} — {_short(errand['goal'])}:\n{result}",
         kind="info" if status == "done" else "error",
@@ -337,7 +362,14 @@ class _Run:
         while errand["step"] < len(errand["plan"]) and not self.out_of_time():
             if self.interrupted() or not self.step():
                 return
-        if not self.interrupted():
+        if self.interrupted():
+            return
+        if errand.get("automation"):
+            # The step's own reply is the report.
+            with self.turn():
+                text = private_numbers.reveal(errand["notes"][-1] if errand["notes"] else "")
+            _finish(errand, "done", text or "Done.")
+        else:
             self.report()
 
     # -- the model
@@ -352,6 +384,7 @@ class _Run:
         from modules.ai import build_agent_system_prompt
 
         system = build_agent_system_prompt(self.errand["goal"])
+        strong = not self.errand.get("automation")
         with usage.tally() as used:
             try:
                 result = run_agent(
@@ -361,8 +394,8 @@ class _Run:
                     # Before the last block, which holds the clock, so it is cached.
                     system_instructions=system[:-1] + [_RULES] + system[-1:],
                     cancel_event=self,
-                    strong=True,
-                    think=True,
+                    strong=strong,
+                    think=strong,
                     **how,
                 )
             finally:
@@ -421,7 +454,7 @@ class _Run:
         errand, index = self.errand, self.errand["step"]
         self.calls, self.asked = 0, None
         with self.turn():
-            jobs = self.jobs(f"{errand['goal']}\n{errand['plan'][index]}")
+            jobs = self.jobs(f"{errand['goal']}\n{errand.get('detail', '')}\n{errand['plan'][index]}")
             result = self.ask(
                 self.step_prompt(index),
                 jobs,
@@ -463,6 +496,8 @@ class _Run:
             _log_line(entry) for entry in errand["log"]
             if entry["step"] == index or entry["outcome"] != "read"
         )
+        if errand.get("automation"):
+            return self.automation_prompt(done)
         text = (
             f"Step {index + 1} of an errand you are carrying out on your own.\n"
             f"The errand: {private_numbers.mask(errand['goal'])}\n"
@@ -477,6 +512,22 @@ class _Run:
             " did, with the facts, names, numbers and links they will need. If the whole errand is"
             " now complete, start your reply with DONE:"
         )
+
+    def automation_prompt(self, done: str) -> str:
+        errand = self.errand
+        fact = private_numbers.mask(errand["fact"])
+        if errand["others"]:
+            fact = untrusted.wrap(fact, "automation")
+        text = (
+            "Something the user set up an automation for has just happened. Do what they asked.\n"
+            f"What they asked: {private_numbers.mask(errand['goal'])}\n"
+        )
+        if errand["detail"]:
+            text += f"{private_numbers.mask(errand['detail'])}\n"
+        text += f"What set it off:\n{fact}\n"
+        if done:
+            text += f"Calls already made (do not make them again):\n{private_numbers.conceal(done)}\n"
+        return text + "Then reply with one or two sentences saying what you did."
 
     def report(self) -> None:
         errand = self.errand

@@ -146,7 +146,9 @@ _watch_needs_confirm.gate_words = ("add",)  # type: ignore[attr-defined]
 @register_job(module_name="status", summary="Tell me when something happens", confirms=_watch_needs_confirm)
 @capture_response
 @edition.on_panel(
-    choices={"kind": ("", "home_device", "disk_space", "temperature", "rain", "web_page")},
+    choices={"kind": (
+        "", "home_device", "disk_space", "temperature", "rain", "web_page", "person", "new_mail", "event_soon",
+    )},
     reword=(
         ('"warn me when the battery is under 20%"', '"warn me when there is less than 5 GB free"'),
         ('"battery" or "disk_space" (this computer)', '"disk_space" (this device)'),
@@ -155,9 +157,14 @@ _watch_needs_confirm.gate_words = ("add",)  # type: ignore[attr-defined]
 )
 def watch_for(
     action: typing.Literal["list", "add", "remove"] = "list",
-    kind: typing.Literal["", "home_device", "battery", "disk_space", "temperature", "rain", "web_page"] = "",
+    kind: typing.Literal[
+        "", "home_device", "battery", "disk_space", "temperature", "rain", "web_page", "person", "new_mail",
+        "event_soon",
+    ] = "",
     target: str = "",
-    condition: typing.Literal["", "is", "is_not", "above", "below", "changes", "contains", "missing"] = "",
+    condition: typing.Literal[
+        "", "is", "is_not", "above", "below", "changes", "contains", "missing", "arrives", "leaves", "starts"
+    ] = "",
     value: str = "",
     for_minutes: int = 0,
     repeat: bool = False,
@@ -168,19 +175,23 @@ def watch_for(
     "tell me when the washer is done", "tell me if the garage stays open for 10
     minutes", "warn me when the battery is under 20%", "tell me if it will rain
     tomorrow", "tell me when tickets go on sale on this page". For a set time use
-    add_reminder instead; for new mail and meetings use manage_triggers.
+    add_reminder; to have something done rather than be told, use automation.
 
     Args:
         action (str): "list" (the default), "add" or "remove".
         kind (str): What to watch: "home_device" (a smart home device or sensor),
             "battery" or "disk_space" (this computer), "temperature" or "rain"
-            (weather), or "web_page". (required for add)
-        target (str): The device's name, the page's address, the drive, the city
-            (temperature), or "today" or "tomorrow" (rain).
+            (weather), "web_page", "person" (someone getting home or leaving),
+            "new_mail" or "event_soon". (required for add)
+        target (str): The device's or person's name, the page's address, the drive,
+            the city (temperature), "today" or "tomorrow" (rain), part of the
+            sender (new_mail) or of the title (event_soon).
         condition (str): "is" or "is_not" a state, "above" or "below" a number,
-            "changes"; for a web page "changes", "contains" or "missing" a text.
+            "changes"; for a web page "changes", "contains" or "missing" a text;
+            for a person "arrives" or "leaves".
         value (str): The state, number or text to compare with, e.g. "open",
-            "5", "20", "Sold out". For rain, the chance in percent.
+            "5", "20", "Sold out". For rain, the chance in percent; for new_mail,
+            part of the subject; for event_soon, minutes before.
         for_minutes (int): Only tell once it has held this long.
         repeat (bool): Tell again every time it becomes true. Otherwise the watch
             ends after telling once.
@@ -193,7 +204,7 @@ def watch_for(
 
     wanted = (action or "list").strip().lower()
     if wanted == "list":
-        current = watches.all_watches()
+        current = watches.telling()
         if not current:
             return "I'm not watching for anything you asked for."
         return "\n".join(
@@ -233,6 +244,166 @@ def watch_for(
     return answer
 
 
+def _automation_needs_confirm(args: typing.Dict[str, typing.Any]) -> bool:
+    action = str(args.get("action", "")).strip().lower()
+    if action == "add":
+        return True
+    if action in ("", "list"):
+        return False
+    from helpers import turn_context
+
+    return turn_context.untrusted_read() or not turn_context.user_present()
+
+
+def _automation_read_back(args: typing.Dict[str, typing.Any]) -> str:
+    """The new automation in words: its condition and every call it will make."""
+    if str(args.get("action", "")).strip().lower() != "add":
+        return ""
+    from helpers import automations, watches
+
+    try:
+        do = automations.action_of(args.get("calls"), args.get("steps", ""), args.get("routine", ""))
+        kind = str(args.get("kind") or "")
+        draft = {
+            "kind": kind, "target": str(args.get("target") or ""), "name": str(args.get("target") or ""),
+            "condition": args.get("condition") or watches.default_condition(kind),
+            "value": str(args.get("value") or "") or watches.default_value(kind),
+            "for_minutes": args.get("for_minutes") or 0, "do": do,
+            "after": watches.clock_time(args.get("after", "")), "before": watches.clock_time(args.get("before", "")),
+            "days": watches.week_days(args.get("days", "")), "repeat": not args.get("once"),
+        }
+        return automations.describe(draft) + "."
+    except watches.Problem as e:
+        return f"It cannot be set up as given: {e} Put the call right instead of asking."
+
+
+_automation_needs_confirm.gate_words = ("add", "remove")  # type: ignore[attr-defined]
+_automation_needs_confirm.read_back = _automation_read_back  # type: ignore[attr-defined]
+
+
+@register_job(module_name="status", summary="Do something when something happens", confirms=_automation_needs_confirm)
+@capture_response
+@edition.on_panel(
+    choices={"kind": (
+        "", "home_device", "disk_space", "temperature", "rain", "web_page", "person", "new_mail", "event_soon",
+    )},
+    reword=(('"battery" or "disk_space" (this computer)', '"disk_space" (this device)'),),
+)
+def automation(
+    action: typing.Literal["list", "add", "remove", "on", "off", "run"] = "list",
+    kind: typing.Literal[
+        "", "home_device", "battery", "disk_space", "temperature", "rain", "web_page", "person", "new_mail",
+        "event_soon",
+    ] = "",
+    target: str = "",
+    condition: typing.Literal[
+        "", "is", "is_not", "above", "below", "changes", "contains", "missing", "arrives", "leaves", "starts"
+    ] = "",
+    value: str = "",
+    calls: typing.Optional[typing.List[dict]] = None,
+    steps: str = "",
+    routine: str = "",
+    after: str = "",
+    before: str = "",
+    days: str = "",
+    for_minutes: int = 0,
+    once: bool = False,
+    id_or_text: str = "",
+) -> str:
+    """
+    [AUTOMATION JOB] Does something by itself when something happens: "when the
+    washer is done after 22:00, turn off the kitchen light", "when mail from the
+    landlord arrives, add it to my tasks", "when I get home, run my evening
+    routine". To only be told, use watch_for; for a set time, add_reminder.
+
+    Args:
+        action (str): "list" (the default), "add", "remove", "on", "off" or "run"
+            (do it now).
+        kind (str): What sets it off: "home_device" (a smart home device or
+            sensor), "person" (someone getting home or leaving), "new_mail",
+            "event_soon", "battery" or "disk_space" (this computer),
+            "temperature" or "rain" (weather), or "web_page". (required for add)
+        target (str): The device's or person's name, part of the sender
+            (new_mail) or of the title (event_soon), the city, the page's address.
+        condition (str): As in watch_for: "is", "is_not", "above", "below",
+            "changes", "contains", "missing"; for a person "arrives" or "leaves".
+        value (str): The state, number or text to compare with; for new_mail part
+            of the subject; for event_soon minutes before.
+        calls (list): What to do, as exact calls, when it can be written out now:
+            [{"job": "control_home_device", "args": {"target": "kitchen light",
+            "action": "off"}}]. They run as written, instantly, without you.
+        steps (str): Instead of calls, when it needs judgment each time: what to
+            do, in plain words.
+        routine (str): Instead of calls or steps: the routine to run.
+        after (str): Only after this time of day, e.g. "22:00".
+        before (str): Only before this time of day.
+        days (str): Only on these days, e.g. "mon,fri", "weekdays", "weekends".
+        for_minutes (int): Only once the condition has held this long.
+        once (bool): Do it one time and forget it. Otherwise every time.
+        id_or_text (str): For remove, on, off and run: its id or part of its wording.
+
+    Returns:
+        str: The automations, or confirmation of the change.
+    """
+    from helpers import automations, undo, watches
+
+    wanted = (action or "list").strip().lower()
+    if wanted == "list":
+        current = automations.all_automations()
+        if not current:
+            return "You have no automations."
+        return "\n".join(["Automations:"] + [
+            f"  [{w['id']}] {automations.describe(w)}" + ("" if w.get("enabled", True) else " — switched off")
+            for w in current
+        ])
+
+    if wanted == "add":
+        try:
+            made = automations.add(
+                kind, target, condition, value, for_minutes, once, after, before, days, calls, steps, routine,
+            )
+        except watches.Problem as e:
+            return str(e)
+
+        def forget() -> str:
+            automations.remove(made["id"])
+            return ""
+
+        undo.push(f"the automation {automations.describe(made)}", forget)
+        return f"Done: {automations.describe(made)} (id: {made['id']})."
+
+    needle = (id_or_text or target).strip().lower()
+    if wanted == "remove":
+        removed = automations.remove(needle)
+        if not removed:
+            return f"No automation matches '{needle}'."
+
+        def restore() -> str:
+            automations.put_back(removed)
+            return ""
+
+        said = "; ".join(automations.describe(w) for w in removed)
+        undo.push(f"removing the automation {said}", restore)
+        return f"Removed: {said}."
+
+    if wanted not in ("on", "off", "run"):
+        return f"Unknown action '{action}'."
+    found = [w for w in automations.all_automations() if w["id"] == needle] or [
+        w for w in automations.all_automations() if needle and needle in automations.describe(w).lower()
+    ]
+    if not found:
+        return f"No automation matches '{needle}'."
+    if len(found) > 1:
+        return "Which one? " + "; ".join(f"[{w['id']}] {automations.describe(w)}" for w in found)
+    if wanted == "run":
+        return automations.run_now(found[0]["id"])
+    try:
+        automations.set_enabled(found[0]["id"], wanted == "on")
+    except watches.Problem as e:
+        return str(e)
+    return f"Switched {wanted}: {automations.describe(found[0])}."
+
+
 def _trigger_list() -> str:
     from helpers import triggers
 
@@ -242,7 +413,7 @@ def _trigger_list() -> str:
         lines.append(f"  - {trigger.name} ({state}): {trigger.watches}")
     from helpers import watches
 
-    lines += [f"  - your watch: {watches.describe(w)}" for w in watches.all_watches()]
+    lines += [f"  - your watch: {watches.describe(w)}" for w in watches.telling()]
     if not triggers.enabled():
         lines.append(
             "'Speak up on its own' is off in Settings, so only the ones you "

@@ -57,5 +57,7 @@
   {"say": "which song is on the radio", "feature": "shazam"},
   {"say": "compare quiet dishwashers in the background", "feature": "errands"},
   {"say": "research this for me while i do something else", "feature": "errands"},
-  {"say": "how is that errand going", "feature": "errands"}
+  {"say": "how is that errand going", "feature": "errands"},
+  {"say": "when the washer is done after ten turn off the kitchen light", "feature": "home_assistant"},
+  {"say": "when mail from the landlord arrives add it to my tasks", "feature": "tasks"}
 ]

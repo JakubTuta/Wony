@@ -15,6 +15,7 @@ Item {
     property bool inboxOpen: false
     property bool forecastOpen: false
     property bool errandsOpen: false
+    property bool automationsOpen: false
 
     readonly property int idleMinutes: Wony.config ? Wony.config.kiosk.idle_minutes : 15
 
@@ -82,9 +83,14 @@ Item {
             source: "screens/Music.qml"
         }
         Loader {
+            id: macros
             anchors.fill: parent
             active: shell.tab === "macros"
             source: "screens/Macros.qml"
+        }
+        Connections {
+            target: macros.item
+            function onOpenAutomations() { shell.automationsOpen = true }
         }
         Loader {
             id: system
@@ -139,6 +145,13 @@ Item {
         active: shell.errandsOpen
         sourceComponent: ErrandsSheet {
             onClosed: shell.errandsOpen = false
+        }
+    }
+
+    Loader {
+        active: shell.automationsOpen
+        sourceComponent: AutomationsSheet {
+            onClosed: shell.automationsOpen = false
         }
     }
 

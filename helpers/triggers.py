@@ -200,7 +200,7 @@ def sync() -> None:
 def _wanted() -> bool:
     from helpers import watches
 
-    return any(is_on(t.name) for t in all_triggers()) or bool(watches.all_watches())
+    return any(is_on(t.name) for t in all_triggers()) or bool(watches.telling())
 
 
 def start() -> bool:

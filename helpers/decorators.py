@@ -55,6 +55,11 @@ def record_tool_outcome(name: str, quiet: bool, ok: bool, one_message: bool = Fa
     _outcomes().append((name, quiet, one_message, ok))
 
 
+def turn_outcomes_ok() -> bool:
+    """False when a tool recorded since begin_tool_outcomes() failed."""
+    return all(ok for _name, _quiet, _one_message, ok in _outcomes())
+
+
 def turn_is_quiet_success() -> bool:
     """True if at least one tool ran this turn and every one was quiet-on-
     success and actually succeeded. False (speak) for zero tool calls, any

@@ -122,7 +122,7 @@ def _facts() -> typing.Dict[str, typing.Any]:
 def _watches() -> typing.Dict[str, typing.Any]:
     from helpers import watches
 
-    return {"watches": [{"id": w["id"], "text": watches.describe(w)} for w in watches.all_watches()]}
+    return {"watches": [{"id": w["id"], "text": watches.describe(w)} for w in watches.telling()]}
 
 
 def _routines() -> typing.Dict[str, typing.Any]:

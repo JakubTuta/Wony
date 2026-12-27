@@ -142,6 +142,7 @@ Both editions serve these routes, with the same bodies, from
 | `POST /api/music/device`               | Pick the Spotify device by name; not a job, so the model never sees it |
 | `GET /api/notifications`, `POST /api/notifications/{id}/ack`, `POST /api/notifications/ack-all` | The bell |
 | `GET /api/errands`, `POST /api/errands/{id}/stop`, `POST /api/approvals/{id}` | Background errands: list, stop, and `{"approve": bool}` to what one asks |
+| `GET /api/automations`, `POST /api/automations/{id}`, `POST /api/automations/{id}/run` | Automations: list, `{"enabled": bool}`, run now |
 | `GET/POST /api/settings`, `POST /api/data/wipe` | Settings the UI may show and write; wiping the data           |
 
 The rest belong to one edition: the PC has `/api/restart`, `/api/capabilities`,
@@ -438,7 +439,8 @@ gate because the UI dialog already confirmed.
 
 `BackgroundJobs` holds two kinds: services that run for as long as Wony does
 (Telegram, the watchers, learning) and tasks the user asked for (`user_task=True`:
-a browsing task, the errand worker). "Stop background jobs" ends only the tasks
+a browsing task, the errand worker). Automations are a service, on the
+`automations` job. "Stop background jobs" ends only the tasks
 (`stop_tasks`) and stops every errand;
 pausing the assistant suspends everything and resumes it.
 
@@ -448,6 +450,15 @@ What the user asked to be told about lives in the `watches` table, and
 wait out the gap between unprompted remarks. A new kind of watch is a reader
 there, returning whether the condition holds; `poll` handles "becomes true",
 "for N minutes" and repeating.
+
+A watch with a `do` is an automation. `helpers/triggers.py` leaves it alone;
+`helpers/automations.py` looks at it every 10 s (devices and people; the rest at
+the watch's own interval), marks it delivered before acting so a restart cannot
+repeat it, and then either runs the saved calls through `agent.run_call` or
+queues a one-step errand on the everyday model (`errands.start_for`). The
+`automation` job always confirms `add`, and `confirm.check` reads the saved calls
+back through the predicate's `read_back`. What set it off is fenced when someone
+else wrote it, and left out while mail or calendar is kept from the AI.
 
 `notify` is where quiet hours apply (`helpers/quiet.py`): anything that is not
 `kind="reminder"` is saved and shown but makes no sound.

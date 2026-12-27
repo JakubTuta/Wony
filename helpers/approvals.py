@@ -23,6 +23,7 @@ def _without(flag: str) -> typing.Callable[[typing.Dict[str, typing.Any]], bool]
 # job -> True (every call only reads), a set of the values of its `action`
 # argument that only read, or a function of the arguments.
 READS: typing.Dict[str, typing.Any] = {
+    "automation": {"list"},
     "browse": True,  # its own rule still asks about a page nobody named
     "calculate": True,
     "check_free_time": True,
