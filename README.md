@@ -113,8 +113,9 @@ change a setting for you, and it never shows your keys.
 
 ### Routines
 
-Say _"good morning"_ and Wony runs your **briefing** — a routine that comes with
-it, and that you own: _"add my shopping list to the briefing"_ rewrites it.
+Say _"good morning"_ or _"brief me"_ and Wony runs your **briefing** — a routine
+that comes with it, and that you own: _"add my shopping list to the briefing"_
+rewrites it. A plain _"hi"_ just gets a hello back.
 
 Make your own: _"save a routine called good night that turns off the lights and
 sets an alarm for seven"_. Then _"run my good night routine"_. A routine is just
