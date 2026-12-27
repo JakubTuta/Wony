@@ -487,6 +487,18 @@ export interface Reminder {
   next_run: string | null;
 }
 
+/** Something Wony remembers about the user; `auto` if it worked it out itself. */
+export interface Fact {
+  key: string;
+  value: string;
+  auto: boolean;
+  updated: string;
+}
+
+export interface FactsPanel {
+  facts: Fact[];
+}
+
 export interface WatchesPanel {
   watches: { id: string; text: string }[];
 }

@@ -144,6 +144,7 @@ class TestPanels(unittest.TestCase):
             "agenda": ("helpers.calendar_core", "agenda_all"),
             "tasks": ("helpers.tasks_core", "tasks_all"),
             "watches": ("helpers.watches", "all_watches"),
+            "facts": ("helpers.memory_db", "all_facts_with_source"),
         }
 
         checked = 0
@@ -225,12 +226,12 @@ class TestPanels(unittest.TestCase):
         try:
             Config._settings.enabled_modules = ["spotify"]
             keys = [p["key"] for p in available()]
-            self.assertEqual(keys, ["weather", "forecast", "music", "music_devices", "accounts", "watches"])
+            self.assertEqual(keys, ["weather", "forecast", "music", "music_devices", "accounts", "watches", "facts"])
 
             # Weather comes with the always-on basics, so it stays.
             Config._settings.enabled_modules = []
             self.assertEqual(
-                [p["key"] for p in available()], ["weather", "forecast", "accounts", "watches"])
+                [p["key"] for p in available()], ["weather", "forecast", "accounts", "watches", "facts"])
         finally:
             Config._settings.enabled_modules = original
 

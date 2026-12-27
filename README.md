@@ -169,6 +169,11 @@ one. They work with **Speak up on its own** off, and use no AI.
 After a timer or reminder goes off, _"remind me again in 10 minutes"_ sets it
 again; the notification also has a **Snooze** button.
 
+### About me
+
+The **About me** page lists what Wony remembers about you, marking what it worked
+out on its own. **Correct** a line that is wrong or **Forget** it.
+
 ### Quiet hours
 
 Set **Settings → Assistant → Quiet hours** (for example `22:00-07:00`) and Wony

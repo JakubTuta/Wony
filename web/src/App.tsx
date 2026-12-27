@@ -8,6 +8,7 @@ import { Dashboard } from './views/Dashboard';
 import { SmartHome } from './views/SmartHome';
 import { Modules } from './views/Modules';
 import { Macros } from './views/Macros';
+import { Memory } from './views/Memory';
 import { Settings } from './views/Settings';
 
 const TITLES: Record<View, [string, string]> = {
@@ -15,6 +16,7 @@ const TITLES: Record<View, [string, string]> = {
   home: ['Smart home', 'Your devices by room, or on a map of your home'],
   modules: ['Features', 'Run any command directly'],
   macros: ['Routines', 'Steps in plain words, run on tap or on a schedule'],
+  memory: ['About me', 'What Wony remembers, to correct or forget'],
   settings: ['Settings', 'Voice, integrations, accounts, and what Wony may do on its own'],
 };
 
@@ -22,7 +24,7 @@ const TITLES: Record<View, [string, string]> = {
 function parseHash(): { view: View; sub: string | null } {
   const raw = location.hash.replace(/^#/, '');
   const [view, sub] = raw.split('/');
-  const known: View[] = ['dashboard', 'home', 'modules', 'macros', 'settings'];
+  const known: View[] = ['dashboard', 'home', 'modules', 'macros', 'memory', 'settings'];
   return {
     view: known.includes(view as View) ? (view as View) : 'dashboard',
     sub: sub ? decodeURIComponent(sub) : null,
@@ -86,6 +88,7 @@ function AppShell() {
           <Modules selectedModule={sub} onSelectModule={(key) => (location.hash = `modules/${encodeURIComponent(key)}`)} />
         )}
         {view === 'macros' && <Macros />}
+        {view === 'memory' && <Memory />}
         {view === 'settings' && <Settings />}
       </main>
 

@@ -151,14 +151,14 @@ export function NotificationsMenu({
           <span className="px-4.5 py-6 text-sm text-muted">Nothing here.</span>
         )}
         {filtered.map((row) => (
-          <div key={row.key} className="grid grid-cols-[auto_1fr] gap-3 px-4.5 py-3.5" style={{ borderBottom: '1px solid var(--color-divider)' }}>
+          <div key={row.key} className="grid grid-cols-[auto_1fr] items-start gap-3 px-4.5 py-3.5" style={{ borderBottom: '1px solid var(--color-divider)' }}>
             <Pill tone={pillTone(row.level)}>
               <span className="uppercase tracking-wide">{row.level}</span>
             </Pill>
             <div className="flex flex-col gap-1 min-w-0">
               <span className="text-sm font-medium leading-snug">{row.message}</span>
               {row.hint && <span className="font-mono text-[11px] text-muted">{row.hint}</span>}
-              <div className="flex items-center gap-2.5 text-xs text-muted">
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted whitespace-nowrap">
                 <span className="font-mono">{row.ts} · {sourceLabel(row.source)}</span>
                 {row.moduleKey && (
                   <button

@@ -3,13 +3,14 @@ import { Bell } from 'lucide-react';
 import { useWony } from '../lib/wonyContext';
 import { NotificationsMenu } from './NotificationsMenu';
 
-export type View = 'dashboard' | 'home' | 'modules' | 'macros' | 'settings';
+export type View = 'dashboard' | 'home' | 'modules' | 'macros' | 'memory' | 'settings';
 
 const NAV: { id: View; label: string }[] = [
   { id: 'dashboard', label: 'Dashboard' },
   { id: 'home', label: 'Smart home' },
   { id: 'modules', label: 'Features' },
   { id: 'macros', label: 'Routines' },
+  { id: 'memory', label: 'About me' },
   { id: 'settings', label: 'Settings' },
 ];
 

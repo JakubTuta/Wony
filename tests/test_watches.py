@@ -215,6 +215,24 @@ class TestQuietHours(_Case):
             self.assertNotIn("silent", sent.call_args[0][0])
 
 
+class TestAboutMe(_Case):
+    def test_a_fact_is_listed_corrected_and_forgotten_by_its_key(self) -> None:
+        from helpers import panels
+        from helpers.profile import Profile
+        from modules.ai import AI
+
+        Profile.set("boss", "Their boss is Ann.", source="auto")
+
+        def listed() -> dict:
+            return {f["key"]: f for f in panels.panel("facts")["facts"]}
+
+        self.assertTrue(listed()["boss"]["auto"])
+        AI.remember(action="save", topic="boss", fact="Their boss is Bob.")
+        self.assertEqual((listed()["boss"]["value"], listed()["boss"]["auto"]), ("Their boss is Bob.", False))
+        AI.remember(action="forget", topic="boss")
+        self.assertNotIn("boss", listed())
+
+
 class TestSnooze(_Case):
     def setUp(self) -> None:
         super().setUp()
