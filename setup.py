@@ -14,8 +14,8 @@ Spotify and Google sign-ins right here. The preferences are the same ones the
 web app's Settings page offers, asked in the page's own words.
 
 Re-run any time to add/remove modules: it reuses an existing venv, keeps your
-.env and config.yaml, pre-marks what you already have, and SKIPS reinstalling
-modules that are already set up — only the newly checked ones get installed.
+.env and config.yaml, pre-marks the features you have switched on, and skips
+installing what is already there.
 
     python setup.py configure
 
@@ -195,11 +195,12 @@ FEATURES = [
     {
         "key": "tasks",
         "label": "Google Tasks",
-        "reqs": [],
+        "reqs": ["google.txt"],
         "module": "tasks",
         "default": False,
         "desc": "Your to-do list with due dates, in your Google account.",
-        "needs": "A Google account (sign in under Settings). Changing tasks stays off until you allow it.",
+        "needs": "The same Google OAuth client file as Gmail — setup asks for it and signs "
+        "you in. Changing tasks stays off until you allow it.",
     },
     {
         "key": "outlook",
@@ -359,7 +360,7 @@ FEATURES = [
         "reqs": [],
         "module": "telegram",
         "default": False,
-        "desc": "Chat with Wony from Telegram, and get timers and reminders there too.",
+        "desc": "Chat with Wony from Telegram, and get timers, reminders and alerts there too.",
         "needs": "A bot token from @BotFather in Telegram. Settings → Telegram then "
         "shows a pairing code to send your bot. Works only while Wony is running "
         "on this computer, and Telegram can see the conversation.",
@@ -405,17 +406,18 @@ PROBE = {
     "calendar": "googleapiclient",
     "drive": "googleapiclient",
     "contacts": "googleapiclient",
+    "tasks": "googleapiclient",
     "outlook": "msal",
     "outlook_calendar": "msal",
     "todo": "msal",
     "onedrive": "msal",
-    "screen": "mss",
+    "screen": "winrt.windows.media.ocr",
     "desktop": "pyautogui",
     "mcp": "mcp",
     "semantic": "fastembed",
     "shazam": "shazamio",
     "system": "psutil",
-    "pc": "pycaw",
+    "pc": "winrt.windows.devices.radios",
 }
 
 
@@ -503,21 +505,29 @@ def read_enabled_modules():
     return names
 
 
-def detect():
-    """Return (selected, detected). detected = genuinely present (module enabled
-    in config OR package importable). selected = detected OR recommended default."""
+def _has_packages(feature):
+    """Whether what the feature's requirement files install is here. Being
+    switched on does not say so: the Features page installs nothing."""
     import importlib.util
 
+    probe = PROBE.get(feature["key"])
+    if not probe:
+        return not feature["reqs"]  # nothing to look for: let pip decide
+    try:
+        return importlib.util.find_spec(probe) is not None
+    except Exception:  # a dotted name whose parent package is missing
+        return False
+
+
+def detect():
+    """Return (selected, detected). detected = what this install has: a module
+    switched on in config.yaml, or for voice and the like their packages.
+    Packages alone don't switch a module on: Gmail's also serve Calendar and
+    Drive. selected = detected OR recommended default."""
     enabled = read_enabled_modules()
     selected, detected = {}, set()
     for f in FEATURES:
-        present = bool(f["module"] and f["module"] in enabled)
-        probe = PROBE.get(f["key"])
-        if probe and not present:
-            try:
-                present = importlib.util.find_spec(probe) is not None
-            except Exception:
-                present = False
+        present = f["module"] in enabled if f["module"] else _has_packages(f)
         if present:
             detected.add(f["key"])
         selected[f["key"]] = present or f["default"]
@@ -1919,7 +1929,7 @@ def build_web(chosen, refresh=False):
 # ── Install ─────────────────────────────────────────────────────────────────────
 
 
-def install(chosen, detected):
+def install(chosen):
     """Install what was chosen. Returns what did not work, one sentence each."""
     if core_installed():
         print(c("  . core already installed — skipped.", "90"))
@@ -1930,8 +1940,8 @@ def install(chosen, detected):
             print(c("    If it keeps failing, the lines above say why.", "90"))
             sys.exit(1)
 
-    new = [f for f in chosen if f["key"] not in detected]
-    skipped = [f for f in chosen if f["key"] in detected]
+    new = [f for f in chosen if not _has_packages(f)]
+    skipped = [f for f in chosen if f["reqs"] and f not in new]
     if skipped:
         print(
             c(
@@ -2301,7 +2311,7 @@ def main():
         print("  Aborted — no changes installed.")
         return
 
-    pending = install(chosen, detected)
+    pending = install(chosen)
     prune_config()
     apply_enabled_modules(chosen)
     verify_install(chosen)
