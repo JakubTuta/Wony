@@ -13,5 +13,15 @@ const PREFIX = "trigger:"
 export function sourceLabel(source) {
     if (source.indexOf(PREFIX) !== 0) return source
     const name = source.slice(PREFIX.length)
+    // Something the user asked to be told about; its id means nothing to them.
+    if (name.indexOf("watch:") === 0) return "you asked to be told"
     return LABELS[name] || name
+}
+
+// Only a text reminder can be said again (modules/scheduler.py): not a timer that
+// ran a job, and nothing that did not come from the scheduler.
+export function canSnooze(notification) {
+    return notification.id !== null && notification.kind === "reminder"
+        && notification.source === "scheduler"
+        && /^Reminder( \(missed[^)]*\))?: /.test(notification.text)
 }

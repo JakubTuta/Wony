@@ -202,7 +202,7 @@ def build_fixture_app(origin: str = "") -> FastAPI:
     @app.get("/api/notifications")
     def notifications(include_acknowledged: bool = False) -> dict:
         return {"notifications": [
-            {"id": 1, "kind": "reminder", "source": "reminders", "text": "Take the bins out"},
+            {"id": 1, "kind": "reminder", "source": "scheduler", "text": "Reminder: take the bins out"},
             {"id": 2, "kind": "alert", "source": "google", "text": "Google signed me out of 'work'."},
         ]}
 
@@ -275,6 +275,10 @@ def build_fixture_app(origin: str = "") -> FastAPI:
         "music_library": {"devices": [{"name": "Kitchen", "selected": True}, {"name": "Bedroom", "selected": False}],
                           "playlists": [{"name": "Morning"}, {"name": "Focus"}, {"name": "Dinner"},
                                         {"name": "Roadtrip"}]},
+        "watches": {"watches": [
+            {"id": "w1", "text": "Garage door is open for 10 minutes"},
+            {"id": "w2", "text": "the page https://shop.example/concert/tickets changes"},
+        ]},
         "accounts": {"accounts": [
             {"name": "personal", "provider": "google", "email": "me@example.com", "primary": True,
              "signed_in": True, "needs_sign_in": False, "modules": {"gmail": True, "calendar": True}},
@@ -369,7 +373,8 @@ def build_fixture_app(origin: str = "") -> FastAPI:
     @app.post("/api/invoke")
     def invoke(body: dict) -> dict:
         state["posted"].append(("invoke", body))
-        return {"ok": True, "result": "Done."}
+        snoozed = body.get("args", {}).get("action") == "snooze"
+        return {"ok": True, "result": "Snoozed: 'take the bins out'." if snoozed else "Done."}
 
     @app.websocket("/api/ws")
     async def ws(socket_: WebSocket) -> None:

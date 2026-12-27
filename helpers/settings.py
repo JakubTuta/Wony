@@ -93,6 +93,10 @@ _FIELDS: typing.List[typing.Tuple[str, typing.List[Field]]] = [
               "Where this device is, for local weather. Optional — without it the "
               "internet connection decides, which is good to roughly the city.",
               private=True),
+        Field("assistant.quiet.hours", "Quiet hours", "text",
+              "When messages reach your phone without a sound, for example "
+              "22:00-07:00. Reminders and timers you set still ring. Empty: never.",
+              module="telegram"),
     ]),
     ("AI", [
         Field("ai.provider", "AI provider", "choice",
@@ -519,6 +523,13 @@ def _coerce(field: Field, value: typing.Any) -> typing.Any:
         # Home screen columns is a choice of numbers and must stay one in the file.
         return int(text) if text.isdigit() else text
 
+    if field.key == "assistant.quiet.hours":
+        from helpers import quiet
+
+        try:
+            quiet.parse(text)
+        except ValueError:
+            raise SettingsError(f"{field.label} needs a range like 22:00-07:00, or nothing.") from None
     return text
 
 

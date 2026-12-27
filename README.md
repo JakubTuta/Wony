@@ -175,6 +175,28 @@ settings and in this guide instead of guessing, and tells you where to change
 something. It cannot change a setting for you, and it never shows your keys. Ask
 _"check setup"_ there for the same checklist as `./wony.sh doctor`.
 
+### Tell me when…
+
+Ask Wony to keep an eye on something, on Telegram or in `./wony.sh text`: _"tell
+me when the washer is done"_, _"tell me if the garage stays open for 10
+minutes"_, _"warn me when there is less than 5 GB free"_, _"tell me if it will
+rain tomorrow"_, _"tell me when tickets go on sale on shop.example/concert"_. It
+can watch a Home Assistant device, this device's disks, the weather, and a public
+web page (one that shows its text without scripts). Each watch speaks once and
+ends; say _"every time"_ to keep it. _"What are you watching for"_ lists them and
+_"stop watching the garage"_ removes one; the bell lists them too, each with a
+**Stop** button. They work with **Speak up on its own** off, and use no AI.
+
+After a reminder goes off, **Snooze** on it under the bell, or _"remind me again
+in 10 minutes"_, sets it again.
+
+### Quiet hours
+
+With Telegram on, set **Settings → Assistant → Quiet hours** (for example
+`22:00-07:00`) and what Wony says on its own reaches your phone without a sound.
+Timers and reminders you set still ring. The panel itself is always silent and a
+message never wakes it.
+
 ## Start at boot
 
 Setup offers this at the end. To do it later:

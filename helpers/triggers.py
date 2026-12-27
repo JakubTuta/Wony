@@ -115,6 +115,9 @@ class Trigger(typing.NamedTuple):
     # The modules whose contents the fact quotes. While the user keeps those from
     # the AI (helpers/private_data.py), the fact is said as is, without the model.
     reads: typing.Tuple[str, ...] = ()
+    # A watch the user asked for (helpers/watches.py): it runs whatever the
+    # switches say, is said as it is, and keeps track of repeats itself.
+    asked: bool = False
 
 
 _last_polled: typing.Dict[str, float] = {}
@@ -167,15 +170,26 @@ def set_enabled(name: str, on: bool) -> None:
         _last_polled.pop(name, None)
 
     set_kv(_STATE_KV.format(name=name), "on" if on else "off")
-    if any(is_on(t.name) for t in all_triggers()):
+    sync()
+
+
+def sync() -> None:
+    """Run the watching thread exactly while there is something to watch."""
+    if _wanted():
         start()
     else:
         stop()
 
 
+def _wanted() -> bool:
+    from helpers import watches
+
+    return any(is_on(t.name) for t in all_triggers()) or bool(watches.all_watches())
+
+
 def start() -> bool:
-    """Begin watching. No-op while every trigger is off."""
-    if not any(is_on(t.name) for t in all_triggers()):
+    """Begin watching. No-op while every trigger is off and nothing was asked for."""
+    if not _wanted():
         return False
     return BackgroundJobs.start(_JOB_NAME, _tick, interval=_TICK_SECONDS)
 
@@ -189,11 +203,12 @@ def running() -> bool:
 
 
 def _tick() -> None:
+    from helpers import watches
     from helpers.decorators import agent_lock
 
     now = time.time()
-    for trigger in all_triggers():
-        if not is_on(trigger.name):
+    for trigger in all_triggers() + watches.triggers():
+        if not trigger.asked and not is_on(trigger.name):
             continue
         if now - _last_polled.get(trigger.name, 0.0) < trigger.interval:
             continue
@@ -211,7 +226,7 @@ def _tick() -> None:
             continue
         # Same news is not news. Without this a drive sitting at 3% free would
         # re-announce itself every time its cooldown expired.
-        if fact == _last_fact.get(trigger.name):
+        if not trigger.asked and fact == _last_fact.get(trigger.name):
             continue
         # Too soon after the last thing said, or someone is mid-conversation
         # (interrupting a turn is worse than being a minute late). Forget that
@@ -219,7 +234,7 @@ def _tick() -> None:
         # interval — which for a meeting can be too late.
         if (
             now - _last_fired.get(trigger.name, 0.0) < trigger.cooldown
-            or now - _last_any_fire < _MIN_GAP_SECONDS
+            or (not trigger.asked and now - _last_any_fire < _MIN_GAP_SECONDS)
             or agent_lock.locked()
         ):
             _last_polled.pop(trigger.name, None)
@@ -244,7 +259,7 @@ def _fire(trigger: Trigger, fact: str) -> None:
     # Mail and events the user keeps from the AI are said as they are, and
     # stay out of the history the model reads.
     private = any(private_data.covers(module) for module in trigger.reads)
-    said = fact if private else _in_own_words(trigger, fact)
+    said = fact if private or trigger.asked else _in_own_words(trigger, fact)
     # The trigger prompt stays out of the history; notify() records the reply
     # as something said unprompted, so the user can ask about it.
     notify(

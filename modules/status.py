@@ -118,6 +118,108 @@ def manage_triggers(action: typing.Literal["list", "off", "on"] = "list", name: 
     return f"I'm {state} {name.replace('_', ' ')}."
 
 
+def _watch_needs_confirm(args: typing.Dict[str, typing.Any]) -> bool:
+    """A watch runs on its own for as long as it lasts, so one asked for by
+    something Wony read, or on a page the user never named, needs a yes."""
+    if str(args.get("action", "")).strip().lower() != "add":
+        return False
+    from helpers import confirm
+
+    if confirm.after_untrusted(args):
+        return True
+    if str(args.get("kind", "")) == "web_page":
+        from helpers import pages
+
+        url = str(args.get("target", "")).strip()
+        return bool(url) and not pages.named_by_user(url if "://" in url else f"https://{url}")
+    return False
+
+
+_watch_needs_confirm.gate_words = ("add",)  # type: ignore[attr-defined]
+
+
+@register_job(module_name="status", summary="Tell me when something happens", confirms=_watch_needs_confirm)
+@capture_response
+def watch_for(
+    action: typing.Literal["list", "add", "remove"] = "list",
+    kind: typing.Literal["", "home_device", "disk_space", "temperature", "rain", "web_page"] = "",
+    target: str = "",
+    condition: typing.Literal["", "is", "is_not", "above", "below", "changes", "contains", "missing"] = "",
+    value: str = "",
+    for_minutes: int = 0,
+    repeat: bool = False,
+    id_or_text: str = "",
+) -> str:
+    """
+    [WATCH JOB] Keeps an eye on something and tells the user when it happens:
+    "tell me when the washer is done", "tell me if the garage stays open for 10
+    minutes", "warn me when there is less than 5 GB free", "tell me if it will rain
+    tomorrow", "tell me when tickets go on sale on this page". For a set time use
+    add_reminder instead; for new mail and meetings use manage_triggers.
+
+    Args:
+        action (str): "list" (the default), "add" or "remove".
+        kind (str): What to watch: "home_device" (a smart home device or sensor),
+            "disk_space" (this device), "temperature" or "rain" (weather), or
+            "web_page". (required for add)
+        target (str): The device's name, the page's address, the drive, the city
+            (temperature), or "today" or "tomorrow" (rain).
+        condition (str): "is" or "is_not" a state, "above" or "below" a number,
+            "changes"; for a web page "changes", "contains" or "missing" a text.
+        value (str): The state, number or text to compare with, e.g. "open",
+            "5", "Sold out". For rain, the chance in percent.
+        for_minutes (int): Only tell once it has held this long.
+        repeat (bool): Tell again every time it becomes true. Otherwise the watch
+            ends after telling once.
+        id_or_text (str): For remove: the watch's id, part of its wording, or "all".
+
+    Returns:
+        str: The watches, or confirmation of the change.
+    """
+    from helpers import triggers, undo, watches
+
+    wanted = (action or "list").strip().lower()
+    if wanted == "list":
+        current = watches.all_watches()
+        if not current:
+            return "I'm not watching for anything you asked for."
+        return "\n".join(
+            ["Watching for:"] + [f"  [{w['id']}] {watches.describe(w)}" for w in current]
+        )
+
+    if wanted == "remove":
+        removed = watches.remove(id_or_text or target)
+        if not removed:
+            return f"No watch matches '{id_or_text or target}'."
+        triggers.sync()
+        said = "; ".join(watches.describe(w) for w in removed)
+
+        def restore() -> str:
+            watches.put_back(removed)
+            triggers.sync()
+            return ""
+
+        undo.push(f"removing the watch for {said}", restore)
+        return f"Stopped watching for: {said}."
+
+    try:
+        watch, already = watches.add(kind, target, condition, value, for_minutes, repeat)
+    except watches.Problem as e:
+        return str(e)
+    triggers.sync()
+
+    def forget() -> str:
+        watches.remove(watch["id"])
+        triggers.sync()
+        return ""
+
+    undo.push(f"watching for {watches.describe(watch)}", forget)
+    answer = f"I'll tell you when {watches.describe(watch)} (id: {watch['id']})."
+    if already:
+        answer += f" Right now {already} already, so I'll tell you the next time it happens."
+    return answer
+
+
 def _trigger_list() -> str:
     from helpers import triggers
 
@@ -125,6 +227,9 @@ def _trigger_list() -> str:
     for trigger in triggers.all_triggers():
         state = "on" if triggers.is_on(trigger.name) else "off"
         lines.append(f"  - {trigger.name} ({state}): {trigger.watches}")
+    from helpers import watches
+
+    lines += [f"  - your watch: {watches.describe(w)}" for w in watches.all_watches()]
     if not triggers.enabled():
         lines.append(
             "'Speak up on its own' is off in Settings, so only the ones you "

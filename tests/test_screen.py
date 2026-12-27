@@ -149,15 +149,45 @@ class TestPanel(unittest.TestCase):
     def qml_problems(self) -> list:
         return [m for m in self.messages if not any(ok in m for ok in _HARMLESS)]
 
-    def find_item(self, name: str):
-        """The item with this objectName, or None: a sheet is only there while open."""
+    def find_item(self, name: str, shown: bool = False):
+        """The item with this objectName, or None: a sheet is only there while open.
+        shown: skip the hidden ones, such as another row's button."""
         stack = [self.window.contentItem()]
         while stack:
             item = stack.pop()
-            if item.objectName() == name:
+            if item.objectName() == name and (item.isVisible() or not shown):
                 return item
             stack.extend(item.childItems())
         return None
+
+    def tap_item(self, name: str, wait: int = 900) -> None:
+        """Tap the middle of the item with this objectName, wherever it was laid out."""
+        from PySide6.QtCore import QPointF
+
+        item = self.find_item(name, shown=True)
+        self.assertIsNotNone(item, f"nothing called '{name}' is on the screen")
+        middle = item.mapToScene(QPointF(item.width() / 2, item.height() / 2))
+        self.tap((int(middle.x()), int(middle.y())), wait)
+
+    def invoked(self) -> list:
+        return [body for kind, body in self.state["posted"] if kind == "invoke"]
+
+    def test_a_reminder_that_went_off_can_be_snoozed_from_the_bell(self) -> None:
+        self.tap(BELL, 900)
+        self.tap_item("snooze")
+        self.assertIn({"name": "manage_reminders", "args": {"action": "snooze", "id_or_text": "1"}}, self.invoked())
+        self.assertIsNone(self.find_item("snooze", shown=True), "the snoozed reminder is still listed")
+        self.assertEqual(self.qml_problems(), [])
+
+    def test_a_watch_is_listed_under_the_bell_and_can_be_stopped(self) -> None:
+        self.assertNotIn("/api/panel/watches", self.state["seen"])
+        self.tap(BELL, 900)
+        self.tap_item("stopWatching")
+        stops = [body for body in self.invoked() if body["name"] == "watch_for"]
+        self.assertEqual(len(stops), 1)
+        self.assertEqual(stops[0]["args"]["action"], "remove")
+        self.assertIn(stops[0]["args"]["id_or_text"], ("w1", "w2"))
+        self.assertEqual(self.qml_problems(), [])
 
     def test_the_mail_button_opens_the_inbox_and_a_tap_outside_closes_it(self) -> None:
         self.assertIsNotNone(self.find_item("mailButton"), "no mail button while a mail module answers")

@@ -142,6 +142,13 @@ def _init_schema(conn: sqlite3.Connection) -> None:
             acknowledged INTEGER NOT NULL DEFAULT 0
         )
     """)
+    # What the user asked to be told about (helpers/watches.py), each as JSON.
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS watches (
+            id   TEXT PRIMARY KEY,
+            data TEXT NOT NULL
+        )
+    """)
     conn.execute("""
         CREATE TABLE IF NOT EXISTS embeddings (
             id          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -782,6 +789,40 @@ def delete_embedding_by_ref(
 
 # ------------------------------------------------------------------ home map (one floor plan)
 
+def save_watch(watch_id: str, watch: typing.Dict) -> None:
+    conn = _get_conn()
+    with _lock:
+        conn.execute(
+            "INSERT INTO watches (id, data) VALUES (?, ?)"
+            " ON CONFLICT(id) DO UPDATE SET data=excluded.data",
+            (watch_id, _json.dumps(watch)),
+        )
+        conn.commit()
+
+
+def update_watch(watch_id: str, watch: typing.Dict) -> None:
+    """Change a watch that is still there: one removed while it was being
+    looked at must stay removed."""
+    conn = _get_conn()
+    with _lock:
+        conn.execute("UPDATE watches SET data = ? WHERE id = ?", (_json.dumps(watch), watch_id))
+        conn.commit()
+
+
+def all_watch_rows() -> typing.List[typing.Dict]:
+    conn = _get_conn()
+    with _lock:
+        rows = conn.execute("SELECT data FROM watches ORDER BY rowid").fetchall()
+    return [_json.loads(row["data"]) for row in rows]
+
+
+def delete_watch(watch_id: str) -> None:
+    conn = _get_conn()
+    with _lock:
+        conn.execute("DELETE FROM watches WHERE id = ?", (watch_id,))
+        conn.commit()
+
+
 def get_home_map() -> typing.Optional[typing.Dict[str, typing.Any]]:
     """The floor plan and its placements as stored, or None before an upload."""
     conn = _get_conn()
@@ -827,7 +868,7 @@ def delete_home_map() -> None:
 
 def wipe_all() -> None:
     """Delete every row the user owns: turns, facts, notes, routines, reminders,
-    notifications, embeddings, the home map, kv.
+    watches, notifications, embeddings, the home map, kv.
 
     Resets a fresh session id, clears the in-memory conversation window, and
     reclaims the freed space with VACUUM — otherwise wony.db stays exactly
@@ -837,7 +878,7 @@ def wipe_all() -> None:
     conn = _get_conn()
     with _lock:
         for table in ("turns", "facts", "kv", "notes", "routines", "reminders",
-                      "notifications", "embeddings", "home_map"):
+                      "notifications", "embeddings", "home_map", "watches"):
             try:
                 conn.execute(f"DELETE FROM {table}")
             except sqlite3.OperationalError:

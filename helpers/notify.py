@@ -26,6 +26,9 @@ def notify(
 ) -> None:
     """Record a proactive message and push it to every connected screen.
 
+    During quiet hours (helpers/quiet.py) it reaches the phone without a sound,
+    unless it is a reminder or timer the user set.
+
     text: one message, or several that belong together (joined into one).
     kind: one of KINDS — how the UI should present it.
     source: which module raised it ("scheduler", "gmail", ...), for the UI.
@@ -56,6 +59,16 @@ def notify(
         # The DB is unavailable (locked, disk full). Still try to put the
         # message on screen — a live client is better than nothing at all.
         record = {"id": None, "kind": kind, "source": source, "text": combined}
+
+    silent = False
+    try:
+        from helpers import quiet
+
+        silent = kind != "reminder" and quiet.now()
+    except Exception:
+        pass
+    if silent:
+        record = {**record, "silent": True}
 
     # Into the history the next turn reads, so "what time is that?" has
     # something to refer to. Before it goes out: a reply from the phone can be

@@ -15,6 +15,10 @@ assistant:
     # a meeting about to start, important mail. Ask "what do you watch for" to
     # see the list.
     enabled: false
+  quiet:
+    # When messages reach your phone without a sound, e.g. "22:00-07:00".
+    # Reminders and timers you set still ring. Empty: never.
+    hours: ""
   memory:
     # Let Wony work out facts about you from your conversations (and, with Gmail
     # on, how you write from your sent mail) without being asked. While off it

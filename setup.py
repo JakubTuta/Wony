@@ -1339,6 +1339,7 @@ def step_telegram(env, pending):
         note("Once Wony is running, Settings → Telegram on the screen shows a code. "
              "Send it to your bot to connect.")
         ask_setting("modules.telegram.forward_notifications")
+        ask_setting("assistant.quiet.hours")
     else:
         pending.append("Telegram: no bot token yet.")
 

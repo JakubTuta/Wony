@@ -537,6 +537,11 @@ class TestNotificationsOut(BotCase):
         self.bot.push("Timer done")
         self.assertEqual(self.api.sent(), [])
 
+    def test_a_quiet_hours_message_arrives_without_a_sound(self):
+        with mock.patch.object(self.telegram.Telegram, "_call") as call:
+            self.bot.push("New mail.", True)
+        self.assertTrue(call.call_args.kwargs["disable_notification"])
+
     def test_push_respects_the_forwarding_switch(self):
         with mock.patch.object(self.telegram.Config, "get", return_value=False):
             self.bot.push("Timer done")

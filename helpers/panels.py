@@ -89,6 +89,12 @@ def _notes() -> typing.Dict[str, typing.Any]:
     return notes.snapshot()
 
 
+def _watches() -> typing.Dict[str, typing.Any]:
+    from helpers import watches
+
+    return {"watches": [{"id": w["id"], "text": watches.describe(w)} for w in watches.all_watches()]}
+
+
 def _routines() -> typing.Dict[str, typing.Any]:
     from modules import routines
 
@@ -113,6 +119,7 @@ _PANELS: typing.Dict[str, _Panel] = {
     "music_library": _Panel(("spotify",), "Music library", _music_library),
     "accounts": _Panel(("accounts",), "Accounts", _accounts),
     "inbox": _Panel(("gmail", "outlook"), "Inbox", _inbox),
+    "watches": _Panel(("status",), "Watching for", _watches),
 }
 
 
