@@ -1,6 +1,10 @@
 """
 Shared startup / shutdown for all entry points (wony.py, tray_app.py).
 
+The panel runs the same sequence without audio, and adds what a device with
+only a screen needs: saying on the screen that no AI service is set up, and
+turning the panel back on after a restart during sleep.
+
 Invariant: Config.load() runs before modules.employer is imported, because
 decorator-based job registration reads config gates at import time.
 """
@@ -12,6 +16,8 @@ import signal
 import sys
 import threading
 import typing
+
+from helpers import edition
 
 # pip-installed nvidia DLLs live in site-packages/nvidia/*/bin/, off the DLL search path.
 # Register them before onnxruntime loads. add_dll_directory alone misses the transitive
@@ -57,6 +63,16 @@ _IDLE_UNLOAD_MINUTES = 15.0
 _LOG_KEEP_DAYS = 14
 # Notifications and what tools returned; the words said are kept.
 _DATA_KEEP_DAYS = 90
+
+
+# Shown on the panel as the answer to a turn and as a notification: its screen
+# has no chat and no key field of its own to say it in.
+NO_AI_MESSAGE = edition.pick(
+    "No AI service is set up yet. Open Settings → AI and paste a key from "
+    "Anthropic or Google Gemini, or pick Ollama to run fully on this PC.",
+    "No AI service is set up yet. On the device, run `./wony.sh setup configure` "
+    "and add a key from Anthropic or Google Gemini, or point Wony at an Ollama server.",
+)
 
 
 class BootstrapError(Exception):
@@ -126,8 +142,8 @@ def shutdown() -> None:
 
 
 def get_ai_client() -> typing.Any:
-    """The AI provider's client, resolved lazily so pasting a key into
-    Settings makes the next turn work without a restart.
+    """The AI provider's client, resolved lazily so a key added after startup
+    makes the next turn work without a restart.
 
     No key at all is a normal, expected state the first time Wony runs —
     the AI service's own __init__ fails and is caught by register_service,
@@ -138,18 +154,20 @@ def get_ai_client() -> typing.Any:
 
     inst = ServiceRegistry.get_service_instance("ai")
     if inst is None:
+        if edition.is_panel():
+            # Setup writes the key to .env from another process.
+            import dotenv
+
+            dotenv.load_dotenv(override=True)
         ServiceRegistry.reinitialize_module("ai")
         inst = ServiceRegistry.get_service_instance("ai")
     if inst is None:
-        raise BootstrapError(
-            "No AI service is set up yet. Open Settings → AI and paste a key from "
-            "Anthropic or Google Gemini, or pick Ollama to run fully on this PC."
-        )
+        raise BootstrapError(NO_AI_MESSAGE)
     return inst.client
 
 
 def bootstrap(
-    audio: bool,
+    audio: bool = False,
     *,
     install_signal_handlers: bool = True,
     seed_conversation: bool = False,
@@ -232,7 +250,10 @@ def bootstrap(
         except Exception:
             pass
 
-    _reconnect_mcp_servers(Config, quiet)
+    if edition.is_pc():
+        _reconnect_mcp_servers(Config, quiet)
+    else:
+        _start_panel(ai_ok)
     _start_health_watcher(quiet)
     _start_triggers(quiet)
     _start_learning(quiet)
@@ -258,6 +279,60 @@ def _reconnect_mcp_servers(Config: typing.Any, quiet: bool) -> None:
     except Exception as exc:
         if not quiet:
             print(f"[mcp] Startup reconnect failed (non-fatal): {exc}")
+
+
+def _start_panel(ai_ok: bool) -> None:
+    """What only a device with a screen needs at startup."""
+    # A crash or a restart during deep sleep leaves the panel switched off with
+    # nothing left that knows it. Turning it back on here is the difference
+    # between a device that looks broken and one that just rebooted.
+    try:
+        from helpers import lowpower
+
+        lowpower.reset_on_start()
+    except Exception:
+        pass
+    if not ai_ok:
+        _announce_missing_ai()
+    from helpers.config import Config
+
+    _warn_if_web_exposed(Config)
+
+
+def _announce_missing_ai() -> None:
+    """Put the missing AI service on the screen's bell. Not repeated on every
+    restart while the first one is still unread."""
+    try:
+        from helpers.memory_db import all_notifications
+        from helpers.notify import notify
+
+        unread = all_notifications(include_acknowledged=False, limit=50)
+        if not any(n.get("text") == NO_AI_MESSAGE for n in unread):
+            notify(NO_AI_MESSAGE, kind="alert", source="ai")
+    except Exception:
+        pass
+
+
+def _warn_if_web_exposed(Config: typing.Any) -> None:
+    """Flag a web server bound beyond localhost.
+
+    The HTTP API has no authentication: /api/invoke can run any registered job
+    — send an email, delete a calendar event, power off the device, wipe the
+    database, exit the app. On 127.0.0.1 that is fine; on any other address it
+    hands those to everyone who can reach the port.
+    """
+    host = str(Config.get("server.host", "127.0.0.1")).strip()
+    if host in ("127.0.0.1", "localhost", "::1", ""):
+        return
+    import helpers.diagnostics
+
+    helpers.diagnostics.add(
+        "warning", "Server",
+        f"Web API is bound to {host}, not localhost — anyone who can reach "
+        f"port {Config.get('server.port', 8000)} can run any job without a password.",
+        hint='Set server.host: "127.0.0.1" in config.yaml unless you have put '
+             "the port behind your own authenticated proxy.",
+    )
 
 
 def _start_health_watcher(quiet: bool) -> None:

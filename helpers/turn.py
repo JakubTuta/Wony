@@ -12,8 +12,11 @@ and the "one moment" cue into `on_text`; every caller records its own turn into
 Conversation, because the WebSocket path needs the turn id back.
 """
 
+import contextlib
 import threading
 import typing
+
+from helpers import edition
 
 # How many tool calls the agent may chain before it has to answer. Deep enough
 # for the real chains ("read that email, then put it in my calendar"), shallow
@@ -40,6 +43,22 @@ class TurnResult(typing.NamedTuple):
     # Set when the turn failed outright. `text` is the same message, so a
     # caller that only wants something to show can ignore this field.
     error: typing.Optional[str]
+
+
+@contextlib.contextmanager
+def _shown_as_thinking() -> typing.Iterator[None]:
+    """The panel's screen shows that a turn is running; on the PC the voice
+    loop says so itself."""
+    if edition.is_pc():
+        yield
+        return
+    from helpers.events import emit_state
+
+    emit_state("thinking")
+    try:
+        yield
+    finally:
+        emit_state("idle")
 
 
 def run_turn(
@@ -99,7 +118,7 @@ def run_turn(
     agent_result = None
     agent_err: typing.Optional[Exception] = None
 
-    with agent_lock:
+    with _shown_as_thinking(), agent_lock:
         # Inside the lock: a cancel raised against a previous turn must not
         # abort this one, but clearing it before acquiring could cancel a turn
         # that is still running. The ledger is reset here for the same reason —

@@ -4,6 +4,8 @@ import threading
 import typing
 from datetime import datetime
 
+from helpers import edition
+from helpers.config import Config
 from helpers.decorators import capture_response
 from helpers.logger import logger
 from helpers.registry import register_job
@@ -97,44 +99,134 @@ def calculate(expression: str) -> str:
 # --- system ---
 
 
-@register_job(module_name="basics", confirms={"shutdown", "restart"})
-@capture_response
-def power(action: typing.Literal["shutdown", "restart", "sleep", "lock", "cancel"]) -> str:
-    """
-    [SYSTEM CONTROL JOB] Shuts down, restarts, puts to sleep or locks this computer,
-    or calls off a shutdown or restart that is counting down.
+if edition.is_pc():
 
-    Args:
-        action (str): "shutdown", "restart", "sleep", "lock" or "cancel". (required)
+    @register_job(module_name="basics", confirms={"shutdown", "restart"})
+    @capture_response
+    def power(action: typing.Literal["shutdown", "restart", "sleep", "lock", "cancel"]) -> str:
+        """
+        [SYSTEM CONTROL JOB] Shuts down, restarts, puts to sleep or locks this computer,
+        or calls off a shutdown or restart that is counting down.
 
-    Returns:
-        str: What is about to happen.
-    """
-    if sys.platform != "win32":
-        return "Power control only works on Windows."
+        Args:
+            action (str): "shutdown", "restart", "sleep", "lock" or "cancel". (required)
 
-    wanted = (action or "").strip().lower()
-    logger.log_system_event("power", wanted)
+        Returns:
+            str: What is about to happen.
+        """
+        if sys.platform != "win32":
+            return "Power control only works on Windows."
 
-    if wanted == "shutdown":
-        _schedule_shutdown("/s")
-        return f"Shutting down in {_SHUTDOWN_DELAY_SECONDS} seconds."
-    if wanted == "restart":
-        _schedule_shutdown("/r")
-        return f"Restarting in {_SHUTDOWN_DELAY_SECONDS} seconds."
-    if wanted == "cancel":
-        if _cancel_shutdown():
-            return "Cancelled."
-        return "Nothing is waiting to shut down or restart."
-    if wanted == "lock":
-        import ctypes
+        wanted = (action or "").strip().lower()
+        logger.log_system_event("power", wanted)
 
-        ctypes.windll.user32.LockWorkStation()  # type: ignore[attr-defined]
-        return "Locked."
-    if wanted == "sleep":
-        threading.Timer(_SLEEP_DELAY_SECONDS, _sleep_now).start()
-        return "Going to sleep."
-    return f"Unknown action '{action}'. Use shutdown, restart, sleep, lock or cancel."
+        if wanted == "shutdown":
+            _schedule_shutdown("/s")
+            return f"Shutting down in {_SHUTDOWN_DELAY_SECONDS} seconds."
+        if wanted == "restart":
+            _schedule_shutdown("/r")
+            return f"Restarting in {_SHUTDOWN_DELAY_SECONDS} seconds."
+        if wanted == "cancel":
+            if _cancel_shutdown():
+                return "Cancelled."
+            return "Nothing is waiting to shut down or restart."
+        if wanted == "lock":
+            import ctypes
+
+            ctypes.windll.user32.LockWorkStation()  # type: ignore[attr-defined]
+            return "Locked."
+        if wanted == "sleep":
+            threading.Timer(_SLEEP_DELAY_SECONDS, _sleep_now).start()
+            return "Going to sleep."
+        return f"Unknown action '{action}'. Use shutdown, restart, sleep, lock or cancel."
+
+else:
+
+    # Sleep is reversible, but it blanks the display: worth confirming, because if
+    # the touchscreen does not wake it the way back is an SSH session.
+    @register_job(module_name="basics", summary="Shut down, restart, sleep or wake this device",
+                  confirms={"shutdown", "restart", "sleep"})
+    @capture_response
+    def power(
+        action: typing.Literal["shutdown", "restart", "sleep", "wake"] = "sleep",
+        wake_at: str = "",
+    ) -> str:
+        """
+        [SYSTEM CONTROL JOB] Shuts down or restarts this device, puts the screen to sleep,
+        or wakes it. Sleep is not a shutdown: timers still fire and waking is instant.
+
+        Args:
+            action (str): "shutdown", "restart", "sleep" (the default) or "wake".
+            wake_at (str): With sleep, when to wake by itself — a clock time like
+                "07:00", or a duration like "8h" or "90m". Empty means until someone
+                touches the screen.
+
+        Returns:
+            str: What happened, or why it did not.
+        """
+        from helpers import lowpower
+
+        # Only the four declared words reach here from the agent (validate_args
+        # rejects the rest), which is what keeps the confirm gate's list complete.
+        wanted = (action or "sleep").strip().lower()
+        if wanted == "restart":
+            return _run_power_command("restart", "reboot")
+        if wanted == "shutdown":
+            return _run_power_command("shut down", "poweroff")
+        if wanted == "wake":
+            if not lowpower.is_asleep():
+                return "The screen is already awake."
+            lowpower.wake(reason="asked")
+            return "Awake. 🤍"
+        if wanted != "sleep":
+            return f"Unknown action '{action}'. Use shutdown, restart, sleep or wake."
+
+        # A Raspberry Pi cannot suspend to RAM: the screen goes dark and the
+        # pollers stop, every process keeps running.
+        try:
+            state = lowpower.enter(wake_at=wake_at, reason="asked")
+        except lowpower.WakeTimeError as e:
+            return str(e)
+
+        when = state.get("wake_at")
+        if when:
+            return f"Going to sleep. I'll wake at {when[11:16]} — or when you touch the screen."
+        return "Going to sleep. Touch the screen when you want me back."
+
+
+def _run_power_command(verb: str, systemctl_action: str) -> str:
+    """The gate is a config key rather than a typed confirmation: there is no
+    console on this device, and a touch screen cannot answer input(). The UI
+    confirms before it ever gets here."""
+    if not bool(Config.get("modules.basics.allow_power_off", False)):
+        from helpers.settings import where
+
+        logger.log_system_event(f"{systemctl_action}_refused", "Power control is disabled.")
+        return (
+            f"Power control is off. Turn on {where('modules.basics.allow_power_off')} "
+            f"to let me {verb} this device."
+        )
+
+    logger.log_system_event(systemctl_action, f"Running systemctl {systemctl_action}.")
+    try:
+        result = subprocess.run(
+            ["systemctl", systemctl_action],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+    except FileNotFoundError:
+        return "Can't find systemctl — this job only works on a systemd Linux system."
+    except subprocess.TimeoutExpired:
+        # systemctl normally returns immediately and the machine goes down
+        # afterwards, so a timeout means the request is stuck, not succeeding.
+        return f"The {verb} request timed out."
+
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout or "").strip()
+        return f"Couldn't {verb}: {detail or f'systemctl exited {result.returncode}'}"
+
+    return f"{verb.capitalize()}ing now. o7"
 
 
 def _schedule_shutdown(flag: str) -> None:

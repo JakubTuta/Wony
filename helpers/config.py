@@ -5,6 +5,8 @@ from pydantic import BaseModel, Field, field_validator
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
 from pydantic_settings.sources import YamlConfigSettingsSource
 
+from helpers import edition
+
 _MISSING = object()
 
 # Modules that are not a user choice: without them there is no conversation, no
@@ -31,6 +33,30 @@ class QuietSettings(BaseModel):
     # "22:00-07:00": no sound then (helpers/quiet.py). Empty: never.
     hours: str = ""
     during_focus: bool = False
+
+
+class KioskSettings(BaseModel):
+    """The panel's screen itself, as opposed to what is on it."""
+
+    # Minutes of nobody touching the screen before it switches to the clock.
+    idle_minutes: int = 15
+    # Home tab tile grid: 3 columns (default) or 4.
+    home_columns: int = 3
+    # Off (default): a direct tap on a non-guarded device (lights, blinds,
+    # climate, vacuum) runs immediately — the tap is the confirmation. On:
+    # every device control shows the confirm sheet, same as a guarded one.
+    confirm_all_devices: bool = False
+
+
+class ServerSettings(BaseModel):
+    host: str = "127.0.0.1"
+    port: int = 8000
+
+
+class BasicsSettings(BaseModel):
+    # Panel only: whether power off and restart are allowed from the screen.
+    # There is no console on the device to type a confirmation into.
+    allow_power_off: bool = False
 
 
 class AssistantSettings(BaseModel):
@@ -201,6 +227,7 @@ class TelegramSettings(BaseModel):
 
 
 class ModulesSettings(BaseModel):
+    basics: BasicsSettings = Field(default_factory=BasicsSettings)
     home_assistant: HomeAssistantSettings = Field(default_factory=HomeAssistantSettings)
     gmail: GmailSettings = Field(default_factory=GmailSettings)
     calendar: CalendarSettings = Field(default_factory=CalendarSettings)
@@ -257,6 +284,8 @@ class AppSettings(BaseSettings):
     modules: ModulesSettings = Field(default_factory=ModulesSettings)
     tray: TraySettings = Field(default_factory=TraySettings)
     models: ModelsSettings = Field(default_factory=ModelsSettings)
+    kiosk: KioskSettings = Field(default_factory=KioskSettings)
+    server: ServerSettings = Field(default_factory=ServerSettings)
 
     @classmethod
     def settings_customise_sources(
@@ -307,7 +336,7 @@ def _resolve_yaml_path(path: str) -> typing.Optional[str]:
     """
     from helpers.paths import resolve as _repo_resolve
 
-    for candidate in [path, "config.example.yaml"]:
+    for candidate in [path, edition.EXAMPLE_CONFIG]:
         full = _repo_resolve(candidate)  # absolute paths pass through unchanged
         if os.path.exists(full):
             return full

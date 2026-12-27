@@ -2,7 +2,7 @@ import importlib
 import threading
 import typing
 
-from helpers import accounts
+from helpers import accounts, edition
 from helpers.accounts import PROVIDER_LABEL, PROVIDERS, Accounts
 from helpers.config import Config
 from helpers.decorators import capture_response
@@ -31,6 +31,13 @@ class AccountsService:
         The flow runs on a worker thread because it blocks on a person, and the
         caller is an agent turn.
         """
+        if edition.is_panel():
+            from helpers.turn_context import at_machine, user_present
+
+            # From a phone the consent page would open on an empty room's screen
+            # and hold every other request until it timed out.
+            if user_present() and not at_machine():
+                return "Signing in opens the provider's page on Wony's screen, so it has to be done there."
         auth = accounts.auth_for(name)
         if problem := auth.unavailable():
             return problem

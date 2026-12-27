@@ -14,11 +14,11 @@ import typing
 from datetime import date as date_type
 from datetime import datetime, timedelta
 
-from helpers import private_data
+from helpers import edition, private_data
 from helpers.accounts import Accounts
 from helpers.cache import Cache
 from helpers.config import Config
-from helpers.provider_core import ProviderCore, as_int, running_cores
+from helpers.provider_core import ProviderCore, addresses_only, as_int, running_cores
 from helpers.timeutil import local_tz, now_local, parse_when
 from helpers.untrusted import wrap
 
@@ -490,6 +490,8 @@ class CalendarCore(ProviderCore):
     def _guests(names: str, account: str, provider: str) -> typing.Tuple[typing.List[str], str]:
         if not names.strip():
             return [], ""
+        if edition.is_panel():
+            return addresses_only(names)
         from modules.contacts import resolve_addresses
 
         # Contacts are Google's; another provider's account name is never

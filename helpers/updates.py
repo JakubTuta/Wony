@@ -4,6 +4,8 @@ A git checkout updates with `git pull`; a copy downloaded as a ZIP updates from
 GitHub's archive of the same branch. Either way `setup.py update` then brings
 the packages and the web page up to the new code, and the tray restarts.
 
+The panel only reports: it has no terminal of its own, so it says what to run.
+
 Stdlib only: setup.py imports this before anything is installed, to fetch the
 web page it would otherwise need Node.js to build.
 """
@@ -18,10 +20,13 @@ import typing
 import urllib.request
 import zipfile
 
+from helpers import edition
 from helpers.paths import REPO_ROOT, repo_path
 
 _REPO = "JakubTuta/Wony"
 _BRANCH = "main"
+# Panels were installed from this branch; it is no longer developed on its own.
+_OLD_PANEL_BRANCH = "raspberry-pi"
 # Release whose assets are the built web page, one per version of web/ (CI:
 # .github/workflows/web-ui.yml), plus the newest under a fixed name.
 _WEB_RELEASE = f"https://github.com/{_REPO}/releases/download/web-ui"
@@ -75,6 +80,8 @@ def check() -> str:
     """One sentence about whether an update is waiting, fit to show a user."""
     global _available
     _available = False
+    if edition.is_panel():
+        return _check_panel()
     if not _is_git_checkout():
         return _check_zip()
 
@@ -100,6 +107,37 @@ def check() -> str:
         )
     _available = True
     return f"{behind} new {change} available. Right-click the tray icon → Update now."
+
+
+def _check_panel() -> str:
+    if not _is_git_checkout():
+        return (
+            "Can't check for updates — this copy of Wony isn't a git checkout, "
+            "so there's nothing to compare against."
+        )
+    if _git("fetch", "--quiet") is None:
+        return "Couldn't reach the update server. Check your internet connection."
+
+    branch = _git("rev-parse", "--abbrev-ref", "HEAD") or "HEAD"
+    source = _BRANCH if branch == _OLD_PANEL_BRANCH else branch
+    counts = _git("rev-list", "--left-right", "--count", f"HEAD...origin/{source}")
+    if not counts:
+        return f"No update information for the '{branch}' branch."
+    try:
+        ahead, behind = (int(part) for part in counts.split())
+    except ValueError:
+        return "Couldn't read the update information."
+
+    if behind == 0:
+        return "Wony is up to date."
+    change = "change" if behind == 1 else "changes"
+    warning = " You have local edits that an update would need merging with." if ahead else ""
+    switch = f"    git switch {source}\n" if source != branch else ""
+    return (
+        f"{behind} new {change} available.{warning} To update, run:\n"
+        f"{switch}    git pull\n"
+        "    ./wony.sh setup"
+    )
 
 
 def _check_zip() -> str:

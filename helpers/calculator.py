@@ -11,6 +11,8 @@ import operator
 import re
 import typing
 
+from helpers import edition
+
 # A power this large is a hang, not an answer.
 _MAX_EXPONENT = 10_000
 _MAX_DIGITS = 300
@@ -123,7 +125,8 @@ def convert_units(amount: float, source: str, target: str) -> str:
     try:
         import pint
     except ImportError:
-        raise ValueError("Converting units needs one more package: run install.bat again.") from None
+        fix = edition.pick("run install.bat again", "run './wony.sh setup' again")
+        raise ValueError(f"Converting units needs one more package: {fix}.") from None
 
     try:
         result = _registry().Quantity(amount, _unit(source)).to(_unit(target))

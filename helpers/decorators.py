@@ -23,6 +23,22 @@ def is_agent_active() -> bool:
     return _agent_active
 
 
+# capture_response turns a raised exception into an ordinary string so the
+# agent gets a tool result rather than a traceback. That means callers cannot
+# tell success from failure by return type — this prefix is the only signal,
+# so it is written once here and read through is_error_response().
+_ERROR_PREFIX = "Error ("
+
+
+def is_error_response(text: typing.Optional[str]) -> bool:
+    """True when a job's string came from capture_response's failure path.
+
+    Anything that stores or repeats a job's output needs this: an error cached
+    for ten minutes on the panel's idle screen is worse than an empty card.
+    """
+    return bool(text) and str(text).startswith(_ERROR_PREFIX)
+
+
 # ── Per-turn tool outcome ledger ────────────────────────────────────────────
 # Whether the final narration is spoken: skipped when every call this turn was a
 # quiet-on-success job that worked. Touched under agent_lock; list.append is atomic.
@@ -100,13 +116,16 @@ def capture_response(
         def wrapper(*args, **kwargs) -> typing.Optional[str]:
             # Lazy imports to avoid circular dependencies
             try:
-                from helpers.audio import Audio
                 from helpers.cache import Cache
                 from helpers.logger import logger
             except ImportError:
                 logger = None
-                Audio = None
                 Cache = None
+            # Apart, as the panel has no audio packages and must still log.
+            try:
+                from helpers.audio import Audio
+            except ImportError:
+                Audio = None
 
             function_name = f.__name__ if hasattr(f, "__name__") else "Unknown"
             class_name = (
@@ -120,7 +139,7 @@ def capture_response(
                 response = f(*args, **kwargs)
             except Exception as e:
                 _answering.value = False
-                error_msg = f"Error ({class_name}.{function_name}): {e}"
+                error_msg = f"{_ERROR_PREFIX}{class_name}.{function_name}): {e}"
                 print(error_msg)
 
                 if logger:

@@ -2,16 +2,16 @@
 
 Nothing here is a canned answer: values and where to change them come from the
 live settings (helpers/settings.py), a feature's state from the registry, and
-install, setup and troubleshooting steps from README.md — the page the user
-reads. Fix the README and Wony says the fixed thing.
+install, setup and troubleshooting steps from the page the user reads: README.md
+on a PC, docs/panel.md on a panel. Fix the page and Wony says the fixed thing.
 """
 import re
 import typing
 
-from helpers import lookup, settings
+from helpers import edition, lookup, settings
 from helpers.paths import repo_path
 
-_GUIDE_FILE = repo_path("README.md")
+_GUIDE_FILE = repo_path(*edition.pick(("README.md",), ("docs", "panel.md")))
 _HEADING = re.compile(r"^#{1,3} (.+)$")
 
 _MAX_CHUNKS = 8

@@ -21,6 +21,7 @@ class BackgroundJobs:
         interval: typing.Optional[float] = None,
         pass_stop_event: bool = False,
         user_task: bool = False,
+        suspendable: bool = True,
     ) -> bool:
         """
         Start a named background job.
@@ -34,6 +35,8 @@ class BackgroundJobs:
         If user_task is True the job is work the user asked for (a browsing task):
         "stop background jobs" cancels those and leaves services (Telegram, the
         watchers, learning) running.
+        suspendable=False keeps the job running through suspend_all(): a way in
+        from outside (Telegram) must not go deaf while the panel sleeps.
         Returns False if a job with that name is already running.
         """
         with cls._lock:
@@ -88,11 +91,13 @@ class BackgroundJobs:
                 "thread": thread,
                 "stop_event": stop_event,
                 "user_task": user_task,
+                "suspendable": suspendable,
                 "spec": {
                     "target": target,
                     "interval": interval,
                     "pass_stop_event": pass_stop_event,
                     "user_task": user_task,
+                    "suspendable": suspendable,
                 },
             }
             cls._suspended.pop(name, None)
@@ -133,18 +138,18 @@ class BackgroundJobs:
 
     @classmethod
     def suspend_all(cls) -> typing.List[str]:
-        """Stop every running job but remember how to start it again.
+        """Stop every suspendable job but remember how to start it again.
 
-        Used when the assistant is paused — a paused assistant should not be
+        Used when the PC app is paused or the panel sleeps — neither should be
         announcing new email, but resuming should give the user back the
         pollers they asked for rather than silently dropping them.
         """
         with cls._lock:
-            names = list(cls._jobs.keys())
-            for name, job in cls._jobs.items():
+            names = [name for name, job in cls._jobs.items() if job["suspendable"]]
+            for name in names:
+                job = cls._jobs.pop(name)
                 job["stop_event"].set()
                 cls._suspended[name] = job["spec"]
-            cls._jobs.clear()
         return names
 
     @classmethod
@@ -166,6 +171,7 @@ class BackgroundJobs:
                 interval=spec["interval"],
                 pass_stop_event=spec["pass_stop_event"],
                 user_task=spec["user_task"],
+                suspendable=spec["suspendable"],
             ):
                 restarted.append(name)
         return restarted

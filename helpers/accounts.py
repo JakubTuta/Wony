@@ -8,12 +8,19 @@ import os
 import threading
 import typing
 
+from helpers import edition
 from helpers.paths import repo_path
 
 _ACCOUNTS_FILE = repo_path("credentials", "accounts.json")
 
 # One OAuth client covers every Google account; accounts differ by token, not client.
 CREDENTIALS_FILE = repo_path("credentials", "google_credentials.json")
+
+# What a module that needs Google says is missing.
+GOOGLE_SETUP_HINT = edition.pick(
+    "Open Settings → Accounts and sign in with Google.",
+    "Run: ./wony.sh setup configure — it sets up Google sign-in.",
+)
 
 # Consent happens in a browser at human speed: long enough for a password and a
 # phone code, short enough that an abandoned sign-in does not hang forever.
@@ -290,7 +297,7 @@ def need_user(name: str, provider: str, signed_in: bool) -> None:
         return
     hint = sign_in_line(name)
     if user_present():
-        hint = f"Do this at your PC: {hint}"
+        hint = f"Do this at {edition.pick('your PC', 'Wony\'s screen')}: {hint}"
     label = PROVIDER_LABEL[provider]
     if not signed_in:
         raise SignInNeeded(f"{label} account '{name}' isn't signed in. {hint}")

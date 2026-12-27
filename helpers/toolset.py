@@ -11,6 +11,8 @@ words until then, so the first request never waits for a model to load.
 """
 import typing
 
+from helpers import edition
+
 # Below this many tools, sending all of them beats any risk of leaving one out.
 _SELECT_ABOVE = 25
 # Features picked by what the request says, on top of the ones always sent.
@@ -35,11 +37,16 @@ _WORDS: typing.Dict[str, str] = {
     "contacts": "contact number address someone person birthday save",
     "vault": "journal diary daily note wrote write markdown",
     "phone": "call ring phone dial mum mom dad",
-    "spotify": "music song track album artist playlist listen play pause skip next previous queue tune relaxing radio",
+    # The panel has no PC controls, so the volume is Spotify's.
+    "spotify": "music song track album artist playlist listen play pause skip next previous queue tune relaxing radio"
+               + edition.pick("", " volume loud quiet louder quieter mute turn down up"),
     "shazam": "song music tune playing name identify radio",
     "pc": "volume loud quiet louder quieter mute sound brightness screen dim dimmer brighter wifi wi-fi bluetooth "
           "focus notifications speakers",
-    "system": "computer laptop battery charging disk space storage memory ram slow fast processor network internet online",
+    "system": edition.pick(
+        "computer laptop battery charging disk space storage memory ram slow fast processor network internet online",
+        "device pi computer disk space storage memory ram slow hot temperature processor load network internet online",
+    ),
     "screen": "screen looking see window error shown displayed",
     "desktop": "open launch start run app application program game window close clipboard copy paste file folder "
                "document type click",

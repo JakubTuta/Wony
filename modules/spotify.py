@@ -13,7 +13,7 @@ import webbrowser
 
 import requests
 
-from helpers import net
+from helpers import browser, edition, net
 from helpers.cache import Cache
 from helpers.config import Config
 from helpers.decorators import capture_response, retry_on_unauthorized, treat_as_answer
@@ -323,11 +323,34 @@ class Spotify:
         return level
 
     @retry_on_unauthorized("_refresh_access_token")
+    def _liked_cache(self) -> typing.Dict[str, bool]:
+        cache = getattr(self, "_liked_cache_data", None)
+        if cache is None:
+            cache = {}
+            self._liked_cache_data = cache
+        return cache
+
+    @retry_on_unauthorized("_refresh_access_token")
+    def _is_liked(self, track_id: str) -> bool:
+        """Whether the current track is in Liked Songs, cached per track id so
+        a 5-second panel poll does not hit /library/contains every time."""
+        cache = self._liked_cache()
+        if track_id in cache:
+            return cache[track_id]
+        uri = urllib.parse.quote(f"spotify:track:{track_id}")
+        response = self._make_spotify_request(
+            "get", f"https://api.spotify.com/v1/me/library/contains?uris={uri}"
+        )
+        liked = bool(response.json()[0]) if response.content else False
+        cache[track_id] = liked
+        return liked
+
     def _set_liked(self, liked: bool) -> str:
         track_id = self._get_current_track_id()
         if not track_id:
             return "Nothing is currently playing."
         self._library("put" if liked else "delete", f"spotify:track:{track_id}")
+        self._liked_cache()[track_id] = liked
         state = self._get_playback_state()
         name = state["item"]["name"] if state and state.get("item") else "Track"
         return f"Liked {name}." if liked else f"Removed {name} from liked songs."
@@ -569,6 +592,14 @@ class Spotify:
         art = images[1] if len(images) > 1 else (images[0] if images else None)
 
         device = state.get("device") or {}
+        # Only the panel's now-playing card has a heart to fill.
+        liked = False
+        if edition.is_panel() and item.get("id"):
+            try:
+                liked = self._is_liked(item["id"])
+            except Exception:
+                # A liked-songs lookup failing must not take the whole card down.
+                pass
         return {
             "active": True,
             "is_playing": bool(state.get("is_playing")),
@@ -579,8 +610,20 @@ class Spotify:
             "progress_ms": state.get("progress_ms") or 0,
             "duration_ms": item.get("duration_ms") or 0,
             "shuffle": bool(state.get("shuffle_state")),
+            "liked": liked,
             "device": device.get("name", ""),
             "volume": device.get("volume_percent"),
+        }
+
+    def library_snapshot(self) -> typing.Dict[str, typing.Any]:
+        """Devices to choose from and playlists to start, for the panel's music screen.
+
+        Not a job: spotify_info's "devices"/"playlists" already answer this in
+        a sentence for the chat; a screen needs the same data as rows to tap.
+        """
+        return {
+            **self.devices_snapshot(),
+            "playlists": [{"name": p["name"]} for p in self._get_user_playlists()],
         }
 
     def _play_playlist(self, name: str) -> str:
@@ -948,16 +991,21 @@ class Spotify:
             }
         )
 
-        logger.log_system_event("spotify_auth", "Opening browser for authorization.")
-        webbrowser.open(auth_url)
-
         httpd = socketserver.TCPServer(("127.0.0.1", self.PORT), AuthHandler)
         httpd.timeout = 1.0  # bounds each handle_request() call so the deadline loop below is enforced
-        logger.log_system_event("spotify_auth", f"Waiting for authorization at http://localhost:{self.PORT}")
+        logger.log_system_event("spotify_auth", "Opening browser for authorization.")
         try:
-            deadline = time.monotonic() + self._AUTH_TIMEOUT_SECONDS
-            while auth_code is None and time.monotonic() < deadline:
-                httpd.handle_request()
+            # On the panel the sign-in window shows over the screen and closes
+            # when this block ends.
+            with browser.sign_in() as browser_name:
+                if browser_name is None:
+                    webbrowser.open(auth_url)
+                else:
+                    webbrowser.get(browser_name).open(auth_url)
+                logger.log_system_event("spotify_auth", f"Waiting for authorization at http://localhost:{self.PORT}")
+                deadline = time.monotonic() + self._AUTH_TIMEOUT_SECONDS
+                while auth_code is None and time.monotonic() < deadline:
+                    httpd.handle_request()
         finally:
             httpd.server_close()
 

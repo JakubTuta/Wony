@@ -3,6 +3,7 @@ import typing
 import numpy as np
 
 import helpers.model as helpers_model
+from helpers import edition
 from helpers.model import anthropic, genai, genai_types, ollama
 from helpers.conversation import Conversation
 from helpers.decorators import capture_response
@@ -107,6 +108,29 @@ def build_agent_system_prompt(request: str = "") -> typing.List[str]:
             " mention it otherwise, and call look_at_screen if you need to know"
             " what is actually on screen."
         )
+    web_task = edition.pick(
+        " When the user wants something done on a page (open a tab, search a site, find"
+        " a value), call `browse` with a task; it reports back on its own when finished.",
+        "",
+    )
+    machine = edition.pick(
+        "\n\n11. DESKTOP CONTROL: If the user asks to open an app, switch windows, read"
+        " the clipboard, find or read a file, or type/click on screen, use the desktop"
+        " tools. Click by the words on a button (`click` with text) rather than"
+        " guessing pixel coordinates. Everything that changes something"
+        " (type_text, click, clipboard write, open, file write/append,"
+        " closing a window) is switched off until the user allows it — when a tool"
+        " says it is disabled, pass on where it says to switch it on."
+        " Questions about the machine itself — battery, free disk space, memory,"
+        " whether it is online — are `computer_health`, not the desktop tools.",
+        "\n\n11. THIS DEVICE: questions about the device itself — temperature, free"
+        " disk space, memory, whether it is online — are `device_health`.",
+    )
+    how_to_change = edition.pick(
+        "Users change things on the Settings page, not by editing files, and paste keys"
+        " there, never into this chat.",
+        "Settings are changed on the Settings screen, and keys never go into this chat.",
+    )
     stable = (
         _persona()
         + "\n\nYou are an intelligent agent with access to tools for"
@@ -180,18 +204,9 @@ def build_agent_system_prompt(request: str = "") -> typing.List[str]:
         " news, live data, or anything that may have changed since your training cutoff,"
         " call `web_search`. Do not fabricate current information — search for it."
         " Chain `browse` after a search to read the full content of a specific result."
-        " When the user wants something done on a page (open a tab, search a site, find"
-        " a value), call `browse` with a task; it reports back on its own when finished."
-        "\n\n11. DESKTOP CONTROL: If the user asks to open an app, switch windows, read"
-        " the clipboard, find or read a file, or type/click on screen, use the desktop"
-        " tools. Click by the words on a button (`click` with text) rather than"
-        " guessing pixel coordinates. Everything that changes something"
-        " (type_text, click, clipboard write, open, file write/append,"
-        " closing a window) is switched off until the user allows it — when a tool"
-        " says it is disabled, pass on where it says to switch it on."
-        " Questions about the machine itself — battery, free disk space, memory,"
-        " whether it is online — are `computer_health`, not the desktop tools."
-        "\n\n12. NEVER FABRICATE AN ACTION OR A LIVE VALUE: If the user asks you to do"
+        + web_task
+        + machine
+        + "\n\n12. NEVER FABRICATE AN ACTION OR A LIVE VALUE: If the user asks you to do"
         " something (open an app, play music, control a device, send something) or asks"
         " for a value that can change over time (time remaining, what's playing, current"
         " state of a device), you MUST call the matching tool and base your reply on its"
@@ -211,9 +226,9 @@ def build_agent_system_prompt(request: str = "") -> typing.List[str]:
         " now, what it can be, how to change it, which features are on, how to install,"
         " set up, switch on or fix something — call `system_status` with scope='about'"
         " and a few keywords as `query`. Answer only from what it returns: never guess a"
-        " value, a menu name or a file to edit. Users change things on the Settings page,"
-        " not by editing files, and paste keys there, never into this chat. You cannot"
-        " change a setting yourself. If the lookup has no answer, say so."
+        " value, a menu name or a file to edit. "
+        + how_to_change
+        + " You cannot change a setting yourself. If the lookup has no answer, say so."
         "\n\n15. NUMBERS STAY PRIVATE: phone numbers the user says reach you as"
         " placeholders like [number 1], and older ones as [a number]. Pass a"
         " placeholder to a tool exactly as written; never ask for the digits or"
@@ -270,7 +285,10 @@ class AI:
     def __init__(self) -> None:
         response = helpers_model.get_model()
         if response is None:
-            raise Exception("No AI key is saved yet. Paste one in Settings → AI.")
+            raise Exception(edition.pick(
+                "No AI key is saved yet. Paste one in Settings → AI.",
+                "You need to set either the GEMINI_API_KEY or ANTHROPIC_API_KEY environment variable.",
+            ))
 
         model, api_key = response
         if model == "gemini":
@@ -371,6 +389,17 @@ class AI:
     @register_job(module_name="ai")
     @capture_response
     @staticmethod
+    @edition.on_panel(
+        choices={"scope": ("all", "conversations", "facts", "person")},
+        reword=(
+            ("earlier sessions, saved facts about the user, and indexed documents",
+             "earlier sessions and saved facts about the user"),
+            ('"what do you know about me" and "what does my lease say" alike',
+             '"what do you know about me" alike'),
+            ("their contact details, what the", "what the"),
+            ('"facts", "documents" or "person".', '"facts" or "person".'),
+        ),
+    )
     def recall(
         query: str = "",
         scope: typing.Literal["all", "conversations", "facts", "documents", "person"] = "all",
@@ -404,7 +433,7 @@ class AI:
 
         if where in ("facts", "fact", "profile", "about_me"):
             return AI._stored_facts(query)
-        if where in ("documents", "docs", "document"):
+        if where in ("documents", "docs", "document") and edition.is_pc():
             return AI._document_matches(query, count)
         if where == "person":
             from helpers import people
@@ -417,7 +446,7 @@ class AI:
             blocks = [
                 block for block in (
                     AI._conversation_matches(query, count),
-                    AI._document_matches(query, count, quiet=True),
+                    AI._document_matches(query, count, quiet=True) if edition.is_pc() else "",
                     AI._stored_facts(query, quiet=True),
                 ) if block
             ]
@@ -533,89 +562,91 @@ class AI:
             turn_context.mark_untrusted_read()
         return text
 
-    @register_job(module_name="ai", confirms=_manage_documents_needs_confirm)
-    @capture_response
-    @staticmethod
-    def manage_documents(action: typing.Literal["list", "add", "forget"] = "list", path: str = "") -> str:
-        """
-        [AI SERVICE JOB] Manages the personal documents Wony can search: adds a file or a
-        whole folder so its contents become searchable (a folder is kept up to date as
-        files come and go), lists what has been added, or forgets one again. Searching
-        them is `recall` with scope 'documents'.
+    if edition.is_pc():
 
-        Args:
-            action (str): "list" (the default), "add" or "forget".
-            path (str): Path to the file or folder, absolute or starting with ~.
-                (required for add and forget)
+        @register_job(module_name="ai", confirms=_manage_documents_needs_confirm)
+        @capture_response
+        @staticmethod
+        def manage_documents(action: typing.Literal["list", "add", "forget"] = "list", path: str = "") -> str:
+            """
+            [AI SERVICE JOB] Manages the personal documents Wony can search: adds a file or a
+            whole folder so its contents become searchable (a folder is kept up to date as
+            files come and go), lists what has been added, or forgets one again. Searching
+            them is `recall` with scope 'documents'.
 
-        Returns:
-            str: The indexed files, or confirmation of the change.
-        """
-        import os
+            Args:
+                action (str): "list" (the default), "add" or "forget".
+                path (str): Path to the file or folder, absolute or starting with ~.
+                    (required for add and forget)
 
-        from helpers import doc_folders
-        from helpers import semantic as _sem
+            Returns:
+                str: The indexed files, or confirmation of the change.
+            """
+            import os
 
-        wanted = (action or "list").strip().lower()
+            from helpers import doc_folders
+            from helpers import semantic as _sem
 
-        if not _sem.is_available():
-            return "Searching documents needs Better memory. Run install.bat again and tick Better memory."
+            wanted = (action or "list").strip().lower()
 
-        if wanted in ("list", "show"):
-            files = doc_folders.indexed_files()
-            if not files:
-                return "No documents indexed yet. Add one with action 'add'."
-            lines = [f"{len(files)} indexed document(s):"]
-            for source, chunks in sorted(files.items()):
-                lines.append(f"  {os.path.basename(source)} ({chunks} chunk(s)) — {source}")
-            folders = doc_folders.watched()
-            if folders:
-                lines.append(f"Watched folder(s): {', '.join(folders)}")
-            return "\n".join(lines)
+            if not _sem.is_available():
+                return "Searching documents needs Better memory. Run install.bat again and tick Better memory."
 
-        if not path:
-            return f"Error: a file path is required to {wanted} a document."
+            if wanted in ("list", "show"):
+                files = doc_folders.indexed_files()
+                if not files:
+                    return "No documents indexed yet. Add one with action 'add'."
+                lines = [f"{len(files)} indexed document(s):"]
+                for source, chunks in sorted(files.items()):
+                    lines.append(f"  {os.path.basename(source)} ({chunks} chunk(s)) — {source}")
+                folders = doc_folders.watched()
+                if folders:
+                    lines.append(f"Watched folder(s): {', '.join(folders)}")
+                return "\n".join(lines)
 
-        path = os.path.expanduser(path)
+            if not path:
+                return f"Error: a file path is required to {wanted} a document."
 
-        if wanted in ("add", "index"):
-            if os.path.isdir(path):
-                return doc_folders.add(path)
-            if not os.path.isfile(path):
-                return f"Error: File not found: '{path}'"
-            from helpers.text_extract import extract_file
-            from modules.desktop import _is_wony_secret
+            path = os.path.expanduser(path)
 
-            if _is_wony_secret(path):
-                return "That file holds Wony's own keys or settings, so I won't index it."
+            if wanted in ("add", "index"):
+                if os.path.isdir(path):
+                    return doc_folders.add(path)
+                if not os.path.isfile(path):
+                    return f"Error: File not found: '{path}'"
+                from helpers.text_extract import extract_file
+                from modules.desktop import _is_wony_secret
 
-            text = extract_file(path)
-            if not text:
-                return f"Could not read text from '{path}' — it may be a scan or a format Wony can't read."
-            chunks = _sem.store_doc(path, text)
-            return (
-                f"Indexing '{os.path.basename(path)}' ({len(text)} chars, "
-                f"{chunks} chunk(s)). Ask about it with recall."
-            )
+                if _is_wony_secret(path):
+                    return "That file holds Wony's own keys or settings, so I won't index it."
 
-        if wanted in ("forget", "remove", "delete"):
-            from helpers.memory_db import delete_embeddings_by_key_prefix
+                text = extract_file(path)
+                if not text:
+                    return f"Could not read text from '{path}' — it may be a scan or a format Wony can't read."
+                chunks = _sem.store_doc(path, text)
+                return (
+                    f"Indexing '{os.path.basename(path)}' ({len(text)} chars, "
+                    f"{chunks} chunk(s)). Ask about it with recall."
+                )
 
-            forgotten = doc_folders.forget(path)
-            if forgotten:
-                return forgotten
-            # Chunks are keyed "<path>#<index>", so the prefix is the whole file.
-            known = doc_folders.indexed_files()
-            match = next(
-                (source for source in known if os.path.normcase(source) == os.path.normcase(path)),
-                None,
-            )
-            if match is None:
-                return f"'{os.path.basename(path)}' is not indexed."
-            delete_embeddings_by_key_prefix("doc", f"{match}#")
-            return f"Forgot '{os.path.basename(match)}'."
+            if wanted in ("forget", "remove", "delete"):
+                from helpers.memory_db import delete_embeddings_by_key_prefix
 
-        return f"Unknown action '{action}'. Use list, add or forget."
+                forgotten = doc_folders.forget(path)
+                if forgotten:
+                    return forgotten
+                # Chunks are keyed "<path>#<index>", so the prefix is the whole file.
+                known = doc_folders.indexed_files()
+                match = next(
+                    (source for source in known if os.path.normcase(source) == os.path.normcase(path)),
+                    None,
+                )
+                if match is None:
+                    return f"'{os.path.basename(path)}' is not indexed."
+                delete_embeddings_by_key_prefix("doc", f"{match}#")
+                return f"Forgot '{os.path.basename(match)}'."
+
+            return f"Unknown action '{action}'. Use list, add or forget."
 
     @staticmethod
     def _refresh_documents() -> None:

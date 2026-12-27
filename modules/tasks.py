@@ -4,7 +4,7 @@ helpers/tasks_core.py, shared with Microsoft To Do.
 """
 import typing
 
-from helpers.accounts import CREDENTIALS_FILE
+from helpers.accounts import CREDENTIALS_FILE, GOOGLE_SETUP_HINT
 from helpers.decorators import capture_response
 from helpers.registry import method_job, register_service
 from helpers.requirements import Requirement
@@ -17,7 +17,7 @@ from helpers.tasks_google import GoogleTasks
     requires=Requirement(
         files=[CREDENTIALS_FILE],
         pip_modules=["googleapiclient", "google_auth_oauthlib"],
-        setup_hint="Open Settings → Accounts and sign in with Google.",
+        setup_hint=GOOGLE_SETUP_HINT,
     ),
 )
 class Tasks:

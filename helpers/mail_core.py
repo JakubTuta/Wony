@@ -12,11 +12,11 @@ import re
 import typing
 from datetime import datetime
 
-from helpers import private_data
+from helpers import edition, private_data
 from helpers.accounts import Accounts
 from helpers.cache import Cache
 from helpers.local_files import OutFile, read_many
-from helpers.provider_core import ProviderCore, as_int, running_cores
+from helpers.provider_core import ProviderCore, addresses_only, as_int, running_cores
 from helpers.untrusted import wrap
 
 # The mail modules, one per provider. Anything that reads "all of the user's
@@ -637,6 +637,8 @@ class MailCore(ProviderCore):
     def _addresses(self, names: str, account: str) -> typing.Tuple[typing.List[str], str]:
         """Contact names to addresses. Contacts are Google's, so another
         provider's account name is never passed on as a Google one."""
+        if edition.is_panel():
+            return addresses_only(names)
         from modules.contacts import resolve_addresses
 
         return resolve_addresses(names, account if self.backend.provider == "google" else "")

@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 
 import requests
 
-from helpers import net
+from helpers import edition, net
 from helpers.decorators import capture_response
 from helpers.logger import logger
 from helpers.registry import register_job
@@ -293,14 +293,22 @@ def _locks_allowed() -> bool:
 
 
 def _requirement() -> Requirement:
+    token_from = "Home Assistant → your profile → Security → Long-lived access tokens"
+    hint = (
+        f"Paste a long-lived access token ({token_from}) here, and set the Home "
+        "Assistant address below."
+    )
+    if edition.is_panel():
+        from helpers.settings import where
+
+        hint = (
+            f"Add {_TOKEN_ENV} to .env ({token_from}) and set "
+            f"{where('modules.home_assistant.base_url')} to your Home Assistant URL."
+        )
     return Requirement(
         env_vars=[_TOKEN_ENV],
         check=lambda: bool(_base_url()),
-        setup_hint=(
-            "Paste a long-lived access token (Home Assistant → your profile → "
-            "Security → Long-lived access tokens) here, and set the Home Assistant "
-            "address below."
-        ),
+        setup_hint=hint,
     )
 
 

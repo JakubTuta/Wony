@@ -12,8 +12,8 @@ _audio_enabled: bool = False
 
 class Cache:
     # Repo-root anchored, not CWD — launching from another directory used to
-    # fork a second cache file.
-    _filename = os.path.join(_REPO_ROOT, "cache.json")
+    # fork a second cache file. WONY_CACHE_FILE moves it, for the tests.
+    _filename = os.environ.get("WONY_CACHE_FILE") or os.path.join(_REPO_ROOT, "cache.json")
     _values = {}
     _loaded = False
     _lock = threading.Lock()

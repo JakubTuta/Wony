@@ -1,7 +1,16 @@
 """
-Wony unified entry point.
+Wony unified entry point, for both editions (helpers/edition.py).
 
-Usage:
+On the Raspberry Pi panel (run through ./wony.sh):
+  ./wony.sh              # default: kiosk (the assistant and its API, no screen)
+  ./wony.sh panel        # the touch panel; needs the assistant running
+  ./wony.sh text         # console text REPL — the way to debug over SSH
+  ./wony.sh doctor       # validate setup and exit
+  ./wony.sh autostart install    # make this device a Wony panel at boot (systemd)
+  ./wony.sh autostart uninstall  # undo it and bring the desktop back
+  ./wony.sh autostart status     # show unit status
+
+On the PC:
   python wony.py              # default: tray (always-on background mode)
   python wony.py tray         # always-on tray with system tray icon
   python wony.py text         # console text REPL
@@ -19,7 +28,10 @@ modules, preserving the invariant that Config.load() precedes Employer import.
 import argparse
 import sys
 
-# Force UTF-8 stdout/stderr on Windows so non-ASCII chars in responses don't crash.
+from helpers import edition
+
+# Force UTF-8 stdout/stderr: a Windows console and a service systemd starts with
+# no locale both default to something a ✓ cannot be printed in.
 if sys.stdout and hasattr(sys.stdout, "reconfigure"):
     try:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -35,9 +47,11 @@ if sys.stderr and hasattr(sys.stderr, "reconfigure"):
 
 
 # What to tell someone whose second copy was refused (helpers/instance.py).
-_STOP_HINT = (
+_STOP_HINT = edition.pick(
     "Exit the running one first — from its tray icon near the clock, or by closing "
-    "its window — then try again."
+    "its window — then try again.",
+    "Stop it first — `systemctl --user stop wony` if it starts at boot, otherwise "
+    "close the terminal it runs in — then try again.",
 )
 
 
@@ -55,7 +69,7 @@ def _require_setup() -> None:
 
     root = os.path.dirname(os.path.abspath(__file__))
     marker = os.path.join(root, ".wony_setup")
-    setup_cmd = "python setup.py"
+    setup_cmd = edition.pick("python setup.py", "./wony.sh setup")
 
     if not os.path.exists(marker):
         print(
@@ -77,7 +91,7 @@ def _require_setup() -> None:
     if want_dir and os.path.normcase(os.path.abspath(want_dir)) != os.path.normcase(
         have_dir
     ):
-        want_py = data.get("python", os.path.join(want_dir, "python.exe"))
+        want_py = data.get("python", os.path.join(want_dir, edition.pick("python.exe", "python")))
         if os.path.exists(want_py):
             # Every documented `python wony.py ...` command only works from the
             # system Python if this re-launches itself under the one setup.py
@@ -151,6 +165,81 @@ def cmd_tray(args: argparse.Namespace) -> None:
     run_tray()
 
 
+def cmd_kiosk(args: argparse.Namespace) -> None:
+    """Run the assistant and serve its API. The touch panel (`panel`) is a
+    separate process that talks to it, so a crash on screen never stops timers."""
+    from helpers.config import Config
+
+    Config.load()
+
+    from helpers import instance
+
+    instance.claim_or_exit(_STOP_HINT)
+
+    from helpers.bootstrap import BootstrapError, bootstrap
+
+    try:
+        bootstrap(seed_conversation=True)
+    except BootstrapError as e:
+        print(f"\nCannot start: {e}\n")
+        sys.exit(1)
+
+    from helpers.web_app import build_app
+
+    app = build_app()
+
+    import uvicorn
+
+    host = str(Config.get("server.host", "127.0.0.1"))
+    port = int(Config.get("server.port", 8000))
+    print(f"\nWony → http://{host}:{port}\n")
+    # Only one Wony may hold the port. On the device systemd enforces that;
+    # everywhere else uvicorn's own bind failure is the check.
+    # The panel holds a websocket: without a limit, shutdown waits on it.
+    uvicorn.run(app, host=host, port=port, timeout_graceful_shutdown=3)
+
+
+def cmd_panel(args: argparse.Namespace) -> None:
+    """Show the touch panel and stay until it closes."""
+    import os
+
+    from helpers import screen
+    from helpers.config import Config
+
+    Config.load()
+
+    host = str(Config.get("server.host", "127.0.0.1"))
+    port = int(Config.get("server.port", 8000))
+    # A server bound to every interface is still reachable on loopback.
+    if host in ("0.0.0.0", "::"):
+        host = "127.0.0.1"
+    command = screen.panel_command(f"http://{host}:{port}", windowed=args.windowed)
+    if command is None:
+        print(
+            "\nThe touch panel needs Qt's QML runtime, which is not installed.\n"
+            "Run './wony.sh setup' to install it, or by hand:\n\n"
+            f"    {screen.install_command(screen.APT_PACKAGES)}\n"
+        )
+        sys.exit(1)
+    # The panel replaces this process: under labwc's session command that makes
+    # the panel the session, so closing it ends the session and systemd restarts it.
+    os.execv(command[0], command)
+
+
+def cmd_session(args: argparse.Namespace) -> None:
+    """What the boot unit runs: labwc, configured, with the panel as its one
+    program. It becomes labwc, so systemd supervises labwc itself."""
+    import os
+
+    from helpers import session
+
+    command = session.command(sys.executable, os.path.abspath(__file__))
+    if not os.path.exists(command[0]):
+        print("\nThe panel's session needs labwc, which is not installed.\nRun './wony.sh setup' to install it.\n")
+        sys.exit(1)
+    os.execv(command[0], command)
+
+
 def cmd_text(args: argparse.Namespace) -> None:
     from helpers.config import Config
 
@@ -163,7 +252,7 @@ def cmd_text(args: argparse.Namespace) -> None:
     from helpers.bootstrap import BootstrapError, bootstrap
 
     try:
-        employer = bootstrap(audio=False)
+        employer = bootstrap()
     except BootstrapError as e:
         print(f"\nCannot start: {e}\n")
         sys.exit(1)
@@ -290,14 +379,24 @@ def cmd_doctor(args: argparse.Namespace) -> None:
 
     from modules.doctor import run_doctor
 
-    print(run_doctor(voice_mode=True))
+    print(run_doctor(voice_mode=edition.is_pc()))
 
 
 def cmd_autostart(args: argparse.Namespace) -> None:
-    from helpers.autostart import install, status, uninstall
+    if edition.is_panel():
+        from helpers.config import Config
+
+        Config.load()
+
+        from helpers.autostart_panel import install, status, uninstall
+    else:
+        from helpers.autostart import install, status, uninstall
 
     if args.action == "install":
-        install()
+        if edition.is_panel():
+            install(screen=not args.no_screen)
+        else:
+            install()
     elif args.action == "uninstall":
         uninstall()
     elif args.action == "status":
@@ -307,7 +406,7 @@ def cmd_autostart(args: argparse.Namespace) -> None:
 # ── Argument parser ───────────────────────────────────────────────────────────
 
 
-def main() -> None:
+def _pc_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="wony",
         description="Wony personal AI assistant",
@@ -322,30 +421,12 @@ def main() -> None:
             "  python wony.py autostart install"
         ),
     )
-
     subparsers = parser.add_subparsers(dest="subcommand")
-
-    # tray
-    p_tray = subparsers.add_parser("tray", help="Always-on tray mode (default)")
-    p_tray.set_defaults(func=cmd_tray)
-
-    # text
-    p_text = subparsers.add_parser("text", help="Console text REPL")
-    p_text.set_defaults(func=cmd_text)
-
-    # voice
-    p_voice = subparsers.add_parser("voice", help="Console voice mode")
-    p_voice.set_defaults(func=cmd_voice)
-
-    # web
-    p_web = subparsers.add_parser("web", help="Web server only")
-    p_web.set_defaults(func=cmd_web)
-
-    # doctor
-    p_doctor = subparsers.add_parser("doctor", help="Validate setup and exit")
-    p_doctor.set_defaults(func=cmd_doctor)
-
-    # autostart
+    subparsers.add_parser("tray", help="Always-on tray mode (default)").set_defaults(func=cmd_tray)
+    subparsers.add_parser("text", help="Console text REPL").set_defaults(func=cmd_text)
+    subparsers.add_parser("voice", help="Console voice mode").set_defaults(func=cmd_voice)
+    subparsers.add_parser("web", help="Web server only").set_defaults(func=cmd_web)
+    subparsers.add_parser("doctor", help="Validate setup and exit").set_defaults(func=cmd_doctor)
     p_auto = subparsers.add_parser("autostart", help="Windows autostart management")
     p_auto.add_argument(
         "action",
@@ -353,17 +434,64 @@ def main() -> None:
         help="install: add logon task; uninstall: remove it; status: show task info",
     )
     p_auto.set_defaults(func=cmd_autostart)
+    parser.set_defaults(func=cmd_tray)
+    return parser
 
-    args = parser.parse_args()
+
+def _panel_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="wony",
+        description="Wony personal AI assistant",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=(
+            "Run with no subcommand to start the assistant.\n"
+            "Examples:\n"
+            "  ./wony.sh              # the assistant (default)\n"
+            "  ./wony.sh panel        # the touch panel\n"
+            "  ./wony.sh text         # console text REPL\n"
+            "  ./wony.sh autostart install"
+        ),
+    )
+    subparsers = parser.add_subparsers(dest="subcommand")
+    subparsers.add_parser("kiosk", help="Run the assistant and its API (default)").set_defaults(func=cmd_kiosk)
+    p_panel = subparsers.add_parser("panel", help="Show the touch panel (the assistant must be running)")
+    p_panel.add_argument(
+        "--windowed",
+        action="store_true",
+        help="A 1280x800 window instead of fullscreen, for trying it on a desktop",
+    )
+    p_panel.set_defaults(func=cmd_panel)
+    # Not for people: the boot unit's entry point (see helpers/session.py).
+    subparsers.add_parser("session").set_defaults(func=cmd_session)
+    subparsers.add_parser("text", help="Console text REPL").set_defaults(func=cmd_text)
+    subparsers.add_parser("doctor", help="Validate setup and exit").set_defaults(func=cmd_doctor)
+    p_auto = subparsers.add_parser("autostart", help="Turn this device into a Wony panel at boot")
+    p_auto.add_argument(
+        "action",
+        choices=["install", "uninstall", "status"],
+        help="install: start Wony and its screen at boot; uninstall: undo it; status: show it",
+    )
+    p_auto.add_argument(
+        "--no-screen",
+        action="store_true",
+        help="Start only the assistant at boot, not the touch panel (headless device)",
+    )
+    p_auto.set_defaults(func=cmd_autostart)
+    parser.set_defaults(func=cmd_kiosk)
+    return parser
+
+
+def build_parser() -> argparse.ArgumentParser:
+    return _panel_parser() if edition.is_panel() else _pc_parser()
+
+
+def main() -> None:
+    args = build_parser().parse_args()
 
     # Gate everything that starts the assistant. `doctor` stays open so users can
     # still diagnose, but it is not the app itself.
     if args.subcommand != "doctor":
         _require_setup()
-
-    if args.subcommand is None:
-        cmd_tray(args)
-        return
 
     args.func(args)
 

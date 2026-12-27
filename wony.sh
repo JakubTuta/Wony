@@ -11,6 +11,10 @@
 
 cd "$(dirname "$0")" || exit 1
 
+# This launcher is the touch panel's (helpers/edition.py); the PC has Wony.bat.
+WONY_EDITION="${WONY_EDITION:-panel}"
+export WONY_EDITION
+
 # The project's own venv first, then `python`, then `python3`: Raspberry Pi OS
 # ships only python3 unless python-is-python3 is installed.
 python=""

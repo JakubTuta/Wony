@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from helpers import local_only
+from helpers import edition, local_only
 from helpers.config import Config
 from helpers.registry import ServiceRegistry
 
@@ -172,8 +172,24 @@ def _pin_problem(pins: typing.List["Pin"]) -> str:
 
 
 def _allowed_hosts() -> typing.Optional[typing.Tuple[str, ...]]:
-    """The host names this server answers to; None means any."""
-    return local_only.LOOPBACK_NAMES
+    """The host names this server answers to; None means any.
+
+    On the panel a screen on another machine (server.host set to this device's
+    address) is the same site as far as its own page is concerned, so it still
+    works. Bound to every interface the address cannot be known: only Origin can
+    be checked.
+    """
+    if edition.is_pc():
+        return local_only.LOOPBACK_NAMES
+    configured = str(Config.get("server.host", "127.0.0.1"))
+    if configured in ("0.0.0.0", "::"):
+        return None
+    return local_only.LOOPBACK_NAMES + (configured,)
+
+
+def _on_pc(route: typing.Callable) -> typing.Callable:
+    """Register a route on the PC only: `@_on_pc(app.post(path))`."""
+    return route if edition.is_pc() else (lambda handler: handler)
 
 
 class _LocalOnlyMiddleware:
@@ -239,6 +255,10 @@ def build_app() -> FastAPI:
     )
 
     app.add_middleware(_LocalOnlyMiddleware)
+    if edition.is_panel():
+        from helpers import web_app_panel
+
+        web_app_panel.register(app)
 
     @app.exception_handler(Exception)
     async def _unexpected_error(request: Request, exc: Exception) -> JSONResponse:
@@ -251,23 +271,32 @@ def build_app() -> FastAPI:
     @app.get("/api/config")
     def get_config() -> typing.Dict[str, typing.Any]:
         """Return frontend-relevant config values."""
-        from helpers import restart
-        from helpers.audio import _MAX_CAPTURE_SECONDS
-
-        return {
+        config: typing.Dict[str, typing.Any] = {
             "assistant": {
                 "name": Config.get("assistant.name", "Wony"),
             },
-            "can_restart": restart.available(),
-            "voice": {
-                "stt": {
-                    "silence_ms": int(Config.get("voice.stt.silence_ms", 700)),
-                    "max_seconds": int(_MAX_CAPTURE_SECONDS),
-                },
+        }
+        if edition.is_panel():
+            config["kiosk"] = {
+                "idle_minutes": Config.get("kiosk.idle_minutes", 15),
+                "home_columns": Config.get("kiosk.home_columns", 3),
+                "confirm_all_devices": Config.get("kiosk.confirm_all_devices", False),
+            }
+            return config
+
+        from helpers import restart
+        from helpers.audio import _MAX_CAPTURE_SECONDS
+
+        config["can_restart"] = restart.available()
+        config["voice"] = {
+            "stt": {
+                "silence_ms": int(Config.get("voice.stt.silence_ms", 700)),
+                "max_seconds": int(_MAX_CAPTURE_SECONDS),
             },
         }
+        return config
 
-    @app.post("/api/restart")
+    @_on_pc(app.post("/api/restart"))
     def restart_app() -> typing.Dict[str, str]:
         from helpers import restart
 
@@ -278,7 +307,7 @@ def build_app() -> FastAPI:
             )
         return {"status": "restarting"}
 
-    @app.get("/api/capabilities")
+    @_on_pc(app.get("/api/capabilities"))
     def get_capabilities() -> typing.Dict[str, typing.Any]:
         """What Wony can do right now, and what's switched off but available —
         the one source behind the chat chips and the welcome card."""
@@ -316,11 +345,12 @@ def build_app() -> FastAPI:
             }
 
         compute: typing.Dict[str, typing.Any] = {}
-        try:
-            from helpers.compute import compute_status
-            compute = compute_status()
-        except Exception:
-            pass
+        if edition.is_pc():  # the panel runs no speech models, so has no card to use
+            try:
+                from helpers.compute import compute_status
+                compute = compute_status()
+            except Exception:
+                pass
 
         diagnostics: typing.List[typing.Dict] = []
         try:
@@ -476,7 +506,7 @@ def build_app() -> FastAPI:
 
         return home_map.load()
 
-    @app.put("/api/devices/map/image")
+    @_on_pc(app.put("/api/devices/map/image"))
     async def put_device_map_image(request: Request) -> typing.Dict[str, typing.Any]:
         """The floor plan as the raw bytes of the file, like /api/stt."""
         _require_home_assistant()
@@ -596,11 +626,11 @@ def build_app() -> FastAPI:
             logger.log_system_event("settings_changed", ", ".join(result["written"]))
         return result
 
-    @app.get("/api/pins")
+    @_on_pc(app.get("/api/pins"))
     def get_pins() -> typing.Dict[str, typing.Any]:
         return {"pins": _saved_pins()}
 
-    @app.post("/api/pins")
+    @_on_pc(app.post("/api/pins"))
     def save_pins(req: PinsRequest) -> typing.Dict[str, typing.Any]:
         from helpers.memory_db import set_kv
 
@@ -722,7 +752,7 @@ def build_app() -> FastAPI:
             logger.log_error(str(e), "web_wipe_data")
             raise HTTPException(status_code=500, detail=str(e))
 
-    @app.post("/api/ack")
+    @_on_pc(app.post("/api/ack"))
     def play_ack() -> typing.Dict[str, bool]:
         """Play the 'Yes?' acknowledgement chime through PC speakers.
         A plain def: playback blocks, and FastAPI runs these on a worker thread."""
@@ -733,7 +763,7 @@ def build_app() -> FastAPI:
             pass
         return {"ok": True}
 
-    @app.post("/api/stt")
+    @_on_pc(app.post("/api/stt"))
     async def stt_from_audio(request: Request) -> typing.Dict[str, typing.Any]:
         """Decode uploaded audio (webm/opus from MediaRecorder) → text via Whisper."""
         data = await request.body()

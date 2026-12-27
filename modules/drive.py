@@ -4,7 +4,8 @@ shared with OneDrive; what talks to Google is helpers/files_google.py.
 """
 import typing
 
-from helpers.accounts import CREDENTIALS_FILE
+from helpers import edition
+from helpers.accounts import CREDENTIALS_FILE, GOOGLE_SETUP_HINT
 from helpers.decorators import capture_response
 from helpers.files_core import FilesCore
 from helpers.files_google import GoogleFiles
@@ -17,7 +18,7 @@ from helpers.requirements import Requirement
     requires=Requirement(
         files=[CREDENTIALS_FILE],
         pip_modules=["googleapiclient", "google_auth_oauthlib"],
-        setup_hint="Open Settings → Accounts and sign in with Google.",
+        setup_hint=GOOGLE_SETUP_HINT,
     ),
 )
 class Drive:
@@ -58,6 +59,15 @@ class Drive:
 
     @capture_response
     @method_job(confirms=True)
+    @edition.on_panel(
+        without=("path",),
+        choices={"action": ("create_doc", "append", "replace_text", "add_rows", "update_cells")},
+        reword=(
+            ("adds rows to a Sheet or changes cells, or uploads a file from this computer.",
+             "or adds rows to a Sheet or changes cells."),
+            ('"add_rows", "update_cells" or "upload".', '"add_rows" or "update_cells".'),
+        ),
+    )
     def edit_file(
         self,
         action: typing.Literal["create_doc", "append", "replace_text", "add_rows", "update_cells", "upload"],

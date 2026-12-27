@@ -15,12 +15,25 @@ _REPO_ROOT = Path(__file__).resolve().parent.parent
 _SECRET_QUERY_PARAM = re.compile(r'(?i)\b(appid|key|token)=[^&\s"\']+')
 
 
+# A value is a secret by its variable's name: ANTHROPIC_API_KEY,
+# SPOTIFY_CLIENT_SECRET, HOME_ASSISTANT_TOKEN, ...
+_SECRET_ENV_NAME = re.compile(r"(KEY|TOKEN|SECRET|PASSWORD)$")
+
+
 def _secret_env_values() -> typing.List[str]:
+    """Every secret in the environment: the settings page's secret fields, and
+    anything named like a secret — the panel has no such fields to ask."""
+    values = {
+        value for name, value in os.environ.items()
+        if _SECRET_ENV_NAME.search(name.upper()) and len(value) >= 8
+    }
     try:
         from helpers.settings import secret_env_keys
-        return [v for k in secret_env_keys() if (v := os.environ.get(k, ""))]
+        values.update(v for k in secret_env_keys() if (v := os.environ.get(k, "")))
     except Exception:
-        return []
+        pass
+    # Longest first, so one secret inside another cannot leave half of it behind.
+    return sorted(values, key=len, reverse=True)
 
 
 def _redact(text: str) -> str:

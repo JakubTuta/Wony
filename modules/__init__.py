@@ -5,13 +5,20 @@ from pathlib import Path
 
 def discover_services():
     """Automatically import all service modules in this package."""
+    from helpers.settings import modules_elsewhere
+
     current_dir = Path(__file__).parent
+    # A module of the other edition is not loaded at all, so the AI never
+    # hears of its jobs.
+    skipped = modules_elsewhere()
 
     for filename in sorted(os.listdir(current_dir)):
         if not filename.endswith(".py") or filename.startswith("__"):
             continue
 
         module_name = filename[:-3]
+        if module_name in skipped:
+            continue
         full_module_name = f"{__name__}.{module_name}"
 
         try:

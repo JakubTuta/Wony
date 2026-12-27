@@ -1,7 +1,7 @@
 import typing
 
 from helpers import calendar_core
-from helpers.accounts import CREDENTIALS_FILE
+from helpers.accounts import CREDENTIALS_FILE, GOOGLE_SETUP_HINT
 from helpers.calendar_core import CalendarCore
 from helpers.calendar_google import GoogleCalendar
 from helpers.decorators import capture_response
@@ -14,7 +14,7 @@ from helpers.requirements import Requirement
     requires=Requirement(
         files=[CREDENTIALS_FILE],
         pip_modules=["googleapiclient", "google_auth_oauthlib"],
-        setup_hint="Open Settings → Accounts and sign in with Google.",
+        setup_hint=GOOGLE_SETUP_HINT,
     ),
 )
 class Calendar:

@@ -2,6 +2,7 @@ import re
 import typing
 from urllib.parse import urlsplit
 
+from helpers import edition
 from helpers.decorators import capture_response
 from helpers.logger import logger
 from helpers.registry import register_job
@@ -21,9 +22,10 @@ def _web_requirement() -> Requirement:
         # `ddgs` is the current name of the package formerly published as
         # duckduckgo-search, which is no longer maintained under the old name.
         pip_modules=["ddgs"],
-        setup_hint=(
+        setup_hint=edition.pick(
             "Run install.bat again and tick Web search and page reading. "
-            "Optional: paste a Tavily key here for better search results."
+            "Optional: paste a Tavily key here for better search results.",
+            "Run './wony.sh setup' again.",
         ),
     )
 
@@ -123,12 +125,24 @@ def _needs_ok(args: typing.Dict[str, typing.Any]) -> bool:
     module_name="web",
     requires=Requirement(
         pip_modules=["httpx"],
-        setup_hint="Run install.bat again and tick Web search and page reading.",
+        setup_hint=edition.add_feature("Web search and page reading"),
     ),
-    summary="Read a web page, or click through it to find something",
+    summary=edition.pick("Read a web page, or click through it to find something", "Read a web page"),
     confirms=_needs_ok,
 )
 @capture_response
+@edition.on_panel(
+    without=("task",),
+    reword=(
+        ("Opens a web page. Without a task it returns the page's text. With a task "
+         '("open the Specs tab and find the battery size", "search the site for X") it '
+         "works through the page in a real browser — clicking, typing, scrolling — in the "
+         "background, and reports back when done. It is logged out: it cannot sign in, buy "
+         "anything or download files.",
+         "Opens a web page and returns its text. It cannot click through it."),
+        ("The page text, or confirmation that the task is under way.", "The page text."),
+    ),
+)
 def browse(url: str, task: str = "", offset: int = 0) -> str:
     """
     [WEB JOB] Opens a web page. Without a task it returns the page's text. With a task

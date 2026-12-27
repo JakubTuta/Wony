@@ -10,6 +10,7 @@ import uuid
 import numpy as np
 
 import helpers.tools as helpers_tools
+from helpers import edition
 from helpers.lazy import LazyModule, is_instance
 
 anthropic = LazyModule("anthropic")
@@ -535,10 +536,7 @@ def send_message(
 ]:
     """One model call. `quick`: a background call with nothing to reason about."""
     if client is None:
-        raise Exception(
-            "No AI service is set up yet. Open Settings → AI and paste a key from "
-            "Anthropic or Google Gemini, or pick Ollama to run fully on this PC."
-        )
+        raise Exception(_no_service())
 
     parsed_tools = _tool_schemas(client, available_tools)
 
@@ -1090,6 +1088,15 @@ def ask_plain(prompt: str) -> str:
     return get_text_from_response(response) or ""
 
 
+def _no_service() -> str:
+    return edition.pick(
+        "No AI service is set up yet. Open Settings → AI and paste a key from "
+        "Anthropic or Google Gemini, or pick Ollama to run fully on this PC.",
+        "No AI service is set up yet. On the device, run `./wony.sh setup configure` "
+        "and add a key from Anthropic or Google Gemini, or point Wony at an Ollama server.",
+    )
+
+
 def describe_readiness() -> typing.Tuple[bool, str]:
     """Returns (ok, message) describing AI provider availability."""
     from helpers.config import Config
@@ -1101,10 +1108,13 @@ def describe_readiness() -> typing.Tuple[bool, str]:
     if configured_provider == "ollama":
         ollama_model = Config.get("ai.ollama_model")
         if not ollama_model:
-            return False, (
+            return False, edition.pick(
                 "Ollama is selected but no model is named. Open Settings → AI and "
                 "enter the model you pulled (for example llama3.2), and make sure "
-                "Ollama is running."
+                "Ollama is running.",
+                "ai.provider is 'ollama' but ai.ollama_model is not set. Name a model in config.yaml "
+                "(e.g. ollama_model: \"llama3.2\"), and make sure the Ollama server is running and has "
+                "it pulled.",
             )
         return True, f"Using local Ollama model ({ollama_model})."
     if configured_provider == "gemini" and gemini_key:
@@ -1112,17 +1122,13 @@ def describe_readiness() -> typing.Tuple[bool, str]:
     if configured_provider == "anthropic" and anthropic_key:
         return True, "Anthropic AI configured."
     if configured_provider in ("gemini", "anthropic") and not gemini_key and not anthropic_key:
-        return False, (
-            f"{'Google Gemini' if configured_provider == 'gemini' else 'Anthropic'} "
-            "is selected but no key is saved. Paste one in Settings → AI."
-        )
+        name = "Google Gemini" if configured_provider == "gemini" else "Anthropic"
+        where = edition.pick("Paste one in Settings → AI.", "Add it with ./wony.sh setup configure.")
+        return False, f"{name} is selected but no key is saved. {where}"
     # The same order as get_model, so this names the one actually used.
     if anthropic_key:
         return True, "Anthropic AI configured (auto-detected)."
     if gemini_key:
         return True, "Gemini AI configured (auto-detected)."
 
-    return False, (
-        "No AI service is set up yet. Open Settings → AI and paste a key from "
-        "Anthropic or Google Gemini, or pick Ollama to run fully on this PC."
-    )
+    return False, _no_service()

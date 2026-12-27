@@ -19,6 +19,7 @@ import re
 import time
 import typing
 
+from helpers import edition
 from helpers.jobs import BackgroundJobs
 from helpers.logger import logger
 
@@ -33,6 +34,9 @@ _TICK_SECONDS = 60.0
 # turns into an annoying one.
 _MIN_GAP_SECONDS = 300.0
 
+# Free space under this counts as low; the temperature check uses
+# modules.system's own threshold so the trigger and the health report agree.
+_LOW_DISK_PERCENT = 10
 _EVENT_SOON_MINUTES = 15
 
 # Time to leave: events this far ahead are looked at, and the warning comes this
@@ -323,6 +327,33 @@ def _module_on(name: str) -> bool:
     return Config.is_module_enabled(name)
 
 
+def _too_hot() -> typing.Optional[str]:
+    """A Pi 4 throttles itself at 80 °C — by then it is already slow and the
+    user has no fan noise to tell them why."""
+    if not _module_on("system"):
+        return None
+    from modules import system
+
+    reading = system.temperature()
+    if reading is None or reading < system.HIGH_TEMPERATURE_C:
+        return None
+    return f"The device is running at {round(reading)} °C, hot enough to slow itself down."
+
+
+def _disk_low() -> typing.Optional[str]:
+    if not _module_on("system"):
+        return None
+    from modules import system
+
+    for drive in system.disks():
+        if drive["free_percent"] <= _LOW_DISK_PERCENT:
+            return (
+                f"Drive {drive['mount']} is nearly full — "
+                f"{drive['free_gb']} GB free, {drive['free_percent']}% of the disk."
+            )
+    return None
+
+
 def _event_soon() -> typing.Optional[str]:
     from datetime import timedelta
 
@@ -593,3 +624,22 @@ _TRIGGERS: typing.List[Trigger] = [
         reads=("calendar", "outlook_calendar"),
     ),
 ]
+
+# A panel has no fan noise or window to show it is struggling, so it says so.
+if edition.is_panel():
+    _TRIGGERS[:0] = [
+        Trigger(
+            "too_hot",
+            "The device running hot enough to throttle.",
+            _too_hot,
+            interval=300.0,
+            cooldown=3600.0,
+        ),
+        Trigger(
+            "disk_low",
+            "A drive nearly out of space.",
+            _disk_low,
+            interval=900.0,
+            cooldown=21600.0,
+        ),
+    ]

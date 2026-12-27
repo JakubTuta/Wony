@@ -8,6 +8,8 @@ import re
 import typing
 from datetime import datetime, time
 
+from helpers import edition
+
 _HOURS = re.compile(r"^\s*(\d{1,2})(?::(\d{2}))?\s*(?:-|–|to)\s*(\d{1,2})(?::(\d{2}))?\s*$")
 
 
@@ -48,6 +50,8 @@ def now(moment: typing.Optional[datetime] = None) -> bool:
 
 
 def _focus_on() -> bool:
+    if edition.is_panel():
+        return False
     try:
         from modules.pc import _focus_on as windows_focus
 

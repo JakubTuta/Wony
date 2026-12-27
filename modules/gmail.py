@@ -1,6 +1,7 @@
 import typing
 
-from helpers.accounts import CREDENTIALS_FILE
+from helpers import edition
+from helpers.accounts import CREDENTIALS_FILE, GOOGLE_SETUP_HINT
 from helpers.decorators import capture_response
 from helpers.mail_core import MailCore
 from helpers.mail_google import GoogleMail
@@ -13,7 +14,7 @@ from helpers.requirements import Requirement
     requires=Requirement(
         files=[CREDENTIALS_FILE],
         pip_modules=["googleapiclient", "google_auth_oauthlib"],
-        setup_hint="Open Settings → Accounts and sign in with Google.",
+        setup_hint=GOOGLE_SETUP_HINT,
     ),
 )
 class Gmail:
@@ -25,6 +26,15 @@ class Gmail:
 
     @capture_response
     @method_job
+    @edition.on_panel(
+        without=("save_attachments",),
+        choices={"view": ("list", "full", "thread", "overview")},
+        reword=(
+            ("of the inbox, or what the attached files say.", "of the inbox."),
+            ('unread counts and top senders instead of messages; "attachments" is the text of the best '
+             "match's attached files.", "unread counts and top senders instead of messages."),
+        ),
+    )
     def find_emails(
         self,
         query: str = "",
@@ -98,6 +108,14 @@ class Gmail:
 
     @capture_response
     @method_job(confirms=True)
+    @edition.on_panel(
+        without=("attach",),
+        reword=(
+            (" Files can be attached.", ""),
+            ("an email address or a contact's name;", "an email address;"),
+            ("People to copy on a new message, addresses or contact names.", "People to copy on a new message."),
+        ),
+    )
     def send_email(
         self,
         to: str = "",

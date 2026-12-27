@@ -3,16 +3,20 @@ import sys
 import threading
 import typing
 
-from helpers.audio import Audio
+from helpers import edition
 from helpers.cache import Cache
 from helpers.conversation import Conversation
 from helpers.decorators import capture_response, turn_is_quiet_success, turn_wants_one_message
 from helpers.events import session_cancel
 from helpers.jobs import BackgroundJobs
 from helpers.logger import logger
-from helpers.recognizer import Recognizer
 from helpers.registry import ServiceRegistry, register_job
 from helpers.turn import run_turn
+
+# The panel has no microphone or speaker, and none of their packages.
+if edition.is_pc():
+    from helpers.audio import Audio
+    from helpers.recognizer import Recognizer
 
 
 # Say "one moment" if no narration has started by this point, so a slow tool
@@ -318,6 +322,7 @@ class Employer:
     @register_job(module_name="employer", confirms={"stop"})
     @capture_response
     @staticmethod
+    @edition.on_panel(reword=((", such as a web browsing task,", ""),))
     def background_jobs(action: typing.Literal["list", "stop"] = "list") -> str:
         """
         [SYSTEM CONTROL JOB] Lists the tasks Wony is working on in the background,

@@ -11,7 +11,7 @@ import importlib.util
 import os
 import typing
 
-from helpers import accounts
+from helpers import accounts, browser, edition
 from helpers.accounts import Accounts, SignInNeeded
 
 # Wony's own app registration (Microsoft Entra, "Accounts in any organizational
@@ -59,9 +59,11 @@ def unavailable() -> str:
     if not any(Config.is_module_enabled(m) for m in MODULES):
         return "No Microsoft feature (Outlook, Calendar, To Do, OneDrive) is switched on, so there is nothing to sign in to."
     if importlib.util.find_spec("msal") is None:
-        return "A piece Microsoft sign-in needs is missing. Run install.bat again and tick Outlook mail (that adds it for the other Microsoft features too)."
+        fix = edition.add_feature("Outlook mail")
+        return f"A piece Microsoft sign-in needs is missing. {fix} (Outlook mail adds it for the other Microsoft features too.)"
     if not client_id():
-        return "Wony has no Microsoft app ID. Put MICROSOFT_CLIENT_ID in .env (the README's Microsoft section says how)."
+        how = edition.pick("the README's", "docs/panel.md's")
+        return f"Wony has no Microsoft app ID. Put MICROSOFT_CLIENT_ID in .env ({how} Microsoft section says how)."
     return ""
 
 
@@ -131,12 +133,14 @@ def _consent(name: str, scopes: typing.List[str]) -> typing.Dict[str, typing.Any
     """Open the browser for Microsoft's consent page and keep the result."""
     app, cache = _app(name)
     hint = Accounts.record(name).get("email") or None
-    result = app.acquire_token_interactive(
-        scopes=scopes,
-        login_hint=hint,
-        prompt="select_account",
-        timeout=accounts.CONSENT_TIMEOUT_SECONDS,
-    )
+    # MSAL takes no browser name and opens the page with a bare webbrowser.open().
+    with browser.sign_in(default=True):
+        result = app.acquire_token_interactive(
+            scopes=scopes,
+            login_hint=hint,
+            prompt="select_account",
+            timeout=accounts.CONSENT_TIMEOUT_SECONDS,
+        )
     if "access_token" not in result:
         raise SignInNeeded(
             "Microsoft sign-in didn't finish: "

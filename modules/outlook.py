@@ -1,5 +1,6 @@
 import typing
 
+from helpers import edition
 from helpers.decorators import capture_response
 from helpers.mail_core import MailCore
 from helpers.mail_microsoft import GraphMail
@@ -30,6 +31,15 @@ class Outlook:
 
     @capture_response
     @method_job
+    @edition.on_panel(
+        without=("save_attachments",),
+        choices={"view": ("list", "full", "thread", "overview")},
+        reword=(
+            ("of the inbox, or what the attached files say.", "of the inbox."),
+            ('unread counts and top senders instead of messages; "attachments" is the text of the best '
+             "match's attached files.", "unread counts and top senders instead of messages."),
+        ),
+    )
     def find_outlook_emails(
         self,
         query: str = "",
@@ -102,6 +112,7 @@ class Outlook:
 
     @capture_response
     @method_job(confirms=True)
+    @edition.on_panel(without=("attach",), reword=((" Files can be attached.", ""),))
     def send_outlook_email(
         self,
         to: str = "",

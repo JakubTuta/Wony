@@ -1,11 +1,12 @@
-"""Telegram: talk to Wony from a phone, and send things to it from the PC.
+"""Telegram: talk to Wony from a phone, and send things to it from the PC or panel.
 
 Wony polls Telegram over outbound HTTPS, so nothing listens on this machine and
 no public address is needed. Messages from the paired chat run through the same
 run_turn() as voice and the web page; timers, reminders and alerts are pushed
 back to that chat. Its one job, send_to_phone, puts anything else there.
 
-It only works while Wony is running. Telegram holds messages for 24 hours, and
+It only works while Wony is running; on the panel it keeps listening while the
+screen sleeps. Telegram holds messages for 24 hours, and
 one older than _STALE_SECONDS gets "I was off" instead of being acted on —
 "turn off the lights" from last night must not run this morning.
 """
@@ -22,7 +23,7 @@ import typing
 
 import requests
 
-from helpers import events, net
+from helpers import edition, events, net
 from helpers.config import Config
 from helpers.decorators import capture_response
 from helpers.jobs import BackgroundJobs
@@ -207,7 +208,11 @@ def _forward(payload: typing.Dict[str, typing.Any]) -> None:
     module_name="telegram",
     requires=Requirement(
         env_vars=[_TOKEN_ENV],
-        setup_hint="In Telegram, message @BotFather, send /newbot, and paste the token it gives you.",
+        setup_hint=edition.pick(
+            "In Telegram, message @BotFather, send /newbot, and paste the token it gives you.",
+            "In Telegram, message @BotFather and send /newbot, then add the token "
+            "it gives you with './wony.sh setup configure'.",
+        ),
     ),
 )
 class Telegram:
@@ -239,12 +244,20 @@ class Telegram:
         resuming brings the loop back by itself."""
         if BackgroundJobs.is_suspended(_JOB):
             return False
-        return BackgroundJobs.start(_JOB, self._run, pass_stop_event=True)
+        return BackgroundJobs.start(
+            _JOB, self._run, pass_stop_event=True,
+            # On the panel the phone is how you reach Wony while the screen sleeps.
+            suspendable=edition.is_pc(),
+        )
 
     # --------------------------------------------------------- sending
 
     @capture_response
     @method_job(confirms=_send_needs_confirm)
+    @edition.on_panel(
+        without=("file",),
+        reword=(("an address, a link, a file.", "an address, a link."),),
+    )
     def send_to_phone(self, text: str = "", file: str = "") -> str:
         """
         [PHONE MESSAGE JOB] Sends something to the user's own phone, in their Telegram
@@ -398,14 +411,20 @@ class Telegram:
                     if exc.code == 401:
                         self._warn_once(
                             "token",
-                            "Telegram refused the bot token. Paste it again in Settings, then restart Wony.",
+                            edition.pick(
+                                "Telegram refused the bot token. Paste it again in Settings, then restart Wony.",
+                                "Telegram refused the bot token. Add it again with "
+                                "'./wony.sh setup configure', then restart Wony.",
+                            ),
                         )
                         return
                     if exc.code == 409:
                         self._warn_once(
                             "conflict",
                             "Another program is already collecting this bot's messages, "
-                            "maybe Wony on another computer. Only one can at a time.",
+                            "maybe Wony on another computer. " + edition.pick(
+                                "Only one can at a time.", "Give each Wony its own bot."
+                            ),
                         )
                         stop.wait(_CONFLICT_WAIT)
                         continue
@@ -582,11 +601,15 @@ class Telegram:
             settings.apply({"modules.telegram.owner": chat_id})
         except Exception as exc:
             logger.log_error(str(exc), "telegram.pair")
-            self._send(chat_id, "I couldn't save that. Check Wony's Settings page and try again.")
+            self._send(chat_id, edition.pick(
+                "I couldn't save that. Check Wony's Settings page and try again.",
+                "I couldn't save that. Check Settings on Wony's screen and try again.",
+            ))
             return
         self._retire_code()
         name =str(Config.get("assistant.name", "Wony") or "Wony")
-        self._send(chat_id, f"Connected. This is {name}: ask me anything you'd ask at the computer.")
+        ask = edition.pick("ask me anything you'd ask at the computer", "ask me anything, wherever you are")
+        self._send(chat_id, f"Connected. This is {name}: {ask}.")
 
     # ----------------------------------------------------------- messages
 
@@ -652,7 +675,8 @@ class Telegram:
 
     def _read(self, chat_id: str, message: typing.Dict[str, typing.Any]) -> typing.Optional[_Request]:
         """The request in a message, or None once it has been answered here."""
-        voice = message.get("voice")
+        # The panel has no speech recognition.
+        voice = message.get("voice") if edition.is_pc() else None
         heard = ""
         if voice:
             heard = self._transcribe(chat_id, voice) or ""
@@ -665,12 +689,15 @@ class Telegram:
                 return None
             text = (message.get("text") or message.get("caption") or "").strip()
             if not text and not files:
-                self._send(chat_id, "I can read text, voice notes, photos and documents.")
+                self._send(chat_id, edition.pick(
+                    "I can read text, voice notes, photos and documents.",
+                    "I can read text, photos and documents.",
+                ))
                 return None
             if files:
                 return _Request(text, files=files)
         if text == "/start":
-            self._send(chat_id, "I'm here. Ask me anything you'd ask at the computer.")
+            self._send(chat_id, edition.pick("I'm here. Ask me anything you'd ask at the computer.", "I'm here. Ask me anything."))
             return None
         if message.get("forward_origin"):
             return _Request(_FORWARD_PROMPT, quoted=text)

@@ -1,0 +1,152 @@
+# Wony settings. Everything here can also be changed on the Settings screen.
+# API keys and passwords live in .env, not here.
+# Not sure something works? Run:  ./wony.sh doctor
+
+assistant:
+  name: "Wony"
+  owner_name: "User"
+  # How Wony should talk to you, in your own words.
+  personality: "Friendly and concise."
+  # Where this device is, for local weather. Leave empty and Wony guesses from
+  # the internet connection, which is good to roughly the city.
+  home_address: ""
+  proactive:
+    # Let Wony speak up on its own: a nearly full disk, the device running hot,
+    # a meeting about to start, important mail. Ask "what do you watch for" to
+    # see the list.
+    enabled: false
+  quiet:
+    # When messages reach your phone without a sound, e.g. "22:00-07:00".
+    # Reminders and timers you set still ring. Empty: never.
+    hours: ""
+  memory:
+    # Let Wony work out facts about you from your conversations (and, with Gmail or
+    # Outlook on, how you write from your sent mail) without being asked. While off it
+    # remembers only what you tell it to. Ask "what do you know about me" to see
+    # and correct what it kept.
+    learn_from_my_data: false
+
+ai:
+  # Which service answers: anthropic, gemini, ollama, or null to use whichever
+  # key is in .env (Anthropic first). Claude and Gemini always use their fastest
+  # model. Claude isn't used to train Anthropic's models; Gemini's free tier is
+  # reviewed and used to train Google's (a paid key isn't); Ollama runs on this
+  # Pi or on another machine of yours, so nothing goes to a cloud. For Ollama on
+  # another machine, OLLAMA_HOST in .env is its address (setup asks).
+  provider: null
+  ollama_model: "llama3.1"  # only used with ollama; pick a model that supports tools
+  history:
+    max_turns: 5   # how many past exchanges Wony keeps in mind during a chat
+  # When a question needs more than Wony can do well (a small model on this
+  # device especially), offer to ask Claude's Sonnet ("anthropic") or Gemini's
+  # Pro ("gemini") instead. Needs that service's key in .env. It always asks first,
+  # says what will be sent, and costs more than everyday answers. null: never.
+  smarter_answers: null
+  # Show your email and calendar to you exactly as they are, so your AI provider
+  # never sees what is in them. Wony then can't summarise them, answer questions
+  # about them or send them to a smarter AI. With Ollama they stay on your own
+  # network anyway.
+  hide_mail_and_calendar: false
+
+# Which features are on. A feature that is missing a key or a sign-in tells you
+# what it needs. Ask Wony "check my setup" to see.
+enabled_modules:
+  - routines       # named sets of steps, like the morning briefing
+  - scheduler      # timers, alarms and reminders
+  - notes          # shopping and todo lists
+  # - maps           # places near you and travel times
+  # - system         # disk space, memory, processor load, temperature
+  # - spotify        # play, pause, skip, search, volume
+  # - gmail          # read, search and write email
+  # - calendar       # your Google Calendar
+  # - drive          # find and read your Google Drive files, edit Docs and Sheets
+  # - tasks          # your Google Tasks to-do list
+  # - outlook        # read, search and write Outlook / Hotmail email
+  # - outlook_calendar # your Microsoft calendar
+  # - todo           # your Microsoft To Do list
+  # - onedrive       # find and read your OneDrive files, edit Excel sheets
+  # - home_assistant # lights, blinds, heating and more through Home Assistant
+  # - telegram       # message Wony from your phone
+
+modules:
+  basics:
+    # Let Wony power off or restart this device from the screen.
+    allow_power_off: false
+  home_assistant:
+    # The address you open Home Assistant at in a browser.
+    base_url: "http://homeassistant.local:8123"
+    # Let Wony unlock doors, open the garage and disarm alarms. Lights, blinds
+    # and heating work either way.
+    allow_locks: false
+  gmail:
+    # Let Wony send, reply, delete and mark mail as read. While off it saves
+    # emails as drafts for you to send yourself.
+    allow_write: false
+  calendar:
+    work_start_hour: 9        # your working day, used when finding free time
+    work_end_hour: 18
+    # Let Wony create, change and delete events, and send invitations to the
+    # people on them. While off it tells you what to add instead.
+    allow_write: false
+  drive:
+    # Let Wony create Google Docs and add to Docs and Sheets. While off it can
+    # find and read your files, and tells you what it would write.
+    allow_write: false
+  tasks:
+    # Let Wony add, tick off, change and delete tasks. While off it can read
+    # them, and tells you what to add instead.
+    allow_write: false
+  outlook:
+    # Let Wony send, reply, delete and mark Outlook mail as read. While off it
+    # saves emails as drafts for you to send yourself.
+    allow_write: false
+  outlook_calendar:
+    # Let Wony create, change and delete Outlook events, and invite people.
+    # While off it tells you what to add instead.
+    allow_write: false
+  todo:
+    # Let Wony add, tick off, change and delete tasks in Microsoft To Do. While
+    # off it can read them, and tells you what to add instead.
+    allow_write: false
+  onedrive:
+    # Let Wony create documents and add to Excel sheets. While off it can find
+    # and read your files, and tells you what it would write.
+    allow_write: false
+  maps:
+    # How you usually get around: car, public transport, walking or cycling.
+    travel_mode: "car"
+  spotify:
+    # Which device music plays on, by the name Spotify shows for it. Leave empty
+    # for the device Wony runs on.
+    device: null
+  telegram:
+    # The chat Wony answers. Leave empty: Settings shows a code, and the first
+    # chat to send it to your bot is paired. Clear it to pair again.
+    owner: ""
+    # Also send timers, reminders and alerts to that chat.
+    forward_notifications: true
+
+kiosk:
+  # After this many minutes of nobody touching the screen, it switches to a
+  # clock. Touching it anywhere brings the home screen back.
+  idle_minutes: 15
+
+  # 3 or 4 tiles across on the Home tab.
+  home_columns: 3
+
+  # Off: tapping a light, blind, thermostat or vacuum on the panel runs it
+  # right away — the tap is the confirmation. On: every device asks first, same
+  # as a lock. Locks and alarms always ask, either way.
+  confirm_all_devices: false
+
+  # The Home tab's tile layout is arranged by touch (Edit, on the panel
+  # itself) and saved on the device, not here — there is nothing to hand-edit.
+
+server:
+  # Keep this at 127.0.0.1 unless the screen and Wony run on different machines.
+  # The screen's connection has no password, and it can do everything Wony can —
+  # send email, delete calendar events, power off the device. It refuses
+  # requests from other websites, but any other address hands all of that to
+  # whoever can reach the port.
+  host: "127.0.0.1"
+  port: 8000

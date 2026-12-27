@@ -15,7 +15,7 @@ import threading
 import time
 import typing
 
-from helpers import accounts
+from helpers import accounts, browser, edition
 from helpers.accounts import CREDENTIALS_FILE, Accounts, SignInNeeded
 
 _API = "https://www.googleapis.com/auth/"
@@ -47,6 +47,13 @@ _loaded: typing.Dict[str, typing.Tuple[typing.Tuple[int, int], typing.Any]] = {}
 _CONNECTION_IDLE_SECONDS = 60.0
 
 
+_MISSING_CREDENTIALS = edition.pick(
+    "The Google sign-in file (credentials/google_credentials.json) is missing. "
+    "The README's Google section shows how to get it; install.bat then files it away.",
+    "credentials/google_credentials.json is missing — run './wony.sh setup configure' to add Google.",
+)
+
+
 def unavailable() -> str:
     """Why no Google account can sign in right now, or "" when one can."""
     from helpers.config import Config
@@ -54,10 +61,7 @@ def unavailable() -> str:
     if not any(Config.is_module_enabled(m) for m in MODULES):
         return "No Google feature (Gmail, Calendar, Drive, Contacts) is switched on, so there is nothing to sign in to."
     if not os.path.exists(CREDENTIALS_FILE):
-        return (
-            "The Google sign-in file (credentials/google_credentials.json) is missing. "
-            "The README's Google section shows how to get it; install.bat then files it away."
-        )
+        return _MISSING_CREDENTIALS
     return ""
 
 
@@ -151,23 +155,22 @@ def _consent(name: str, scopes: typing.Set[str]) -> typing.Any:
     from google_auth_oauthlib.flow import InstalledAppFlow
 
     if not os.path.exists(CREDENTIALS_FILE):
-        raise SignInNeeded(
-            "The Google sign-in file (credentials/google_credentials.json) is missing. "
-            "The README's Google section shows how to get it; install.bat then files it away."
-        )
+        raise SignInNeeded(_MISSING_CREDENTIALS)
     # Google answers with every scope ever granted when include_granted_scopes is
     # set; oauthlib treats that difference as an error unless told otherwise.
     os.environ.setdefault("OAUTHLIB_RELAX_TOKEN_SCOPE", "1")
     flow = InstalledAppFlow.from_client_secrets_file(CREDENTIALS_FILE, scopes=sorted(scopes))
     hint = Accounts.record(name).get("email") or None
-    creds = flow.run_local_server(
-        port=0,
-        timeout_seconds=accounts.CONSENT_TIMEOUT_SECONDS,
-        # Ask again even when Google remembers an earlier grant, or no refresh
-        # token comes back and the sign-in dies within the hour.
-        prompt="consent",
-        login_hint=hint,
-    )
+    with browser.sign_in() as browser_name:
+        creds = flow.run_local_server(
+            port=0,
+            timeout_seconds=accounts.CONSENT_TIMEOUT_SECONDS,
+            browser=browser_name,
+            # Ask again even when Google remembers an earlier grant, or no refresh
+            # token comes back and the sign-in dies within the hour.
+            prompt="consent",
+            login_hint=hint,
+        )
     _save(name, creds)
     forget(name)
     email = _email_for(creds) or hint or ""

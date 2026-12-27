@@ -13,6 +13,7 @@ import typing
 import urllib.parse
 from datetime import datetime
 
+from helpers import edition
 from helpers.decorators import capture_response
 from helpers.logger import logger
 from helpers.registry import register_job
@@ -135,6 +136,7 @@ _MODE_WORDS = {
 
 @register_job(module_name="maps", summary="Find places nearby")
 @capture_response
+@edition.on_panel(reword=(("near this computer", "near this device"),))
 def find_places(
     query: str, near: str = "", open_now: bool = False, limit: int = 5
 ) -> str:
@@ -158,9 +160,10 @@ def find_places(
 
     center, where, approximate = _search_center(near)
     if center is None and not near:
-        return (
+        return edition.pick(
             "I don't know where this computer is. Turn on Windows location, or set "
-            "your home address in Settings."
+            "your home address in Settings.",
+            "I don't know where this device is. Set your home address in Settings.",
         )
 
     note = ""
@@ -228,7 +231,8 @@ def directions(
         start = _here_or_none()
         if start is None:
             return (
-                "I don't know where this computer is, so tell me where you're starting "
+                f"I don't know where this {edition.pick('computer', 'device')} is, "
+                "so tell me where you're starting "
                 f"from. The route in Google Maps: {link}"
             )
 

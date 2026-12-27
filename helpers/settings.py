@@ -1,5 +1,8 @@
 """The settings a user may change without opening a text editor.
 
+Each module and setting says which editions have it (helpers/edition.py); the
+lists below hold only this one's.
+
 config.yaml stays the source of truth and stays hand-editable; this is the list
 of keys the web UI is allowed to show and write, with the label and help text
 that make each one understandable to someone who has never read the code.
@@ -10,7 +13,7 @@ philosophy in CLAUDE.md) — tuning knobs live as constants next to their code.
 import os
 import typing
 
-from helpers import config_writer, env_writer, lookup
+from helpers import config_writer, edition, env_writer, lookup
 from helpers.config import Config
 from helpers.paths import repo_path
 
@@ -31,35 +34,74 @@ def _humanize_env_var(var: str) -> str:
         for word in var.lower().split("_")
     )
 
-# Modules a user picks from, with what each one gives them. Order is the order
-# they appear in the UI.
-MODULES: typing.List[typing.Tuple[str, str, str, str]] = [
-    ("routines", "Routines", "Named sets of steps you run by name, like the morning briefing.", "Run my morning briefing"),
-    ("scheduler", "Timers & reminders", "Timers and alarms that survive a restart.", "Set a 10 minute timer"),
-    ("notes", "Lists", "Shopping and todo lists you add to by voice.", "Add milk to my shopping list"),
-    ("maps", "Maps & places", "Places near you and how long it takes to get somewhere.", "Pharmacy near me"),
-    ("web", "Web search", "Search the web, read pages, and click through them to find things.", "What's new with Claude?"),
-    ("system", "Computer health", "Battery, disk space, memory and network.", "How is my computer doing?"),
-    ("pc", "PC controls", "Volume, brightness, Wi-Fi, Bluetooth, Focus and the player on this computer.", "Turn the volume down"),
-    ("spotify", "Spotify", "Play, pause, skip, search, volume.", "Play some jazz"),
-    ("gmail", "Gmail", "Read, search and watch your inbox.", "Any important email?"),
-    ("calendar", "Google Calendar", "Events, availability and free slots.", "What's on today?"),
-    ("drive", "Google Drive", "Find and read your Drive files; create and edit Docs and Sheets.", "What changed in my Drive lately?"),
-    ("contacts", "Google Contacts", "Look people up, save their phone numbers, and email or invite them by name.", "What's Anna's email?"),
-    ("tasks", "Google Tasks", "Your to-do list with due dates, in your Google account.", "Add renew passport to my tasks for Friday"),
-    ("outlook", "Outlook mail", "Read, search and watch your Outlook or Hotmail inbox.", "Any new Outlook email?"),
-    ("outlook_calendar", "Outlook Calendar", "Events, availability and free slots from your Microsoft calendar.", "What's on my Outlook calendar today?"),
-    ("todo", "Microsoft To Do", "Your to-do list with due dates, in your Microsoft account.", "What's on my To Do list?"),
-    ("onedrive", "OneDrive", "Find and read your OneDrive files; create documents and edit Excel sheets.", "Find my budget file on OneDrive"),
-    ("vault", "Notes folder", "Read, search and add to a folder of Markdown notes, such as an Obsidian vault.", "Add call the dentist to my daily note"),
-    ("phone", "Phone calls", "Say who to call: Phone Link opens with their number and you press Call. Needs Google Contacts and Phone Link with your phone connected.", "Call Tom"),
-    ("home_assistant", "Home Assistant", "Lights, blinds, thermostats, vacuums, scenes.", "Turn off the lights"),
-    ("desktop", "Desktop control", "Open apps, games and windows, clipboard, read and write files.", "Open Notepad"),
-    ("screen", "Screen reading", "Answer questions about the front window. Its screenshot goes to your AI provider (nowhere with Ollama).", "What does this error say?"),
-    ("shazam", "Song recognition", "Name the song that is playing.", "What song is this?"),
-    ("telegram", "Telegram", "Message Wony from your phone, and get reminders there too.", "Remind me to call Anna at 5"),
-    ("mcp", "MCP tool servers", "Connect external Model Context Protocol servers.", "What tool servers are connected?"),
+_BOTH = edition.EDITIONS
+_PC_ONLY = (edition.PC,)
+_PANEL_ONLY = (edition.PANEL,)
+
+# Modules a user picks from, with what each one gives them and which editions
+# have it. Order is the order they appear in the UI.
+_ALL_MODULES: typing.List[typing.Tuple[str, str, str, str, typing.Tuple[str, ...]]] = [
+    ("routines", "Routines", "Named sets of steps you run by name, like the morning briefing.",
+     "Run my morning briefing", _BOTH),
+    ("scheduler", "Timers & reminders", "Timers and alarms that survive a restart.", "Set a 10 minute timer", _BOTH),
+    ("notes", "Lists", edition.pick("Shopping and todo lists you add to by voice.",
+                                    "Shopping and todo lists you can add to by asking."),
+     "Add milk to my shopping list", _BOTH),
+    ("maps", "Maps & places", "Places near you and how long it takes to get somewhere.", "Pharmacy near me", _BOTH),
+    ("web", "Web search", edition.pick("Search the web, read pages, and click through them to find things.",
+                                       "Search the web and read pages."),
+     "What's new with Claude?", _BOTH),
+    ("system", "Computer health", "Battery, disk space, memory and network.", "How is my computer doing?",
+     _PC_ONLY),
+    ("system", "Device health", "Disk space, memory, processor load and network.", "How is the device doing?",
+     _PANEL_ONLY),
+    ("pc", "PC controls", "Volume, brightness, Wi-Fi, Bluetooth, Focus and the player on this computer.",
+     "Turn the volume down", _PC_ONLY),
+    ("spotify", "Spotify", "Play, pause, skip, search, volume.", "Play some jazz", _BOTH),
+    ("gmail", "Gmail", "Read, search and watch your inbox.", "Any important email?", _BOTH),
+    ("calendar", "Google Calendar", "Events, availability and free slots.", "What's on today?", _BOTH),
+    ("drive", "Google Drive", "Find and read your Drive files; create and edit Docs and Sheets.",
+     "What changed in my Drive lately?", _BOTH),
+    ("contacts", "Google Contacts",
+     "Look people up, save their phone numbers, and email or invite them by name.", "What's Anna's email?",
+     _PC_ONLY),
+    ("tasks", "Google Tasks", "Your to-do list with due dates, in your Google account.",
+     "Add renew passport to my tasks for Friday", _BOTH),
+    ("outlook", "Outlook mail", "Read, search and watch your Outlook or Hotmail inbox.", "Any new Outlook email?",
+     _BOTH),
+    ("outlook_calendar", "Outlook Calendar", "Events, availability and free slots from your Microsoft calendar.",
+     "What's on my Outlook calendar today?", _BOTH),
+    ("todo", "Microsoft To Do", "Your to-do list with due dates, in your Microsoft account.",
+     "What's on my To Do list?", _BOTH),
+    ("onedrive", "OneDrive", "Find and read your OneDrive files; create documents and edit Excel sheets.",
+     "Find my budget file on OneDrive", _BOTH),
+    ("vault", "Notes folder", "Read, search and add to a folder of Markdown notes, such as an Obsidian vault.",
+     "Add call the dentist to my daily note", _PC_ONLY),
+    ("phone", "Phone calls", "Say who to call: Phone Link opens with their number and you press Call. "
+     "Needs Google Contacts and Phone Link with your phone connected.", "Call Tom", _PC_ONLY),
+    ("home_assistant", "Home Assistant", "Lights, blinds, thermostats, vacuums, scenes.", "Turn off the lights",
+     _BOTH),
+    ("desktop", "Desktop control", "Open apps, games and windows, clipboard, read and write files.",
+     "Open Notepad", _PC_ONLY),
+    ("screen", "Screen reading", "Answer questions about the front window. Its screenshot goes to your AI "
+     "provider (nowhere with Ollama).", "What does this error say?", _PC_ONLY),
+    ("shazam", "Song recognition", "Name the song that is playing.", "What song is this?", _PC_ONLY),
+    ("telegram", "Telegram", "Message Wony from your phone, and get reminders there too.",
+     "Remind me to call Anna at 5", _BOTH),
+    ("mcp", "MCP tool servers", "Connect external Model Context Protocol servers.",
+     "What tool servers are connected?", _PC_ONLY),
 ]
+
+MODULES: typing.List[typing.Tuple[str, str, str, str]] = [
+    (key, label, text, example)
+    for key, label, text, example, editions in _ALL_MODULES if edition.NAME in editions
+]
+
+
+def modules_elsewhere() -> typing.Set[str]:
+    """Switchable modules this edition does not have; modules/ skips them."""
+    return {row[0] for row in _ALL_MODULES} - {row[0] for row in MODULES}
+
 
 # Always on, whatever config.yaml says (see ALWAYS_ON) — listed separately so
 # the UI can show them without switches instead of hardcoding their names.
@@ -69,7 +111,8 @@ _ALWAYS_ON_MODULES: typing.List[typing.Tuple[str, str, str]] = [
     ("employer", "Conversation", "Runs your requests through the AI and the other jobs."),
     ("accounts", "Accounts", "Sign in to Google and Microsoft accounts, add more, pick the default."),
     ("basics", "Weather and everyday basics",
-     "Weather here or anywhere, time, date, exact sums and unit conversions, shut down the PC."),
+     "Weather here or anywhere, time, date, exact sums and unit conversions"
+     + edition.pick(", shut down the PC.", ".")),
 ]
 
 # The one always-on module with something to try, so "what can you do" names it.
@@ -139,9 +182,10 @@ class Field(typing.NamedTuple):
     private: bool = False
     # (text, url) of a page that helps choose a value, shown beside the help.
     link: typing.Optional[typing.Tuple[str, str]] = None
+    editions: typing.Tuple[str, ...] = edition.EDITIONS
 
 
-_FIELDS: typing.List[typing.Tuple[str, typing.List[Field]]] = [
+_ALL_FIELDS: typing.List[typing.Tuple[str, typing.List[Field]]] = [
     ("Assistant", [
         Field("assistant.name", "Name", "text", "What you call it."),
         Field("assistant.owner_name", "Your name", "text", "How it addresses you."),
@@ -149,14 +193,22 @@ _FIELDS: typing.List[typing.Tuple[str, typing.List[Field]]] = [
               "How it should talk to you, in your own words. "
               "For example: dry humour, short answers."),
         Field("assistant.home_address", "Home address", "text",
-              "Used for 'near me' and local weather when Windows location is off. "
-              "Optional.", private=True),
+              edition.pick(
+                  "Used for 'near me' and local weather when Windows location is off. Optional.",
+                  "Where this device is, for local weather. Optional — without it the "
+                  "internet connection decides, which is good to roughly the city."),
+              private=True),
         Field("assistant.quiet.hours", "Quiet hours", "text",
               "When to stay silent, for example 22:00-07:00. Messages still "
               "reach the bell and your phone, without a sound. Reminders and "
-              "timers you set still speak. Empty: never."),
+              "timers you set still speak. Empty: never.", editions=_PC_ONLY),
+        # The panel makes no sound of its own, so quiet hours only concern the phone.
+        Field("assistant.quiet.hours", "Quiet hours", "text",
+              "When messages reach your phone without a sound, for example "
+              "22:00-07:00. Reminders and timers you set still ring. Empty: never.",
+              module="telegram", editions=_PANEL_ONLY),
         Field("assistant.quiet.during_focus", "Quiet during Focus", "toggle",
-              "Also stay silent while Windows is hiding notification pop-ups."),
+              "Also stay silent while Windows is hiding notification pop-ups.", editions=_PC_ONLY),
     ]),
     ("Voice", [
         Field("voice.tts_voice", "Voice", "choice",
@@ -171,56 +223,57 @@ _FIELDS: typing.List[typing.Tuple[str, typing.List[Field]]] = [
                   "am_adam": "Adam — US, male", "bf_emma": "Emma — UK, female",
                   "bf_isabella": "Isabella — UK, female", "bm_george": "George — UK, male",
                   "bm_lewis": "Lewis — UK, male",
-              }),
+              }, editions=_PC_ONLY),
         Field("voice.speed", "Speaking speed", "number", "1.0 is normal.",
-              minimum=0.5, maximum=2.0, step=0.1),
+              minimum=0.5, maximum=2.0, step=0.1, editions=_PC_ONLY),
         Field("voice.volume", "Speaking volume", "number", "0 is silent, 1 is loudest.",
-              minimum=0.0, maximum=1.0, step=0.05),
+              minimum=0.0, maximum=1.0, step=0.05, editions=_PC_ONLY),
         Field("voice.stt.silence_ms", "Pause before answering", "number",
               "Milliseconds of silence that end your sentence. Raise it if you get cut off.",
-              minimum=200, maximum=3000, step=50),
+              minimum=200, maximum=3000, step=50, editions=_PC_ONLY),
         Field("voice.conversation.enabled", "Keep listening after a reply", "toggle",
-              "Carry on a back-and-forth without repeating the wake word."),
+              "Carry on a back-and-forth without repeating the wake word.", editions=_PC_ONLY),
         Field("voice.conversation.follow_up_timeout", "How long to keep listening after a reply",
               "number", "Seconds of silence before Wony stops listening.",
-              minimum=1, maximum=15, step=0.5),
+              minimum=1, maximum=15, step=0.5, editions=_PC_ONLY),
         Field("voice.barge_in.enabled", "Let me interrupt", "toggle",
-              "Talking over a reply stops it."),
+              "Talking over a reply stops it.", editions=_PC_ONLY),
         Field("voice.media_pause.enabled", "Pause my music while talking", "toggle",
-              "Pauses Spotify, videos and other players, then resumes them."),
+              "Pauses Spotify, videos and other players, then resumes them.", editions=_PC_ONLY),
         Field("voice.hotkeys.push_to_talk", "Push-to-talk key", "text",
               'Key combination that starts listening, e.g. "<ctrl>+<alt>+w". '
               "Use three keys: a single key also starts listening every time you "
-              "press it in any app. Leave empty to switch it off.", restart=True),
+              "press it in any app. Leave empty to switch it off.", restart=True, editions=_PC_ONLY),
         Field("voice.input_device", "Microphone", "choice",
-              "Which microphone Wony listens with.", restart=True),
+              "Which microphone Wony listens with.", restart=True, editions=_PC_ONLY),
         Field("voice.output_device", "Speakers", "choice",
-              "Where Wony's voice plays.", restart=True),
+              "Where Wony's voice plays.", restart=True, editions=_PC_ONLY),
     ]),
     ("Wake word", [
         Field("voice.wake_word.enabled", "Listen for a wake word", "toggle",
-              "Start a conversation hands-free.", restart=True),
+              "Start a conversation hands-free.", restart=True, editions=_PC_ONLY),
         Field("voice.wake_word.phrase", "Wake phrase", "choice",
               "The built-in phrases. Your own phrase needs a trained model: see docs/developers.md.",
-              choices=("hey jarvis", "alexa", "hey mycroft", "hey rhasspy"), restart=True),
+              choices=("hey jarvis", "alexa", "hey mycroft", "hey rhasspy"), restart=True, editions=_PC_ONLY),
         Field("voice.wake_word.threshold", "Wake sensitivity", "number",
               "Lower triggers more easily, and also more often by mistake.",
-              minimum=0.1, maximum=0.9, step=0.05, restart=True),
+              minimum=0.1, maximum=0.9, step=0.05, restart=True, editions=_PC_ONLY),
     ]),
     ("AI", [
         Field("ai.provider", "AI provider", "choice",
               "Which service answers. Leave on auto to use whichever key is in .env — "
               "Anthropic first, then Gemini. Claude and Gemini always use their fastest "
               "model. Claude isn't used to train Anthropic's models; Gemini's free tier "
-              "is reviewed and used to train Google's, a paid key isn't; Ollama runs on "
-              "this computer and nothing leaves it.",
+              "is reviewed and used to train Google's, a paid key isn't; "
+              + edition.pick("Ollama runs on this computer and nothing leaves it.",
+                             "Ollama is a server you run yourself, so nothing goes to a cloud."),
               choices=("anthropic", "gemini", "ollama"), restart=True),
         Field("ANTHROPIC_API_KEY", "Anthropic API key", "secret",
               "Used when the AI provider is Anthropic (Claude). Get one at "
-              "console.anthropic.com.", restart=True),
+              "console.anthropic.com.", restart=True, editions=_PC_ONLY),
         Field("GEMINI_API_KEY", "Gemini API key", "secret",
               "Used when the AI provider is Gemini. Get one at aistudio.google.com.",
-              restart=True),
+              restart=True, editions=_PC_ONLY),
         Field("ai.ollama_model", "Ollama model", "text",
               "The model name you pulled, e.g. llama3.1. Only used with Ollama.",
               restart=True),
@@ -230,7 +283,8 @@ _FIELDS: typing.List[typing.Tuple[str, typing.List[Field]]] = [
         Field("ai.smarter_answers", "Harder questions", "choice",
               "When a question needs more than Wony can do well (a small model on this computer "
               "especially), it can offer to ask Claude's Sonnet or Gemini's Pro instead. It always "
-              "asks you first, and says what will be sent. Costs more than everyday answers.",
+              "asks you first, and says what will be sent. Costs more than everyday answers."
+              + edition.pick("", " Only offered for a service whose key is saved."),
               choice_labels={
                   "myself": "Answer them myself",
                   "anthropic": "Ask Claude (Sonnet) — smarter, costs more",
@@ -241,7 +295,8 @@ _FIELDS: typing.List[typing.Tuple[str, typing.List[Field]]] = [
               "On: Wony still finds your mail and events, but shows them to you exactly as "
               "they are, and your AI provider never sees what is in them. It can't "
               "summarise them, answer questions about them, turn an email into an event or "
-              "send them to a smarter AI. With Ollama they stay on this computer anyway."),
+              "send them to a smarter AI. With Ollama they stay "
+              + edition.pick("on this computer anyway.", "on your own server anyway.")),
     ]),
     ("What Wony may do on its own", [
         Field("modules.gmail.allow_write", "Change my mailbox", "toggle",
@@ -253,14 +308,15 @@ _FIELDS: typing.List[typing.Tuple[str, typing.List[Field]]] = [
               "them. Off: it tells you what to add instead of adding it.",
               module="calendar"),
         Field("modules.drive.allow_write", "Change my Drive files", "toggle",
-              "Create Google Docs, add to Docs and Sheets, and upload files. "
-              "Off: it can find and read your files only. Turning it on asks Google once more.",
+              edition.pick("Create Google Docs, add to Docs and Sheets, and upload files. ",
+                           "Create Google Docs and add to Docs and Sheets. ")
+              + "Off: it can find and read your files only. Turning it on asks Google once more.",
               module="drive"),
         Field("modules.contacts.allow_write", "Change my contacts", "toggle",
               "Add phone numbers to your Google Contacts when you ask. "
               "Off: it can look people up and call them, but not change anyone. "
               "Turning it on asks Google once more.",
-              module="contacts"),
+              module="contacts", editions=_PC_ONLY),
         Field("modules.outlook.allow_write", "Change my Outlook mailbox", "toggle",
               "Send, reply, delete, and mark Outlook mail as read. Off: emails are saved as "
               "drafts for you to send yourself. Microsoft cannot take a permission back once "
@@ -271,8 +327,9 @@ _FIELDS: typing.List[typing.Tuple[str, typing.List[Field]]] = [
               "you what to add instead of adding it. Turning it on asks Microsoft once more.",
               module="outlook_calendar"),
         Field("modules.onedrive.allow_write", "Change my OneDrive files", "toggle",
-              "Create documents, add to Excel sheets, and upload files. Off: it can find and read "
-              "your files only. Turning it on asks Microsoft once more.",
+              edition.pick("Create documents, add to Excel sheets, and upload files. ",
+                           "Create documents and add to Excel sheets. ")
+              + "Off: it can find and read your files only. Turning it on asks Microsoft once more.",
               module="onedrive"),
         Field("modules.todo.allow_write", "Change my To Do tasks", "toggle",
               "Add, tick off, change and delete tasks in Microsoft To Do. Off: it can read your "
@@ -285,22 +342,26 @@ _FIELDS: typing.List[typing.Tuple[str, typing.List[Field]]] = [
         Field("modules.vault.allow_write", "Add to my notes", "toggle",
               "Add lines to your daily note and start or add to other notes in your notes folder. "
               "Off: it can read and search them only.",
-              module="vault"),
+              module="vault", editions=_PC_ONLY),
         Field("modules.home_assistant.allow_locks", "Unlock doors and open the garage", "toggle",
               "Off: lights and blinds still work, locks and alarms do not.",
               module="home_assistant"),
         Field("modules.desktop.allow_actions", "Type and click for me", "toggle",
               "Off: it can look at the screen and read files, but not act on "
               "them — no typing, clicking, or writing files.",
-              module="desktop"),
+              module="desktop", editions=_PC_ONLY),
         Field("modules.mcp.allow_install", "Install MCP tool servers", "toggle",
               "Off: it tells you the command instead of running it. "
               "An MCP server is a program that runs on this computer.",
-              module="mcp"),
+              module="mcp", editions=_PC_ONLY),
+        Field("modules.basics.allow_power_off", "Power off this device", "toggle",
+              "Off: it refuses to shut down or restart the Pi.", editions=_PANEL_ONLY),
         Field("assistant.proactive.enabled", "Speak up on its own", "toggle",
-              "Off: Wony only answers. On: it can start a conversation about a "
-              "meeting about to start or important mail. Ask 'what do you "
-              "watch for' to see the full list.",
+              "Off: Wony only answers. On: it can start a conversation about "
+              + edition.pick("a meeting about to start or important mail. ",
+                             "a full disk, the device running hot, a meeting about to start or "
+                             "important mail. ")
+              + "Ask 'what do you watch for' to see the full list.",
               restart=True),
         Field("assistant.memory.learn_from_my_data", "Learn about me on its own", "toggle",
               "Off: Wony remembers only what you tell it to remember. On: it reads "
@@ -312,24 +373,24 @@ _FIELDS: typing.List[typing.Tuple[str, typing.List[Field]]] = [
               "Sends the title of the window in front to your AI provider with every "
               "message, so 'what does this mean' has something to point at. Window "
               "titles name documents, browser tabs and who you are chatting to.",
-              module="desktop"),
+              module="desktop", editions=_PC_ONLY),
     ]),
     ("Telegram", [
         Field("modules.telegram.owner", "Paired chat", "text",
               "Filled in when you pair. Until then the code to send your bot is shown "
-              "here, and in the bell menu. Only the paired chat can talk to Wony. "
+              "here, and in the bell. Only the paired chat can talk to Wony. "
               "Clear it to disconnect or pair another.",
               module="telegram", private=True),
         Field("modules.telegram.forward_notifications", "Send reminders to Telegram", "toggle",
               "Timers, reminders and alerts also arrive in your Telegram chat.",
               module="telegram"),
     ]),
-    ("This computer", [
+    (edition.pick("This computer", "This device"), [
         Field("modules.home_assistant.base_url", "Home Assistant address", "text",
               "The same address you open in a browser.", module="home_assistant"),
         Field("modules.vault.path", "Notes folder", "text",
               "The folder your Markdown notes are in, for example your Obsidian vault. "
-              "They stay on this computer.", module="vault"),
+              "They stay on this computer.", module="vault", editions=_PC_ONLY),
         Field("modules.maps.travel_mode", "How you usually get around", "choice",
               "Used when you ask how long it takes to get somewhere.",
               choices=("car", "public transport", "walking", "cycling"), module="maps"),
@@ -342,13 +403,32 @@ _FIELDS: typing.List[typing.Tuple[str, typing.List[Field]]] = [
         Field("modules.calendar.work_end_hour", "Working day ends", "number",
               minimum=1, maximum=24, step=1, module=("calendar", "outlook_calendar")),
         Field("tray.notify_on_ready", "Say hello at startup", "toggle",
-              "Show a notification when Wony finishes starting."),
-        Field("tray.open_browser_on_start", "Open the web page at startup", "toggle"),
+              "Show a notification when Wony finishes starting.", editions=_PC_ONLY),
+        Field("tray.open_browser_on_start", "Open the web page at startup", "toggle", editions=_PC_ONLY),
+        Field("kiosk.idle_minutes", "Go to the clock after", "number",
+              "Minutes of nobody touching the screen before it shows the clock.",
+              minimum=1, maximum=240, step=1, editions=_PANEL_ONLY),
+        Field("kiosk.home_columns", "Home screen columns", "choice",
+              "How many tiles fit across the Home tab.", choices=("3", "4"), editions=_PANEL_ONLY),
+        Field("kiosk.confirm_all_devices", "Ask before every device", "toggle",
+              "Off: tapping a light, blind, thermostat or vacuum on the panel "
+              "runs it right away. On: every device asks first, same as a lock.",
+              editions=_PANEL_ONLY),
+        Field("server.port", "Connection port", "number",
+              "The port the touch panel connects to. Change only if something else already uses it.",
+              minimum=1024, maximum=65535, step=1, restart=True, editions=_PANEL_ONLY),
         Field("models.preload", "Load speech models at startup", "toggle",
               "Faster first reply, but holds memory the whole time Wony runs.",
-              restart=True),
+              restart=True, editions=_PC_ONLY),
     ]),
 ]
+
+_FIELDS: typing.List[typing.Tuple[str, typing.List[Field]]] = [
+    (title, [field for field in fields if edition.NAME in field.editions])
+    for title, fields in _ALL_FIELDS
+    if any(edition.NAME in field.editions for field in fields)
+]
+
 
 def _dynamic_secret_fields() -> typing.List[Field]:
     """One secret Field per environment variable a switchable module declared
@@ -399,6 +479,9 @@ _OPTIONAL_SECRETS: typing.List[Field] = [
 
 
 def _all_sections() -> typing.List[typing.Tuple[str, typing.List[Field]]]:
+    # The panel has no way to type a key: setup asks for them.
+    if edition.is_panel():
+        return _FIELDS
     dynamic = _dynamic_secret_fields()
     dynamic += [f for f in _OPTIONAL_SECRETS if f.key not in {d.key for d in dynamic}]
     return _FIELDS + [("Integration keys", dynamic)] if dynamic else _FIELDS
@@ -660,8 +743,11 @@ def explain(words: typing.List[str]) -> str:
             lines.append(f"({len(fields) - _MAX_EXPLAINED} more match: ask about one by name.)")
     if lines:
         lines.append(
-            "Features are switched on and off on the Features page and settings on the "
-            "Settings page. I cannot change either myself."
+            edition.pick(
+                "Features are switched on and off on the Features page and settings on the "
+                "Settings page. I cannot change either myself.",
+                "Features and settings are both changed on the Settings screen (the cog in "
+                "the top bar). I cannot change either myself.")
         )
     return "\n".join(lines)
 
@@ -700,7 +786,7 @@ def describe() -> typing.Dict[str, typing.Any]:
             for key, label, help_text, example in MODULES
         ] + [
             {"key": key, "label": label, "help": help_text, "example": "", "enabled": True, "always_on": True}
-            for key, label, help_text in _ALWAYS_ON_MODULES
+            for key, label, help_text in (_ALWAYS_ON_MODULES if edition.is_pc() else [])
         ],
         "config_file": CONFIG_FILE,
     }
@@ -721,9 +807,9 @@ def _ensure_config_file() -> None:
 
     if os.path.exists(CONFIG_FILE):
         return
-    example = repo_path("config.example.yaml")
+    example = repo_path(edition.EXAMPLE_CONFIG)
     if not os.path.exists(example):
-        raise SettingsError("config.example.yaml is missing, so config.yaml cannot be created.")
+        raise SettingsError(f"{edition.EXAMPLE_CONFIG} is missing, so config.yaml cannot be created.")
     shutil.copyfile(example, CONFIG_FILE)
 
 
@@ -762,7 +848,8 @@ def _coerce(field: Field, value: typing.Any) -> typing.Any:
             raise SettingsError(f"{field.label} must be one of: {', '.join(choices)}.")
         if text == _NULL_CHOICE.get(field.key):
             return None
-        return text
+        # Home screen columns is a choice of numbers and stays one in the file.
+        return int(text) if field.key == "kiosk.home_columns" else text
 
     if field.key == "assistant.quiet.hours":
         from helpers import quiet

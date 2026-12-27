@@ -1,11 +1,13 @@
 import typing
 
+from helpers import edition
 from helpers.decorators import capture_response
 from helpers.registry import ServiceRegistry, register_job
 
 
 @register_job(module_name="status", summary="What Wony can do, how it is set up, and how to change it")
 @capture_response
+@edition.on_panel(reword=(('"speaking speed"', '"idle clock"'),))
 def system_status(
     scope: typing.Literal["modules", "setup", "commands", "retry", "about"] = "modules",
     query: str = "",
@@ -81,6 +83,9 @@ def use_feature(feature: str) -> str:
 
 @register_job(module_name="status", summary="What Wony watches on its own", confirms=_manage_triggers_needs_confirm)
 @capture_response
+@edition.on_panel(
+    reword=(("a meeting about to start", "the device running hot, a full disk, a meeting about to start"),),
+)
 def manage_triggers(action: typing.Literal["list", "off", "on"] = "list", name: str = "") -> str:
     """
     [SYSTEM INFORMATION JOB] Lists the things Wony watches for on its own — a
@@ -140,6 +145,14 @@ _watch_needs_confirm.gate_words = ("add",)  # type: ignore[attr-defined]
 
 @register_job(module_name="status", summary="Tell me when something happens", confirms=_watch_needs_confirm)
 @capture_response
+@edition.on_panel(
+    choices={"kind": ("", "home_device", "disk_space", "temperature", "rain", "web_page")},
+    reword=(
+        ('"warn me when the battery is under 20%"', '"warn me when there is less than 5 GB free"'),
+        ('"battery" or "disk_space" (this computer)', '"disk_space" (this device)'),
+        ('"5", "20", "Sold out"', '"5", "Sold out"'),
+    ),
+)
 def watch_for(
     action: typing.Literal["list", "add", "remove"] = "list",
     kind: typing.Literal["", "home_device", "battery", "disk_space", "temperature", "rain", "web_page"] = "",

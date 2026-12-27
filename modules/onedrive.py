@@ -5,6 +5,7 @@ helpers/files_microsoft.py.
 """
 import typing
 
+from helpers import edition
 from helpers.decorators import capture_response
 from helpers.files_core import FilesCore
 from helpers.files_microsoft import GraphFiles
@@ -58,6 +59,15 @@ class Onedrive:
 
     @capture_response
     @method_job(confirms=True)
+    @edition.on_panel(
+        without=("path",),
+        choices={"action": ("create_doc", "add_rows", "update_cells")},
+        reword=(
+            ("adds rows to an Excel workbook or changes cells, or uploads a file from this computer.",
+             "or adds rows to an Excel workbook or changes cells."),
+            ('"add_rows", "update_cells" or "upload".', '"add_rows" or "update_cells".'),
+        ),
+    )
     def edit_onedrive_file(
         self,
         action: typing.Literal["create_doc", "add_rows", "update_cells", "upload"],

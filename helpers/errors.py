@@ -1,6 +1,8 @@
 """Turns the failures an AI service raises into a sentence that says what to do."""
 import typing
 
+from helpers import edition
+
 # Raised when there is no network, or the service cannot be reached at all.
 _CONNECTION_ERRORS = {
     "APIConnectionError", "APITimeoutError", "ConnectError", "ConnectTimeout", "ReadTimeout", "ConnectionError",
@@ -34,12 +36,14 @@ def classify_api_error(e: Exception) -> typing.Optional[typing.Tuple[str, str]]:
                               "UNAUTHENTICATED", "PERMISSION_DENIED", "Error code: 401", "Error code: 403")):
         return (
             "The AI service did not accept your key.",
-            "Check the key under Settings → AI, then restart Wony.",
+            edition.pick("Check the key under Settings → AI, then restart Wony.",
+                         "Check the key with `./wony.sh setup configure`, then restart Wony."),
         )
     if any(s in msg for s in ("overloaded_error", "Error code: 529", "Error code: 503", "UNAVAILABLE")):
         return ("The AI service is busy right now.", "Try again in a moment.")
     if "Failed to connect to Ollama" in msg:
-        return ("Ollama isn't answering.", "Open the Ollama app, or pick another AI service under Settings → AI.")
+        start = edition.pick("Open the Ollama app", "Check the Ollama server is running")
+        return ("Ollama isn't answering.", f"{start}, or pick another AI service under Settings → AI.")
     if type(e).__name__ in _CONNECTION_ERRORS or "getaddrinfo failed" in msg or "Connection error" in msg:
         return ("I couldn't reach the AI service.", "Check your internet connection and try again.")
     return None

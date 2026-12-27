@@ -13,7 +13,7 @@ import json
 import os
 import typing
 
-from helpers import local_files
+from helpers import edition, local_files
 from helpers.provider_core import ProviderCore
 from helpers.untrusted import wrap
 
@@ -169,13 +169,15 @@ class FilesCore(ProviderCore):
             if not title:
                 return "Error: What should the new document be called?"
             return f"Created the document '{title}': {self.backend.create_doc(account, title, text or '')}"
-        if wanted == "upload":
+        # The panel has no files of the user's own to send.
+        if wanted == "upload" and edition.is_pc():
             return self._upload(path, account)
         if wanted in ("append", "replace_text"):
             return self._edit_doc(wanted, file, text, find, account)
         if wanted in ("add_rows", "update_cells"):
             return self._edit_sheet(wanted, file, rows, cells, account)
-        return f"Unknown action '{action}'. Use create_doc, append, replace_text, add_rows, update_cells or upload."
+        actions = edition.pick("add_rows, update_cells or upload", "add_rows or update_cells")
+        return f"Unknown action '{action}'. Use create_doc, append, replace_text, {actions}."
 
     def _upload(self, path: str, account: str) -> str:
         # The same check as an attachment: a path can come from a page the

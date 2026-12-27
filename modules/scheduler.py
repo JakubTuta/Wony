@@ -4,7 +4,7 @@ import typing
 import uuid
 from datetime import datetime, timedelta
 
-from helpers import undo
+from helpers import edition, undo
 from helpers.notify import notify
 from helpers.decorators import capture_response
 from helpers.logger import logger
@@ -37,7 +37,7 @@ _SAID_REMINDER = re.compile(r"^Reminder(?: \(missed[^)]*\))?: (.+)$", re.DOTALL)
 def _scheduler_requirement() -> Requirement:
     return Requirement(
         pip_modules=["apscheduler", "dateparser"],
-        setup_hint="Run install.bat again and tick Timers, alarms & reminders.",
+        setup_hint=edition.add_feature("Timers, alarms & reminders"),
     )
 
 
@@ -338,6 +338,7 @@ class Scheduler:
 
     @capture_response
     @method_job(confirms=lambda a: bool(a.get("action_job")))
+    @edition.on_panel(reword=(("survive restarts and fire out loud.", "survive a restart."),))
     def add_reminder(
         self,
         when: str,

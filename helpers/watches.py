@@ -11,7 +11,13 @@ import typing
 import uuid
 from datetime import date, datetime, timedelta
 
-KINDS = ("home_device", "battery", "disk_space", "temperature", "rain", "web_page")
+from helpers import edition
+
+# A panel runs on mains power, so it has no battery to watch.
+KINDS = tuple(
+    kind for kind in ("home_device", "battery", "disk_space", "temperature", "rain", "web_page")
+    if kind != "battery" or edition.is_pc()
+)
 
 # The conditions each kind understands; the first is used when none is given.
 _CONDITIONS: typing.Dict[str, typing.Tuple[str, ...]] = {
@@ -285,7 +291,8 @@ def triggers() -> typing.List[typing.Any]:
 # ------------------------------------------------------------------ readers
 
 
-_NEEDS = {"home_device": "home_assistant", "web_page": "web"}
+# The panel reads a page without the web feature (helpers/pages.py).
+_NEEDS = edition.pick({"home_device": "home_assistant", "web_page": "web"}, {"home_device": "home_assistant"})
 
 
 def _switched_on(kind: str) -> bool:
@@ -301,7 +308,8 @@ def _need(module: str, what: str) -> None:
         from helpers.settings import MODULES
 
         label = next((name for key, name, _, _ in MODULES if key == module), module)
-        raise Problem(f"Watching {what} needs '{label}', which is switched off. Turn it on under Features.")
+        where = edition.pick("under Features", "in Settings")
+        raise Problem(f"Watching {what} needs '{label}', which is switched off. Turn it on {where}.")
 
 
 def _number(text: str) -> float:
@@ -333,7 +341,8 @@ def _prepare(watch: typing.Dict) -> None:
         watch["target"] = "today" if "today" in watch["target"].lower() else "tomorrow"
         watch["name"] = watch["target"]
     elif kind == "web_page":
-        _need("web", "a page")
+        if edition.is_pc():
+            _need("web", "a page")
         from helpers.net import is_public_url
 
         if "://" not in watch["target"]:
@@ -405,10 +414,19 @@ def _read_disk(watch: typing.Dict) -> typing.Optional[Reading]:
 
         drives = disks()
     except ImportError:
-        raise Problem("Reading the disks needs 'Computer health'. Turn it on under Features.") from None
-    wanted_drive = watch["target"].rstrip(":\\/").lower()
-    if wanted_drive:
-        drives = [d for d in drives if d["mount"].rstrip(":\\/").lower() == wanted_drive]
+        raise Problem("Reading the disks needs " + edition.pick(
+            "'Computer health'. Turn it on under Features.", "'Device health'. Turn it on in Settings.")) from None
+    if edition.is_pc():
+        wanted_drive = watch["target"].rstrip(":\\/").lower()
+        if wanted_drive:
+            drives = [d for d in drives if d["mount"].rstrip(":\\/").lower() == wanted_drive]
+    elif watch["target"]:
+        wanted_drive = watch["target"].rstrip("/").lower()
+        drives = [d for d in drives if d["mount"].rstrip("/").lower() == wanted_drive]
+    else:
+        # The card or disk the system is on. The small boot partition always has
+        # little free, and would answer for it.
+        drives = [d for d in drives if d["mount"] == "/"] or drives
     if not drives:
         return None
     drive = min(drives, key=lambda d: d["free_gb"])
@@ -454,10 +472,13 @@ def _read_rain(watch: typing.Dict) -> typing.Optional[Reading]:
 
 
 def _read_page(watch: typing.Dict) -> typing.Optional[Reading]:
-    from modules.web import _static_text
+    if edition.is_pc():
+        from modules.web import _static_text as static_text
+    else:
+        from helpers.pages import static_text
 
     url, condition = watch["target"], watch["condition"]
-    text = " ".join(_static_text(url).split())
+    text = " ".join(static_text(url).split())
     if len(text) < _MIN_PAGE_CHARS:
         if not watch.get("state"):
             raise Problem("That page builds its text with scripts, so I can't watch it.")

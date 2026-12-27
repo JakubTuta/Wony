@@ -15,6 +15,16 @@ def as_int(value: typing.Any, fallback: int = 0) -> int:
         return fallback
 
 
+def addresses_only(text: str) -> typing.Tuple[typing.List[str], str]:
+    """The addresses in "a@x.com, b@y.com" and "", or [] and the sentence saying
+    which name is not one: this device has no address book to look names up in."""
+    wanted = [part.strip() for part in text.replace(";", ",").split(",") if part.strip()]
+    for item in wanted:
+        if "@" not in item:
+            return [], f"I need an email address for {item}."
+    return wanted, ""
+
+
 class ProviderCore:
     """`backend` speaks one provider's API; `module` (gmail, outlook, todo, ...)
     names the write switch and the settings."""

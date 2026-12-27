@@ -1,5 +1,6 @@
 """
-Windows autostart via Task Scheduler.
+Windows autostart via Task Scheduler. The panel's systemd units are in
+helpers/autostart_panel.py.
 
 Installs/removes a logon task that runs:
   <venv>/Scripts/pythonw.exe <repo>/wony.py tray

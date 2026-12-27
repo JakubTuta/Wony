@@ -11,6 +11,7 @@ the module (or a method on its service), then add a line to _PANELS.
 
 import typing
 
+from helpers import edition
 from helpers.config import Config
 from helpers.registry import ServiceRegistry
 
@@ -65,6 +66,10 @@ def _music() -> typing.Dict[str, typing.Any]:
 
 def _music_devices() -> typing.Dict[str, typing.Any]:
     return _service("spotify").devices_snapshot()
+
+
+def _music_library() -> typing.Dict[str, typing.Any]:
+    return _service("spotify").library_snapshot()
 
 
 def _accounts() -> typing.Dict[str, typing.Any]:
@@ -144,6 +149,8 @@ _PANELS: typing.Dict[str, _Panel] = {
     "devices": _Panel(("home_assistant",), "Devices", _devices),
     "music": _Panel(("spotify",), "Music", _music),
     "music_devices": _Panel(("spotify",), "Music devices", _music_devices),
+    # The panel's music screen lists playlists to start; the web page has none.
+    **({"music_library": _Panel(("spotify",), "Music library", _music_library)} if edition.is_panel() else {}),
     "accounts": _Panel(("accounts",), "Accounts", _accounts),
     "inbox": _Panel(("gmail", "outlook"), "Inbox", _inbox),
     "watches": _Panel(("status",), "Watching for", _watches),

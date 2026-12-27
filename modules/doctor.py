@@ -1,5 +1,6 @@
 import os
 
+from helpers import edition
 from helpers.paths import repo_path
 from helpers.requirements import Requirement, evaluate
 
@@ -8,7 +9,7 @@ _NON_MODULE_CHECKS = [
         "Better memory",
         Requirement(
             pip_modules=["fastembed"],
-            setup_hint="Run install.bat again and tick Better memory.",
+            setup_hint=edition.add_feature("Better memory"),
         ),
         False,
     ),
@@ -72,7 +73,11 @@ def run_doctor(voice_mode: bool = False) -> str:
     if os.path.exists(repo_path(".env")):
         lines.append("  ✓ .env file found.")
     else:
-        lines.append("  ! No keys saved yet — add an AI key in Settings → AI.")
+        lines.append(edition.pick(
+            "  ! No keys saved yet — add an AI key in Settings → AI.",
+            "  ✗ .env file missing — create it in the project root.\n"
+            "    Add at least one of: ANTHROPIC_API_KEY, GEMINI_API_KEY",
+        ))
 
     if os.path.exists(repo_path("config.yaml")):
         lines.append("  ✓ config.yaml found.")
@@ -92,10 +97,18 @@ def run_doctor(voice_mode: bool = False) -> str:
             if req.setup_hint:
                 lines.append(f"    Fix: {req.setup_hint}")
 
-    lines.extend(_ollama_check())
-    lines.extend(_compute_selftest())
-    lines.extend(_location_check())
-    lines.extend(_browsing_check())
+    ollama_line = _ollama_line()
+    if ollama_line:
+        lines.append(ollama_line)
+    if edition.is_panel():
+        from helpers import doctor_panel
+
+        lines.extend(_location_check())
+        lines.extend(doctor_panel.report())
+    else:
+        lines.extend(_compute_selftest())
+        lines.extend(_location_check())
+        lines.extend(_browsing_check())
 
     if voice_mode:
         lines.extend(_audio_selftest())
@@ -104,44 +117,59 @@ def run_doctor(voice_mode: bool = False) -> str:
     return "\n".join(lines)
 
 
-def _ollama_check() -> list:
-    """Whether the local model can hold what Wony sends it."""
+def _ollama_line() -> str:
+    """With Ollama chosen: whether its server answers, has the model asked for,
+    and that model can hold what Wony sends it. A server that is down looks like
+    the AI failing on every request."""
     from helpers.config import Config
 
-    if (Config.get("ai.provider") or "") != "ollama":
-        return []
-    name = Config.get("ai.ollama_model") or ""
-    if not name:
-        return []
+    if Config.get("ai.provider") != "ollama":
+        return ""
+    import ollama
+
+    model = Config.get("ai.ollama_model") or ""
     try:
-        import ollama
+        held = [m.model for m in ollama.Client(timeout=5).list().models]
+    except Exception:
+        return (
+            "  ✗ Ollama: not answering.\n"
+            "    Fix: start it (ollama serve), or set OLLAMA_HOST in .env to the machine it runs on."
+        )
+    # "llama3.2" is the same model as "llama3.2:latest".
+    if model and model not in held and f"{model}:latest" not in held:
+        return f"  ✗ Ollama: running, but '{model}' is not downloaded.\n    Fix: ollama pull {model}"
+    from helpers.model import _OLLAMA_CONTEXT_STEPS
 
-        from helpers.model import _OLLAMA_CONTEXT_STEPS
-
-        info = ollama.Client().show(name).modelinfo or {}
-        limit = next((int(v) for k, v in info.items() if k.endswith(".context_length")), 0)
-    except Exception as e:
-        return [f"\n  Ollama: couldn't ask about '{name}' ({e}). Is the Ollama app running?"]
+    try:
+        info = ollama.Client(timeout=5).show(model).modelinfo if model else None
+        limit = next((int(v) for k, v in (info or {}).items() if k.endswith(".context_length")), 0)
+    except Exception:
+        limit = 0
     wanted = _OLLAMA_CONTEXT_STEPS[0]
     if limit and limit < wanted:
-        return [
-            f"\n  Ollama: ✗ '{name}' holds only {limit} tokens; Wony needs {wanted} or more. "
-            "Pick a model with a longer context."
-        ]
-    holds = f"; the model holds up to {limit}" if limit else ""
-    return [f"\n  Ollama: ✓ Wony asks '{name}' for a context of {wanted} tokens or more{holds}."]
+        return (
+            f"  ✗ Ollama: '{model}' holds only {limit} tokens; Wony needs {wanted} or more.\n"
+            "    Fix: pick a model with a longer context."
+        )
+    return f"  ✓ Ollama: answering, {len(held)} model(s) downloaded."
 
 
 def _location_check() -> list:
     """Where the local weather and 'near me' come from, and which maps service answers."""
+    from helpers.config import Config
+
     lines = ["\n  Location & maps:"]
     try:
         from helpers.location import here, windows_status
 
-        lines.append(f"    Windows location: {windows_status()}")
+        if edition.is_pc():
+            lines.append(f"    Windows location: {windows_status()}")
         place = here()
         if place is None:
-            lines.append("    ✗ No location — turn on Windows location or set a home address in Settings.")
+            lines.append(edition.pick(
+                "    ✗ No location — turn on Windows location or set a home address in Settings.",
+                "    ✗ No location — set a home address in Settings.",
+            ))
         else:
             lines.append(f"    ✓ Using: {place.source}" + (" (approximate)" if place.approximate else ""))
     except Exception as e:
