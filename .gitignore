@@ -23,6 +23,10 @@ voice/
 kiosk/node_modules/
 kiosk/dist/
 kiosk/.vscode/
+# Left in the folder after switching from main, where the PC's web page is built.
+web/node_modules/
+web/dist/
+web/.vscode/
 
 # What the display looked like before ./wony.sh autostart install, to undo it.
 .wony_autostart.json
