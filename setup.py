@@ -13,8 +13,8 @@ running the Spotify, Google and Microsoft sign-ins right here. The preferences a
 same ones the Settings screen offers, asked in the screen's own words.
 
 Re-run any time to add/remove modules: it reuses an existing venv, keeps your
-.env and config.yaml, pre-marks what you already have, and SKIPS reinstalling
-modules that are already set up — only the newly checked ones get installed.
+.env and config.yaml, pre-marks the features you have switched on, and skips
+installing what is already there.
 
     ./wony.sh setup configure
 
@@ -364,21 +364,29 @@ def read_enabled_modules():
     return names
 
 
-def detect():
-    """Return (selected, detected). detected = genuinely present (module enabled
-    in config OR package importable). selected = detected OR recommended default."""
+def _has_packages(feature):
+    """Whether what the feature's requirement files install is here. Being
+    switched on does not say so: the Settings screen installs nothing."""
     import importlib.util
 
+    probe = PROBE.get(feature["key"])
+    if not probe:
+        return not feature["reqs"]  # nothing to look for: let pip decide
+    try:
+        return importlib.util.find_spec(probe) is not None
+    except Exception:  # a dotted name whose parent package is missing
+        return False
+
+
+def detect():
+    """Return (selected, detected). detected = what this install has: a module
+    switched on in config.yaml, or for the kiosk and Better memory their packages.
+    Packages alone don't switch a module on: Gmail's also serve Calendar and
+    Drive. selected = detected OR recommended default."""
     enabled = read_enabled_modules()
     selected, detected = {}, set()
     for f in FEATURES:
-        present = bool(f["module"] and f["module"] in enabled)
-        probe = PROBE.get(f["key"])
-        if probe and not present:
-            try:
-                present = importlib.util.find_spec(probe) is not None
-            except Exception:
-                present = False
+        present = f["module"] in enabled if f["module"] else _has_packages(f)
         if present:
             detected.add(f["key"])
         selected[f["key"]] = present or f["default"]
@@ -1002,7 +1010,7 @@ def _setup_ollama(env, pending):
     ok(f"Ollama will answer with {model}.")
 
 
-# ── Weather and web search ────────────────────────────────────────────────────
+# ── Where this device is ────────────────────────────────────────────────────
 
 
 def step_location():
@@ -1531,7 +1539,7 @@ def install_screen(chosen):
 # ── Install ─────────────────────────────────────────────────────────────────────
 
 
-def install(chosen, detected):
+def install(chosen):
     if core_installed():
         print(c("  . core already installed — skipped.", "90"))
     else:
@@ -1540,8 +1548,8 @@ def install(chosen, detected):
             print(c("  ✗ core install failed — aborting.", "31"))
             sys.exit(1)
 
-    new = [f for f in chosen if f["key"] not in detected]
-    skipped = [f for f in chosen if f["key"] in detected]
+    new = [f for f in chosen if not _has_packages(f)]
+    skipped = [f for f in chosen if f["reqs"] and f not in new]
     if skipped:
         print(
             c(
@@ -1742,7 +1750,7 @@ def main():
         print("  Aborted — no changes installed.")
         return
 
-    install(chosen, detected)
+    install(chosen)
     prune_config()
     apply_enabled_modules(chosen)
     verify_install(chosen)
