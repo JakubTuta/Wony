@@ -46,7 +46,7 @@ def build_agent_system_prompt(request: str = "") -> typing.List[str]:
     """
     import datetime
 
-    from helpers import private_data
+    from helpers import private_data, toolset
     from helpers.profile import Profile
     from helpers.settings import BASICS, MODULES, working_modules
 
@@ -97,7 +97,14 @@ def build_agent_system_prompt(request: str = "") -> typing.List[str]:
         "\n\n5. USE TOOLS: Once all required info is known, call the appropriate tool(s)."
         " Chain tools when needed (e.g. read an email then create a calendar event from it)."
         " Use conversation history and stored facts to fill in details before asking."
-        "\n\n6. NARRATE RESULTS: When done, write a concise answer in plain prose"
+        + (
+            " Only the tools this request seems to need are loaded: when the one you need"
+            " for a feature named above is not among them, call `use_feature` with that"
+            " name first, then the tool. Never say you cannot do something such a feature"
+            " covers before trying that."
+            if toolset.filtered() else ""
+        )
+        + "\n\n6. NARRATE RESULTS: When done, write a concise answer in plain prose"
         " summarising what you did and found. Do not dump raw tool output."
         " Do not write any narration text in the same step as a tool call —"
         " no 'Let me check that' or 'Playing that now' before calling a tool."

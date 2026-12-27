@@ -59,6 +59,25 @@ def _manage_triggers_needs_confirm(args: typing.Dict[str, typing.Any]) -> bool:
     return confirm.after_untrusted(args)
 
 
+@register_job(module_name="status", summary="Load a feature's tools")
+@capture_response
+def use_feature(feature: str) -> str:
+    """
+    [TOOL ACCESS JOB] Loads the tools of a feature that were not sent with this
+    request. Call it when the tool you need is missing, then call that tool.
+
+    Args:
+        feature (str): The feature's name as your instructions list it, e.g.
+            "Spotify" or "Google Calendar". (required)
+
+    Returns:
+        str: The tools now available.
+    """
+    from helpers import toolset
+
+    return toolset.load_feature(feature)
+
+
 @register_job(module_name="status", summary="What Wony watches on its own", confirms=_manage_triggers_needs_confirm)
 @capture_response
 def manage_triggers(action: typing.Literal["list", "off", "on"] = "list", name: str = "") -> str:
