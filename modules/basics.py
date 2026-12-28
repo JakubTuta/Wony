@@ -22,9 +22,6 @@ _pending_power: typing.Optional[threading.Timer] = None
 _pending_lock = threading.Lock()
 
 
-# --- clock ---
-
-
 @register_job(module_name="basics", summary="Tell the current time and date")
 @capture_response
 def get_datetime(part: typing.Literal["time", "date", "both"] = "both") -> str:
@@ -45,9 +42,6 @@ def get_datetime(part: typing.Literal["time", "date", "both"] = "both") -> str:
     if wanted == "date":
         return f"Today is {now.strftime('%A, %B %d, %Y')}."
     return f"It's {now.strftime('%H:%M')} on {now.strftime('%A, %B %d, %Y')}."
-
-
-# --- weather ---
 
 
 @register_job(module_name="basics", summary="Weather now and the next few days")
@@ -71,9 +65,6 @@ def weather(city: str = "", when: typing.Literal["now", "today", "tomorrow", "we
     return service.report(city, when)
 
 
-# --- maths ---
-
-
 @register_job(module_name="basics", summary="Exact sums and unit conversions")
 @capture_response
 def calculate(expression: str) -> str:
@@ -94,9 +85,6 @@ def calculate(expression: str) -> str:
         return calculator.answer(expression)
     except ValueError as e:
         return str(e)
-
-
-# --- system ---
 
 
 if edition.is_pc():

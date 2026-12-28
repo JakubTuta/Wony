@@ -1,12 +1,8 @@
 """The AI use meter: counted per model per month, priced only where the price is
 public, and never in the way of an answer."""
 import json
-import os
-import sys
 import unittest
 from unittest import mock
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
 class _Kv(unittest.TestCase):
@@ -81,7 +77,3 @@ class TestWhatTheProvidersReport(_Kv):
         model._note_usage("llama3.1", ollama)
         self.assertEqual({m["model"]: m["tokens"] for m in usage.summary()["models"]},
                          {"claude-haiku-5-5": 127, "gemini-x": 10, "llama3.1": 13})
-
-
-if __name__ == "__main__":
-    unittest.main()

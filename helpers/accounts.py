@@ -22,8 +22,7 @@ GOOGLE_SETUP_HINT = edition.pick(
     "Run: ./wony.sh setup configure — it sets up Google sign-in.",
 )
 
-# Consent happens in a browser at human speed: long enough for a password and a
-# phone code, short enough that an abandoned sign-in does not hang forever.
+# Long enough for a password and a phone code; an abandoned sign-in still ends.
 CONSENT_TIMEOUT_SECONDS = 180
 
 PROVIDERS = ("google", "microsoft")
@@ -262,7 +261,7 @@ class Accounts:
         return safe
 
 
-# What every sign-in module shares ------------------------------------------
+# Shared by the sign-in modules.
 
 _locks: typing.Dict[str, threading.Lock] = {}
 _locks_guard = threading.Lock()

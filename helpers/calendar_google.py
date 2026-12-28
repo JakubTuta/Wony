@@ -5,7 +5,12 @@ import uuid
 from datetime import datetime
 
 from helpers.calendar_core import (
-    Attendee, CalendarInfo, Created, Event, EventChange, NewEvent,
+    Attendee,
+    CalendarInfo,
+    Created,
+    Event,
+    EventChange,
+    NewEvent,
 )
 
 # What the user says to the RRULE that repeats an event.

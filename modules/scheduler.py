@@ -5,9 +5,9 @@ import uuid
 from datetime import datetime, timedelta
 
 from helpers import edition, undo
-from helpers.notify import notify
 from helpers.decorators import capture_response
 from helpers.logger import logger
+from helpers.notify import notify
 from helpers.registry import ServiceRegistry, method_job, register_service
 from helpers.requirements import Requirement
 
@@ -298,6 +298,7 @@ class Scheduler:
         if self._missed:
             import threading
             missed = list(self._missed)
+
             def _fire_missed():
                 import time
                 time.sleep(2.0)
@@ -334,7 +335,7 @@ class Scheduler:
         rows.sort(key=lambda row: row["next_run"] or "")
         return {"reminders": rows}
 
-    # ------------------------------------------------------------------ jobs
+    # Jobs
 
     @capture_response
     @method_job(confirms=lambda a: bool(a.get("action_job")))
@@ -576,7 +577,6 @@ class Scheduler:
         if not any((new_when, new_text, new_action_job, new_repeat, new_days, new_every)):
             return "Error: Provide at least new_when, new_text, new_action_job or a new repetition."
 
-        # Resolve the reminder
         if id_or_text in self._reminders:
             matches = [id_or_text]
         else:
@@ -599,7 +599,6 @@ class Scheduler:
         before = dict(meta)
         text = new_text.strip() if new_text else meta.get("text", "")
 
-        # Resolve updated action
         if new_action_job:
             if isinstance(new_action_args, str):
                 try:
@@ -711,7 +710,7 @@ class Scheduler:
                 lost.append(_label(meta))
         return f"Too late for {', '.join(lost)}: its time has passed." if lost else ""
 
-    # ------------------------------------------------------------------ internal
+    # Internal
 
     def _fire_reminder(self, reminder_id: str, text: str) -> None:
         meta = self._reminders.get(reminder_id, {})
@@ -928,8 +927,8 @@ class Scheduler:
     def _run_routine(self, name: str) -> None:
         """A routine is steps for the model, not a job, so a timer runs it as a
         turn of its own — nobody present, like a trigger."""
-        from modules import routines
         from helpers.turn import run_turn
+        from modules import routines
 
         steps = routines.instructions(name)
         if steps is None:

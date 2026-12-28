@@ -77,15 +77,9 @@ export interface ChatCall {
   needs_confirm?: boolean;
 }
 
-export interface ChatResponse {
-  id: number | null;
-  text: string;
-  calls: ChatCall[];
-}
-
 const BASE = '/api';
 
-// ── Panels ─────────────────────────────────────────────────────────────────
+// Panels
 // A panel is what a job would have said, handed over before it became a
 // sentence. Reading one never involves the model.
 
@@ -309,7 +303,7 @@ export async function controlDevice(
   }
 }
 
-// ── Smart home map ─────────────────────────────────────────────────────────
+// Smart home map
 // One floor plan, and where devices sit on it as fractions (0-1) of its size.
 
 export interface MapPlacement {
@@ -357,7 +351,7 @@ export const saveMapPlacements = (placements: MapPlacement[]) =>
 
 export const deleteDeviceMap = () => mapRequest<{ ok: boolean }>('', { method: 'DELETE' });
 
-// ── Notifications ──────────────────────────────────────────────────────────
+// Notifications
 
 export interface Notification {
   id: number | null;
@@ -560,7 +554,7 @@ export interface Capabilities {
   available: Capability[];
 }
 
-// ── Settings ───────────────────────────────────────────────────────────────
+// Settings
 // Everything a user may change without opening config.yaml. The server owns
 // the list; the UI only renders what it is given.
 
@@ -740,7 +734,7 @@ export async function fetchJobs(): Promise<Job[]> {
   return data.jobs;
 }
 
-// ── Dashboard pins ───────────────────────────────────────────────────────
+// Dashboard pins
 // Persisted server-side (memory_db kv) so Customize survives a reload and a
 // second tab, unlike a browser-only setting the model never sees.
 
@@ -788,16 +782,6 @@ export async function invokeJob(name: string, args: Record<string, unknown> = {}
     const err = await res.json().catch(() => ({ detail: res.statusText }));
     return { ok: false, result: '', error: err.detail ?? 'Request failed' };
   }
-  return res.json();
-}
-
-export async function sendChat(message: string): Promise<ChatResponse> {
-  const res = await fetch(`${BASE}/chat`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ message }),
-  });
-  if (!res.ok) throw new Error(`Chat failed: ${res.status}`);
   return res.json();
 }
 

@@ -2,35 +2,17 @@
 
 Everything a caller can send ends up in wony.db, so the checks here are the
 whole defence: what counts as an image, how big, and what a placement may say.
-
-Run directly: python tests/test_home_map.py
 """
 import io
 import os
 import sqlite3
-import sys
 import tempfile
 import unittest
 from unittest import mock
 
-_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, _REPO_ROOT)
-
 from PIL import Image
-from tests import pc_only
-from tests import panel_only  # noqa: E402
 
-
-def _load_app():
-    from fastapi.testclient import TestClient
-
-    from helpers.config import Config
-
-    Config.load(os.path.join(_REPO_ROOT, "config.example.yaml"))
-    import modules  # noqa: F401  (import triggers discover_services)
-    from helpers.web_app import build_app
-
-    return TestClient(build_app(), base_url="http://127.0.0.1:8123")
+from tests import fresh_database, load_app, panel_only, pc_only
 
 
 def _png(width: int = 40, height: int = 20) -> bytes:
@@ -46,17 +28,8 @@ class TestHomeMapEndpoints(unittest.TestCase):
         import helpers.memory_db as db
 
         cls.db = db
-        cls._tmpdir = tempfile.TemporaryDirectory()
-        cls._real_db_file = db._DB_FILE
-        db.close()
-        db._DB_FILE = os.path.join(cls._tmpdir.name, "test.db")
-        cls.client = _load_app()
-
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.db._DB_FILE = cls._real_db_file
-        cls._tmpdir.cleanup()
+        fresh_database(cls.addClassCleanup)
+        cls.client = load_app()
 
     def setUp(self) -> None:
         from helpers import home_map
@@ -76,7 +49,7 @@ class TestHomeMapEndpoints(unittest.TestCase):
     def _place(self, placements):
         return self.client.put("/api/devices/map/placements", json={"placements": placements})
 
-    # ── gate ─────────────────────────────────────────────────────────────
+    # Gate
 
     def test_every_route_is_refused_while_home_assistant_is_off(self) -> None:
         from helpers.config import Config
@@ -88,7 +61,7 @@ class TestHomeMapEndpoints(unittest.TestCase):
             self.assertEqual(self._place([]).status_code, 503)
             self.assertEqual(self.client.delete("/api/devices/map").status_code, 503)
 
-    # ── image ────────────────────────────────────────────────────────────
+    # Image
 
     def test_an_upload_is_stored_and_served_back(self) -> None:
         resp = self._upload(_png(40, 20))
@@ -141,7 +114,7 @@ class TestHomeMapEndpoints(unittest.TestCase):
             resp = self._upload(b"x" * 200)
         self.assertEqual(resp.status_code, 413)
 
-    # ── placements ───────────────────────────────────────────────────────
+    # Placements
 
     def test_a_device_cannot_be_in_two_places(self) -> None:
         self._upload(_png())
@@ -158,7 +131,7 @@ class TestHomeMapEndpoints(unittest.TestCase):
             with self.subTest(entity_id=bad):
                 self.assertEqual(self._place([{"entity_id": bad, "x": 0.5, "y": 0.5}]).status_code, 422)
 
-    # ── lifecycle ────────────────────────────────────────────────────────
+    # Lifecycle
 
     def test_replacing_the_picture_keeps_the_placements(self) -> None:
         self._upload(_png())
@@ -175,8 +148,7 @@ class TestHomeMapEndpoints(unittest.TestCase):
         self.assertEqual(self.client.delete("/api/devices/map").json(), {"ok": True})
         self.assertEqual(self.client.get("/api/devices/map").json(), {"image": None, "placements": []})
 
-
-    # ── the devices panel the page reads ─────────────────────────────────
+    # The devices panel the page reads
 
     def test_the_devices_panel_carries_readings_over_http(self) -> None:
         """The list shows what a device reports from this payload alone."""
@@ -272,7 +244,7 @@ class TestHomeMapEndpoints(unittest.TestCase):
     def test_a_file_that_grew_past_the_limit_after_listing_is_refused(self) -> None:
         self._save(_png(), "plan.png")
         listed = self.home_map._found()
-        with mock.patch.object(self.home_map, "_found", return_value=listed),                 mock.patch.object(self.home_map, "MAX_UPLOAD_BYTES", 10):
+        with mock.patch.object(self.home_map, "_found", return_value=listed), mock.patch.object(self.home_map, "MAX_UPLOAD_BYTES", 10):
             resp = self._import(listed[0].id)
         self.assertEqual(resp.status_code, 422)
         self.assertIn("too big", resp.json()["detail"])
@@ -312,7 +284,3 @@ class TestHomeMapWipe(unittest.TestCase):
             memory_db.save_home_map_image(b"x", "image/webp", 1, 1)
             memory_db.wipe_all()
             self.assertIsNone(memory_db.get_home_map())
-
-
-if __name__ == "__main__":
-    sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)

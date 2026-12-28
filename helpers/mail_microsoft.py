@@ -9,7 +9,13 @@ from email.utils import getaddresses
 from helpers import graph, net
 from helpers.local_files import OutFile
 from helpers.mail_core import (
-    Attachment, Draft, LabelMissing, MailQuery, Msg, Outgoing, Sent,
+    Attachment,
+    Draft,
+    LabelMissing,
+    MailQuery,
+    Msg,
+    Outgoing,
+    Sent,
 )
 from helpers.timeutil import local_tz
 
@@ -117,7 +123,7 @@ class GraphMail:
     def __init__(self) -> None:
         self._junk_ids: typing.Dict[str, typing.List[str]] = {}
 
-    # --------------------------------------------------------------- queries
+    # Queries
 
     def _unwanted_folders(self, account: str) -> typing.List[str]:
         """Junk and deleted items, which a search "anywhere" leaves out."""
@@ -222,7 +228,7 @@ class GraphMail:
                 ]
         return msgs
 
-    # ---------------------------------------------------------------- read
+    # Read
 
     def search(self, account: str, query: MailQuery, limit: int, detail: bool = True) -> typing.List[Msg]:
         raws = self._fetch(account, query, limit, detail)
@@ -261,7 +267,7 @@ class GraphMail:
         reply = graph.call(account, "GET", "/me/outlook/masterCategories")
         return [c.get("displayName", "") for c in reply.get("value", []) if c.get("displayName")]
 
-    # -------------------------------------------------------------- change
+    # Change
 
     def modify(self, account: str, ids: typing.List[str], action: str, label: str = "") -> int:
         if action in ("label", "unlabel"):
@@ -298,7 +304,7 @@ class GraphMail:
             patches.append({"method": "PATCH", "url": f"/me/messages/{message_id}", "body": {"categories": categories}})
         return sum(1 for reply in graph.batch(account, patches) if reply.get("status", 500) < 300)
 
-    # ---------------------------------------------------------------- send
+    # Send
 
     def _draft(self, account: str, out: Outgoing) -> str:
         """Create the message as a draft and return its id. Replies and
@@ -361,7 +367,7 @@ class GraphMail:
         graph.call(account, "POST", f"/me/messages/{draft_id}/send")
         return Sent()
 
-    # -------------------------------------------------------------- drafts
+    # Drafts
 
     def drafts(self, account: str) -> typing.List[Draft]:
         raws = graph.pages(

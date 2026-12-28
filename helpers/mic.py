@@ -1,66 +1,28 @@
+"""Shared audio I/O. No code outside this module opens a PortAudio stream.
+
+  input   FrameReader -> _CaptureHub          wake word, STT/VAD, barge-in
+  output  playback_session() -> _PlaybackHub  clips, earcon, TTS
+
+Input trusts the OS default device, which respects the user's routing (Sonar,
+VoiceMeeter, NVIDIA Broadcast expose the processed mic as the default); it is
+only overridden when the default is a loopback capture, which would hear Wony
+itself and trigger the wake word.
+
+Opening or closing a stream is audible on real hardware, so each direction has
+one shared stream that lingers after its last user. Both use the device's native
+mix format (WASAPI shared mode accepts nothing else) and adapt audio to it.
+
+Rules:
+- Wrap every open stream in pa_stream_guard(). It gives the thread the COM
+  apartment WASAPI needs, and lets try_reinitialize_portaudio() know when no
+  stream is open: re-enumerating devices destroys every open stream.
+- PortAudio's device list is frozen at init, so a failed open is retried once
+  after a re-enumeration (after sleep, every open fails until then).
+- Lock order: never take _resolved_input_lock or _CaptureHub._lock while holding
+  _pa_lock, and run a hub's open-failure reinit outside its own _lock.
 """
-Shared audio I/O layer. Input capture trusts the OS default input device —
-which respects the user's routing (SteelSeries Sonar, VoiceMeeter, NVIDIA
-Broadcast, … expose the user's *real* processed mic as a virtual device, and
-that virtual device is the correct one to record from). We only reject the
-default when it is a pure loopback / system-audio capture (Stereo Mix, "what
-you hear", Sonar's system mix), which would carry playback audio and cause
-false wake-word triggers.
-
-Rationale for trusting the default: on a virtual-audio-mixer setup the physical
-"raw" mic endpoint is often taken over and muted by the mixer, so picking it
-yields near-silence; the browser and every other app capture the default and
-work. Matching that behaviour is both simpler and more portable than trying to
-out-guess the OS.
-
-One shared stream per direction — this is the single audio system the whole app
-uses, and no code outside this module may open a PortAudio stream of its own:
-
-  input   FrameReader → _CaptureHub   (wake word, STT/VAD, barge-in)
-  output  playback_session() → _PlaybackHub   (cached clips, earcon, TTS)
-
-OPENING OR CLOSING a stream is audible on real hardware — a wireless headset
-re-negotiates its link, a virtual mixer re-arms its chain. On capture that used
-to happen up to four times per voice turn (wake word closes → STT opens/closes
-→ barge-in opens/closes → wake word reopens), plus a full cycle per false wake;
-on playback, once for the wake ack and again for the reply. Every one of those
-was a pop in whatever else the user was listening to. The hubs make a whole
-turn cost one open per direction, and linger after the last user lets go so
-back-to-back hand-offs reuse the stream instead of reopening it.
-
-Both hubs open at the device's native mix format (WASAPI shared mode accepts
-nothing else) and adapt audio to it — see output_format/adapt_for_output. The
-playback hub is callback-driven and emits silence when nothing is queued, so
-an underrun degrades to a gap rather than a glitch, and every session's edges
-are ramped (fade_edges) so playback never steps the DAC off zero.
-
-`voice_session` still serializes *logical* sessions (who owns the user's
-speech), and WakeWordListener still pause()s so the wake model doesn't listen
-to a command meant for STT — but neither is about device ownership any more.
-
-PortAudio stream lifetime must be tracked via pa_stream_guard() around every
-open stream, so try_reinitialize_portaudio() can safely re-enumerate devices
-(sd._terminate()/_initialize() destroys ALL open PortAudio streams
-process-wide — it must only run when nothing is open). This lets the never-die
-capture loop rediscover a changed OS default (Windows switches the default
-input when devices connect/disconnect, but PortAudio freezes its list at init).
-Every thread that opens a stream needs a COM apartment first — PortAudio's
-WASAPI backend is COM-based and fails with paUnanticipatedHostError without one.
-pa_stream_guard() handles that; see _ensure_com_apartment.
-
-A failed open is retried once behind a re-enumeration
-(reinitialize_portaudio_throttled) — PortAudio's device list is frozen at
-process init, so after the machine sleeps or an audio driver restarts every
-open fails with paUnanticipatedHostError until that list is refreshed.
-
-Lock-ordering rules: never take _resolved_input_lock while holding _pa_lock,
-and never take _CaptureHub._lock while holding _pa_lock (the hub takes
-pa_stream_guard, which takes _pa_lock). A hub must also run its open-failure
-reinit *outside* its own _lock — the reinit touches both hubs, so doing it
-under one hub's lock would invert the order against the other hub's recovery.
-"""
-import contextlib
 import collections
+import contextlib
 import ctypes
 import os
 import queue
@@ -117,9 +79,8 @@ _resolution_degraded = False
 _resolved_output_device: typing.Optional[int] = None
 _resolved_output_lock = threading.Lock()
 
-# Default render endpoint ID as of the last PortAudio (re)init. Compared
-# against the live default at playback time so output can follow the OS
-# default (e.g. plugging in headphones) the same way input already does.
+# Default render endpoint at the last PortAudio (re)init, compared at playback
+# time so output follows the OS default.
 _pa_render_id: typing.Optional[str] = None
 _reinit_requested = threading.Event()
 
@@ -144,12 +105,8 @@ def _is_excluded_input(name: str) -> bool:
 
 
 def _get_extended_names(base_name: str, all_devs: typing.List[dict]) -> typing.List[str]:
-    """Return longer names for this device from other host APIs (e.g. WASAPI suffix).
-
-    On Windows, MME names are short; WASAPI names include the full device string
-    (e.g. "(SteelSeries Sonar Virtual Audio Device)"). Cross-referencing lets us
-    classify a device correctly even when the short MME name omits that info.
-    """
+    """Longer names of this device from other host APIs: MME truncates names, and
+    the full WASAPI one may show it is a loopback."""
     base = base_name.strip()
     return [
         d["name"]
@@ -158,17 +115,12 @@ def _get_extended_names(base_name: str, all_devs: typing.List[dict]) -> typing.L
     ]
 
 
-def _device_is_excluded(name: str, all_devs: typing.List[dict]) -> bool:
-    """Check name + any longer counterpart names (e.g. WASAPI full name)."""
+def device_is_excluded(name: str, all_devs: typing.List[dict]) -> bool:
+    """True if `name`, or a longer form of it (the WASAPI full name), is never
+    picked as a capture device."""
     if _is_excluded_input(name):
         return True
     return any(_is_excluded_input(n) for n in _get_extended_names(name, all_devs))
-
-
-def device_is_excluded(name: str, all_devs: typing.List[dict]) -> bool:
-    """Public: True if `name` would never be picked as a capture device
-    (loopback/mix/mapper). Used by callers reporting the device matrix (doctor)."""
-    return _device_is_excluded(name, all_devs)
 
 
 def default_devices() -> typing.Tuple[int, int]:
@@ -176,7 +128,7 @@ def default_devices() -> typing.Tuple[int, int]:
     return sd.default.device[0], sd.default.device[1]
 
 
-# ── Host API selection ───────────────────────────────────────────────────────
+# Host API selection
 
 
 _PREFERRED_HOSTAPI = "wasapi"
@@ -196,16 +148,9 @@ def _preferred_hostapi_index() -> typing.Optional[int]:
 
 
 def _hostapi_default_device(kind: str) -> typing.Optional[int]:
-    """Default input/output device index *within* the preferred host API.
-
-    PortAudio's process-wide default (sd.default.device) resolves to the MME
-    device on Windows. MME is a legacy emulation layer: it resamples everything
-    to its own fixed rate before Windows resamples again to the endpoint's mix
-    format, and it re-opens the endpoint per stream — which costs quality and
-    produces audible clicks on virtual endpoints (SteelSeries Sonar, VoiceMeeter).
-    Every host API also publishes its own default, and WASAPI's tracks the real
-    OS default endpoint — so this yields the same physical device over a
-    materially better transport.
+    """Default input/output device index within WASAPI, or None. PortAudio's own
+    default on Windows is the MME device, which resamples twice and clicks on
+    virtual endpoints; WASAPI's default is the same device, undamaged.
     """
     api = _preferred_hostapi_index()
     if api is None:
@@ -225,13 +170,8 @@ def _hostapi_default_device(kind: str) -> typing.Optional[int]:
 
 
 def output_format(device: typing.Optional[int] = None) -> typing.Tuple[int, int]:
-    """Native (samplerate, channels) for the resolved output device.
-
-    WASAPI shared mode accepts *only* the endpoint's exact mix format — opening
-    at anything else fails outright (verified live: a 96 kHz/8ch endpoint
-    rejects both 48000/2 and 24000/1). So playback adapts our audio to the
-    device instead of asking the device to adapt to us, which also means no
-    Windows-side sample-rate conversion ever runs on the path.
+    """Native (samplerate, channels) of the output device. WASAPI shared mode opens
+    only at the endpoint's exact mix format, so playback adapts audio to the device.
     """
     if device is None:
         device = resolve_output_device()
@@ -243,13 +183,8 @@ def output_format(device: typing.Optional[int] = None) -> typing.Tuple[int, int]
 
 
 def adapt_for_output(samples: np.ndarray, sr: int, target_sr: int, target_ch: int) -> np.ndarray:
-    """Resample `samples` to `target_sr` and lay it out across `target_ch` channels.
-
-    Resampling happens here, with soxr's very-high-quality polyphase filter,
-    rather than being left to MME/Windows — that is the point of opening the
-    device at its native rate. Mono content goes to the front L/R pair; any
-    surround/LFE channels stay silent.
-    """
+    """Resample `samples` to `target_sr` (soxr VHQ) and lay it out over `target_ch`
+    channels: mono goes to the front pair, surround channels stay silent."""
     if samples.ndim > 1:
         samples = samples.mean(axis=1)
     samples = samples.astype(np.float32, copy=False)
@@ -278,12 +213,8 @@ _FADE_MS = 5.0
 
 
 def fade_edges(block: np.ndarray, sr: int, fade_in: bool = False, fade_out: bool = False) -> np.ndarray:
-    """Ramp the first/last few ms to silence.
-
-    A stream that starts or stops on a non-zero sample steps the DAC output
-    discontinuously, and that step is the audible click. Ramping the edges to
-    zero costs 5ms and removes it.
-    """
+    """Ramp the first/last 5 ms to silence: starting or stopping on a non-zero
+    sample is an audible click."""
     n = int(sr * _FADE_MS / 1000.0)
     if n <= 0 or len(block) < 2 * n or not (fade_in or fade_out):
         return block
@@ -297,12 +228,7 @@ def fade_edges(block: np.ndarray, sr: int, fade_in: bool = False, fade_out: bool
 
 
 def _rank_candidate(item: typing.Tuple[int, dict]) -> typing.Tuple[int, int]:
-    """WASAPI > WDM-KS > MME/DirectSound > other, tiebreak by device index.
-
-    WASAPI shared mode runs at the device's native format and doesn't force
-    the Windows audio engine to change shared-mode format for other streams
-    (unlike MME, which can degrade playback quality elsewhere).
-    """
+    """WASAPI > WDM-KS > MME/DirectSound > other, then device index."""
     idx, dev = item
     ha = dev.get("hostapi", -1)
     try:
@@ -322,12 +248,8 @@ def _rank_candidate(item: typing.Tuple[int, dict]) -> typing.Tuple[int, int]:
 
 
 def _invalidate_input_device() -> None:
-    """Clear cached resolve result (call after a device open/read failure).
-
-    Also marks the shared capture stream stale so it is rebuilt against the
-    re-resolved device instead of being reused — otherwise the hub's linger
-    would hand a dead stream to the next subscriber.
-    """
+    """Forget the resolved device and mark the shared capture stream stale, so the
+    linger cannot hand a dead stream to the next subscriber."""
     global _resolved_input_device
     with _resolved_input_lock:
         _resolved_input_device = None
@@ -335,9 +257,7 @@ def _invalidate_input_device() -> None:
 
 
 def resolution_is_degraded() -> bool:
-    """True when we had to override the OS default input (it was a loopback
-    device) and fall back to a substitute mic — kept for the periodic
-    upgrade-recheck in the wake loop."""
+    """True when the OS default was a loopback and a substitute mic is in use."""
     return _resolution_degraded
 
 
@@ -349,13 +269,7 @@ def _invalidate_output_device() -> None:
 
 
 def _get_default_render_endpoint_id() -> typing.Optional[str]:
-    """Return the OS default output endpoint's stable ID via one cheap COM call.
-
-    Used only at playback-session boundaries (not per-chunk) to detect a
-    default-device change (e.g. headphones plugged in) — a full
-    IMMNotificationClient callback registration would need a persistent
-    COM-registered listener object for a fact only needed at stream-open time.
-    """
+    """The OS default output endpoint's ID, via one cheap COM call, or None."""
     try:
         import comtypes
         from comtypes import GUID
@@ -405,7 +319,7 @@ def consume_reinit_request() -> bool:
     return False
 
 
-# ── PortAudio stream registry ────────────────────────────────────────────────
+# PortAudio stream registry
 
 
 _com_apartment = threading.local()
@@ -418,20 +332,10 @@ _RPC_E_CHANGED_MODE = -2147417850
 def _ensure_com_apartment() -> None:
     """Give the calling thread a COM apartment before it touches PortAudio.
 
-    PortAudio's WASAPI backend works through COM, and a stream started from a
-    thread with no apartment fails with paUnanticipatedHostError — every time,
-    on every retry. Verified with bare sounddevice, no Wony code in the way: an
-    InputStream start fails 4/4 on a worker thread and succeeds first try on the
-    main thread (the one that ran Pa_Initialize), and a CoInitializeEx on the
-    worker makes it succeed. Both apartment models work; MTA is the right one
-    for threads that don't pump a message loop.
-
-    This is why a PortAudio re-init used to "fix" the failure: sd._initialize()
-    re-runs Pa_Initialize on whichever thread called it, so the device would
-    start working for *that* thread and break again for the next one.
-
-    Deliberately never uninitialized — the apartment has to outlive every stream
-    the thread opens, and these are long-lived audio threads.
+    Without one, every WASAPI stream started from a worker thread fails with
+    paUnanticipatedHostError. A PortAudio re-init only appears to fix it, for the
+    thread that ran it. Never uninitialized: the apartment has to outlive the
+    thread's streams.
     """
     if getattr(_com_apartment, "ready", False):
         return
@@ -451,15 +355,8 @@ def _ensure_com_apartment() -> None:
 
 @contextlib.contextmanager
 def pa_stream_guard() -> typing.Generator[None, None, None]:
-    """Hold for the full lifetime of any sounddevice stream.
-
-    Lets try_reinitialize_portaudio() know it's safe to call sd._terminate()/
-    sd._initialize() (which destroys every open PortAudio stream process-wide).
-
-    Also the single choke point every stream open passes through, so it is where
-    the calling thread's COM apartment is established (see
-    _ensure_com_apartment) — that must happen before the stream is created.
-    """
+    """Hold for the full lifetime of any sounddevice stream. Enter it before the
+    stream is created: it sets up the thread's COM apartment."""
     global _pa_stream_count
     _ensure_com_apartment()
     with _pa_lock:
@@ -476,15 +373,8 @@ _OPEN_RETRY_DELAY = 0.15
 
 
 def _open_stream_with_retry(factory: typing.Callable[[], typing.Any]) -> typing.Tuple[typing.Any, typing.Any]:
-    """Open and start a stream, retrying a few times. Returns (stream, guard).
-
-    The first open of a virtual/wireless endpoint reproducibly fails with
-    paUnanticipatedHostError while the device spins up, then succeeds
-    immediately after — observed on both directions of a SteelSeries
-    Sonar/Arctis stack. Retrying here keeps that off callers' error/backoff
-    paths, where it used to cost an extra open/close cycle (audible) on
-    capture and a hard failure on playback.
-    """
+    """Open and start a stream, retrying. Returns (stream, guard). The first open
+    of a virtual or wireless device often fails while it spins up."""
     last: typing.Optional[Exception] = None
     for attempt in range(_OPEN_ATTEMPTS):
         guard = pa_stream_guard()
@@ -502,13 +392,10 @@ def _open_stream_with_retry(factory: typing.Callable[[], typing.Any]) -> typing.
 
 
 def try_reinitialize_portaudio() -> bool:
-    """Re-enumerate PortAudio's device list (frozen at process init).
+    """Re-enumerate PortAudio's devices. Returns False while any stream is open.
 
-    Only runs when no stream is currently open — returns False otherwise so
-    the caller can retry later instead of tearing down active audio.
-
-    Unthrottled: for reinits something explicitly asked for. Automatic
-    recovery from a failed open goes through reinitialize_portaudio_throttled().
+    Unthrottled, for requested reinits; recovery from a failed open uses
+    reinitialize_portaudio_throttled().
     """
     global _pa_render_id
     # The hubs hold the only long-lived streams, so pa_stream_guard's count can
@@ -530,33 +417,23 @@ def try_reinitialize_portaudio() -> bool:
     return True
 
 
-# Floor between automatic re-inits. A re-init re-enumerates every host API, and
-# WDM-KS enumeration pokes kernel pins on every audio device on the machine —
-# audible as clicks in whatever else is playing. So a device that keeps failing
-# to open must not cause one on every retry cycle.
+# Floor between automatic re-inits: each one pokes every audio device on the
+# machine, audible as clicks in whatever else is playing.
 _MIN_REINIT_INTERVAL = 60.0
 _last_reinit_time = 0.0
 _reinit_throttle_lock = threading.Lock()
 
 
 def reinitialize_portaudio_throttled() -> bool:
-    """try_reinitialize_portaudio(), at most once per _MIN_REINIT_INTERVAL.
-
-    A refused re-init (some stream was still open) is not charged against the
-    interval — otherwise one badly timed attempt would block the real recovery
-    for a minute.
-
-    Held across the whole call so two failing directions can't reinit twice;
-    this lock is outermost and is never taken by anything the reinit itself
-    touches.
+    """try_reinitialize_portaudio(), at most once per _MIN_REINIT_INTERVAL. A
+    refused attempt does not use up the interval. The lock is held throughout, so
+    two failing directions cannot both reinit.
     """
     global _last_reinit_time
     arrived = time.monotonic()
     with _reinit_throttle_lock:
         if _last_reinit_time > arrived:
-            # Someone re-enumerated while we waited for the lock (both
-            # directions fail together on a stale device list). The list is
-            # already fresh, so the caller's retry is worth making.
+            # Re-enumerated while we waited for the lock: the caller's retry is worth it.
             return True
         if arrived - _last_reinit_time < _MIN_REINIT_INTERVAL:
             return False
@@ -566,17 +443,14 @@ def reinitialize_portaudio_throttled() -> bool:
         return True
 
 
-# ── Signal probe ──────────────────────────────────────────────────────────────
+# Signal probe
 
 
 def probe_input_device(
     idx: int, seconds: float = _PROBE_SECONDS, deadline: float = _PROBE_DEADLINE
 ) -> typing.Tuple[bool, str]:
-    """Briefly open device `idx` and check it delivers finite, non-silent audio.
-
-    Callback-based InputStream + Event.wait(deadline) — a blocking stream.read()
-    can hang indefinitely on a device whose backend died; this cannot.
-    Returns (ok, detail); detail explains the rejection for diagnostics.
+    """Open device `idx` briefly and check it delivers finite, non-silent audio.
+    Returns (ok, why not). Callback-based: a blocking read can hang for good.
     """
     try:
         info = sd.query_devices(idx, "input")
@@ -680,12 +554,8 @@ class _Subscription:
 
 
 class _CaptureHub:
-    """The single process-wide capture stream, fanned out to N subscribers.
-
-    See the module docstring for why device open/close must be avoided rather
-    than merely tolerated. Blocks handed to subscribers are shared read-only —
-    no consumer may mutate a block in place.
-    """
+    """The process-wide capture stream, fanned out to subscribers. Blocks are shared
+    read-only: no consumer may change one in place."""
 
     def __init__(self) -> None:
         self._lock = threading.RLock()
@@ -700,7 +570,7 @@ class _CaptureHub:
         # then rebuilt as soon as the last subscriber lets go.
         self._stale = False
 
-    # ── Consumer API ────────────────────────────────────────────────────────
+    # Consumer API
 
     def subscribe(self) -> _Subscription:
         try:
@@ -763,7 +633,7 @@ class _CaptureHub:
     def rate(self) -> int:
         return self._rate
 
-    # ── Internals (all called under _lock) ──────────────────────────────────
+    # Internals, all called under _lock
 
     def _open_locked(self) -> None:
         device = resolve_input_device()
@@ -828,22 +698,11 @@ _capture_hub = _CaptureHub()
 
 
 class FrameReader:
-    """Bounded-timeout frame reader over the shared capture stream.
+    """Reads blocks from the shared capture stream with a timeout: a blocking
+    InputStream.read() hangs for good on some WASAPI devices.
 
-    Manual `sd.InputStream(...).read(blocksize)` has been observed to hang
-    indefinitely on some WASAPI endpoints (live case: SteelSeries Arctis Nova
-    5) even though the same device delivers audio fine through a callback —
-    sounddevice's own `rec()`/`play()` helpers and probe_input_device() are
-    both callback-based internally and do not exhibit the hang. This gives
-    callers the same "read one block" shape but backed by a callback + queue,
-    so a stalled device raises queue.Empty instead of blocking the calling
-    thread (and anything coordinating with it — e.g. the wake-word pause()
-    handshake) forever.
-
-    `samplerate` is the rate the caller *expected*; the shared stream may
-    already be open at the device's native rate, so the real rate is exposed as
-    `.rate` and callers must resample from that. `blocksize` is scaled
-    accordingly, keeping the request's duration intact.
+    `samplerate` is the rate the caller expected; the real one is `.rate`, which
+    callers must resample from. `blocksize` is scaled to keep the same duration.
     """
 
     def __init__(self, samplerate: int, blocksize: int, timeout: float = 3.0) -> None:
@@ -862,7 +721,7 @@ class FrameReader:
         self._sub.close()
 
 
-# ── Shared playback stream ───────────────────────────────────────────────────
+# Shared playback stream
 
 # Long enough to span an entire voice turn — wake ack, up to 12s of listening,
 # then the reply — so one turn costs one device open instead of three.
@@ -877,12 +736,8 @@ _PLAYBACK_STALL_SECONDS = 5.0
 
 
 class _PlaybackWriter:
-    """Serialized handle for writing to the shared output stream.
-
-    Holds the hub's writer lock for its whole lifetime, so a streamed reply
-    stays gapless and nothing (an earcon, a notification) can interleave into
-    the middle of it.
-    """
+    """Handle for writing to the shared output stream. Holds the writer lock, so
+    nothing interleaves into a reply."""
 
     def __init__(self, hub: "_PlaybackHub") -> None:
         self._hub = hub
@@ -902,12 +757,8 @@ class _PlaybackWriter:
         sr: int,
         interrupt_event: typing.Optional[threading.Event] = None,
     ) -> bool:
-        """Adapt `samples` to the device format and queue them.
-
-        Blocks while the queue is full (back-pressure), checking
-        `interrupt_event` throughout. Returns False if interrupted — the queue
-        is then cut short on a ramp so playback ends at zero rather than
-        stepping the DAC mid-waveform, which is the audible click.
+        """Adapt `samples` to the device and queue them, blocking while the queue is
+        full. Returns False if interrupted; the queue is then ramped to zero.
         """
         arr = adapt_for_output(samples, sr, self.samplerate, self.channels)
         if self._first_write:
@@ -924,17 +775,8 @@ class _PlaybackWriter:
 
 
 class _PlaybackHub:
-    """The single process-wide output stream, mirroring _CaptureHub.
-
-    Callback-driven with a pending-audio queue: when nothing is queued the
-    callback emits silence, so the stream can stay open between clips instead
-    of being opened and closed per clip (see the module docstring — those
-    transitions are audible). That also means an underrun degrades to a gap
-    rather than a glitch.
-
-    Opened at the endpoint's native mix format, because WASAPI shared mode
-    accepts nothing else; callers hand over audio at any rate and it is
-    resampled here via adapt_for_output.
+    """The process-wide output stream. The callback emits silence when nothing is
+    queued, so the stream stays open between clips and an underrun is only a gap.
     """
 
     def __init__(self) -> None:
@@ -962,7 +804,7 @@ class _PlaybackHub:
     def channels(self) -> int:
         return self._channels
 
-    # ── Consumer API ────────────────────────────────────────────────────────
+    # Consumer API
 
     def acquire(self) -> _PlaybackWriter:
         """Take the writer lock and make sure the stream is open."""
@@ -1026,7 +868,7 @@ class _PlaybackHub:
                 self._writer_lock.release()
             return True
 
-    # ── Internals ───────────────────────────────────────────────────────────
+    # Internals
 
     def _open_locked(self) -> None:
         import helpers.diagnostics
@@ -1189,14 +1031,8 @@ _playback_hub = _PlaybackHub()
 
 @contextlib.contextmanager
 def playback_session() -> typing.Generator[_PlaybackWriter, None, None]:
-    """Exclusive handle on the shared output stream for one speech session.
-
-    Every playback path in the app goes through this — cached clips, the
-    earcon, and streamed TTS — so they all get the same device resolution,
-    native-format adaptation, click-free edges, and (crucially) all reuse one
-    open stream instead of opening their own.
-
-    Blocks until anything queued has played before releasing.
+    """Exclusive use of the shared output stream for one speech session. Every
+    playback path goes through this. Waits for queued audio before releasing.
     """
     writer = _playback_hub.acquire()
     try:
@@ -1211,11 +1047,7 @@ def playback_session() -> typing.Generator[_PlaybackWriter, None, None]:
 
 
 def device_names(kind: str) -> typing.List[str]:
-    """Names of the input or output devices, for the settings page.
-
-    Only the preferred host API's copies: every device also appears under MME
-    and DirectSound, and a list with each microphone three times is unreadable.
-    """
+    """Input or output device names for the settings page, WASAPI copies only."""
     channels = "max_input_channels" if kind == "input" else "max_output_channels"
     api = _preferred_hostapi_index()
     names: typing.List[str] = []
@@ -1230,12 +1062,8 @@ def device_names(kind: str) -> typing.List[str]:
 
 
 def resolve_output_device() -> typing.Optional[int]:
-    """Return the index of the output device to play through, or None for the
-    OS default (sounddevice's device=None binds to sd.default.device[1]).
-
-    Mirrors resolve_input_device(): trusts the OS default unless
-    voice.output_device names a specific device. Cached; invalidated on
-    PortAudio reinit.
+    """Index of the output device: voice.output_device if set, else the OS default;
+    None lets sounddevice decide. Cached until PortAudio is reinitialized.
     """
     global _resolved_output_device
     with _resolved_output_lock:
@@ -1251,9 +1079,7 @@ def resolve_output_device() -> typing.Optional[int]:
             override = None
 
         if override is None:
-            # OS default, but reached through the preferred host API (WASAPI)
-            # rather than PortAudio's MME default — same endpoint, native format,
-            # no legacy resampling layer. None means "let sounddevice decide".
+            # The OS default, reached through WASAPI rather than MME.
             _resolved_output_device = _hostapi_default_device("output")
             if _resolved_output_device is not None:
                 info = sd.query_devices(_resolved_output_device)
@@ -1291,18 +1117,9 @@ def resolve_output_device() -> typing.Optional[int]:
 
 
 def resolve_input_device() -> int:
-    """Return the index of the input device to capture from.
-
-    Policy: trust the OS default input (it respects the user's audio routing —
-    Sonar/VoiceMeeter/NVIDIA-Broadcast expose the real processed mic as the
-    default). Only override it when the default is a pure loopback / system-
-    audio capture, in which case pick the first non-loopback real mic instead.
-    No liveness probing at resolve time — the never-die capture loop handles a
-    dead/stalled device via read-failure recovery + PortAudio reinit.
-
-    Respects optional config key voice.input_device (int index or name substring).
-    Result is cached; call _invalidate_input_device() after device open/read
-    failures to force re-resolution.
+    """Index of the capture device: voice.input_device (index or part of a name) if
+    set, else the OS default unless that is a loopback, then the first real mic.
+    Cached until _invalidate_input_device().
     """
     global _resolved_input_device, _resolution_degraded
     with _resolved_input_lock:
@@ -1313,7 +1130,7 @@ def resolve_input_device() -> int:
 
         all_devs = list(sd.query_devices())
 
-        # ── Optional manual override (voice.input_device in config.yaml) ──────
+        # Manual override
         try:
             from helpers.config import Config
             override = Config.get("voice.input_device", None)
@@ -1344,11 +1161,8 @@ def resolve_input_device() -> int:
             except Exception as e:
                 diagnostics.add("warning", "MIC", f"voice.input_device override failed ({e}) — falling back to OS default")
 
-        # ── Trust the OS default unless it carries system-playback audio ──────
-        # Preferred host API's default first: it names the same OS-default
-        # endpoint as sd.default.device[0], but as its WASAPI entry — native
-        # 48 kHz instead of MME's resampled 44.1 kHz (a clean 3:1 ratio down to
-        # the 16 kHz STT models, rather than 44100/16000).
+        # Trust the OS default unless it carries system playback. Its WASAPI entry
+        # first: native 48 kHz, a clean 3:1 down to 16 kHz.
         default_idx = _hostapi_default_device("input")
         if default_idx is None:
             default_idx = sd.default.device[0]
@@ -1373,7 +1187,7 @@ def resolve_input_device() -> int:
         candidates = [
             (idx, dev)
             for idx, dev in enumerate(all_devs)
-            if dev["max_input_channels"] > 0 and not _device_is_excluded(dev["name"], all_devs)
+            if dev["max_input_channels"] > 0 and not device_is_excluded(dev["name"], all_devs)
         ]
         candidates.sort(key=_rank_candidate)
         if candidates:
@@ -1437,13 +1251,8 @@ def _play(data: np.ndarray, sr: int, blocking: bool) -> None:
 
 
 def play_wav(filename: str, blocking: bool = False) -> None:
-    """Play a WAV file on the system default output device.
-
-    Relative paths are resolved against the repo root (not the process CWD),
-    so playback works regardless of what directory the app was launched from.
-    blocking=False (default): spawns a daemon thread and returns immediately.
-    blocking=True: blocks until playback finishes.
-    """
+    """Play a WAV file; relative paths are against the repo root. blocking=False
+    plays on a daemon thread."""
     if not os.path.isabs(filename):
         filename = os.path.join(_REPO_ROOT, filename)
     data, sr = sf.read(filename, dtype="float32", always_2d=False)
@@ -1451,24 +1260,12 @@ def play_wav(filename: str, blocking: bool = False) -> None:
 
 
 def play_array(samples: np.ndarray, sr: int, blocking: bool = True) -> None:
-    """Play a numpy float32 audio array on the system default output device.
-
-    blocking=True (default): blocks until playback finishes.
-    blocking=False: spawns a daemon thread and returns immediately.
-    """
+    """Play a float32 array; blocking=False plays on a daemon thread."""
     _play(samples, sr, blocking)
 
 
 def record_native(seconds: float) -> typing.Tuple[np.ndarray, int]:
-    """Record from the resolved physical mic at its native sample rate.
-
-    Returns (mono float32 ndarray, native_rate_hz).
-    Caller must ensure no other input stream is open (single-stream contract).
-
-    Backed by FrameReader (callback-based) rather than blocking sd.rec()/
-    sd.wait() — the latter carries the same read-hang risk on some WASAPI
-    endpoints that FrameReader was built to avoid (see its docstring).
-    """
+    """Record from the resolved mic. Returns (mono float32, native rate)."""
     native = default_input_rate()
     block = max(1, int(native * 0.05))  # 50ms blocks
 
@@ -1569,36 +1366,20 @@ def record_until_silence(
     min_speech_ms: int = _MIN_SPEECH_MS,
     lead_in: typing.Optional[np.ndarray] = None,
 ) -> np.ndarray:
-    """Record until trailing silence (VAD endpointing). Returns 16k mono float32.
+    """Record until trailing silence (webrtcvad). Returns 16 kHz mono float32,
+    empty if no speech began; a fixed 3 s window without webrtcvad.
 
-    Uses webrtcvad to detect speech start/end so commands aren't clipped (long
-    ones) or padded (short ones). Captures a short pre-roll so word onsets are
-    preserved. Returns whatever was captured — empty array if no speech.
+    start_timeout: give up if no speech begins within this.
+    silence_ms: trailing silence that ends the utterance.
+    preroll_ms: audio kept from before the speech onset.
+    cancel_event: aborts and returns empty, never a half capture.
+    lead_in: speech already heard that is the start of this one (a barge-in).
+    min_speech_ms: discard unless this much was *voiced*. The pre-roll and silence
+        make even a door slam about a second long, which Whisper turns into
+        confident nonsense.
 
-    Args:
-        max_seconds: hard cap on total capture length.
-        start_timeout: give up if no speech begins within this window.
-        silence_ms: trailing silence that ends the utterance.
-        vad_aggressiveness: webrtcvad 0..3 (higher = more aggressive filtering).
-        preroll_ms: audio kept before detected speech onset.
-        cancel_event: if set while recording, capture aborts and returns empty
-            immediately (deliberate cancel — never transcribe a half-capture).
-        lead_in: speech that was already heard and is the start of this one (a
-            barge-in's first words): kept, and capture is already under way.
-        min_speech_ms: discard the capture unless the VAD flagged at least this
-            much *voiced* audio. Note this is not the capture's length: every
-            capture also carries `preroll_ms` plus the `silence_ms` that ended
-            it, so a single VAD blip on a door slam still yields ~1s of array.
-            Handing that to Whisper is what produces confident nonsense
-            ("Thank you.", "I'm going to be…") in place of an empty string.
-
-    Deadlines are wall-clock (time.monotonic), not frame counts — a stalled or
-    slow-delivering mic (see vad_frame_stream) no longer stretches a nominal
-    4-12s window into minutes; worst-case overshoot is bounded by one
-    FrameReader read timeout.
-
-    Caller must ensure no other input stream is open (single-stream contract).
-    Falls back to a fixed 3 s window if webrtcvad is unavailable.
+    Deadlines are wall-clock, so a slow mic cannot stretch the window. No other
+    input stream may be open.
     """
     try:
         import webrtcvad

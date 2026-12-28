@@ -49,13 +49,12 @@ def _redact(text: str) -> str:
 
 
 class CSVFormatter(logging.Formatter):
-    """Custom formatter for CSV logging"""
+    """Writes each record as one CSV row."""
 
     def __init__(self):
         super().__init__()
 
     def format(self, record):
-        # Extract custom fields from the record
         timestamp = datetime.fromtimestamp(record.created).strftime(
             "%Y-%m-%d %H:%M:%S.%f"
         )[:-3]
@@ -64,8 +63,7 @@ class CSVFormatter(logging.Formatter):
         function_called = getattr(record, "function_called", "")
         function_response = getattr(record, "function_response", "")
 
-        # csv.writer, not an f-string: replies are routinely multi-line, and an
-        # embedded newline splits one record across rows.
+        # csv.writer, not an f-string: replies are often multi-line.
         buffer = io.StringIO()
         writer = csv.writer(buffer, quoting=csv.QUOTE_ALL, lineterminator="")
         writer.writerow(
@@ -75,16 +73,7 @@ class CSVFormatter(logging.Formatter):
 
 
 class Logger:
-    """
-    Centralized logging system for the AI Assistant project.
-
-    Handles both regular log files and CSV files with structured data including:
-    - Full timestamp for each log entry
-    - Custom names for log entries (user input, function called, etc.)
-    - User input tracking (text or speech)
-    - Function/method call tracking
-    - Function response logging
-    """
+    """Writes each event to a text log and to a CSV file, with secrets redacted."""
 
     _instance = None
     _initialized = False
@@ -100,26 +89,18 @@ class Logger:
             Logger._initialized = True
 
     def _setup_logging(self):
-        """Initialize the logging system with both regular and CSV loggers"""
-
-        # Create logs directory if it doesn't exist. Anchored to the repo root
-        # (not the process CWD) so tray mode (launched by Task Scheduler,
-        # which may set a different working directory) still writes here.
+        # Anchored to the repo root: Task Scheduler may start the tray elsewhere.
         logs_dir = self.get_logs_directory()
         logs_dir.mkdir(exist_ok=True)
 
-        # Generate timestamp for log files
         self._day = datetime.now().date()
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
 
-        # Setup regular logger
         self.logger = logging.getLogger("ai_assistant")
         self.logger.setLevel(logging.INFO)
 
-        # Remove existing handlers to avoid duplication
         self.logger.handlers.clear()
 
-        # Regular log file handler
         log_file = logs_dir / f"ai_assistant_{timestamp}.log"
         file_handler = logging.FileHandler(log_file, encoding="utf-8")
         file_formatter = logging.Formatter(
@@ -129,18 +110,15 @@ class Logger:
         file_handler.setFormatter(file_formatter)
         self.logger.addHandler(file_handler)
 
-        # Setup CSV logger
         self.csv_logger = logging.getLogger("ai_assistant_csv")
         self.csv_logger.setLevel(logging.INFO)
         self.csv_logger.handlers.clear()
 
-        # CSV file handler
         csv_file = logs_dir / f"ai_assistant_{timestamp}.csv"
         csv_handler = logging.FileHandler(csv_file, encoding="utf-8")
         csv_handler.setFormatter(CSVFormatter())
         self.csv_logger.addHandler(csv_handler)
 
-        # Write CSV header
         with open(csv_file, "w", newline="", encoding="utf-8") as f:
             writer = csv.writer(f)
             writer.writerow(
@@ -162,13 +140,7 @@ class Logger:
         )
 
     def log_user_input(self, user_input: str, input_type: str = "text"):
-        """
-        Log user input (text or speech)
-
-        Args:
-            user_input: The user's input text
-            input_type: Type of input ('text' or 'speech')
-        """
+        """input_type is "text" or "speech"."""
         log_name = f"user_input_{input_type}"
         message = _redact(f"User input ({input_type}): {user_input}")
 
@@ -181,14 +153,6 @@ class Logger:
         user_input: str = "",
         args: typing.Optional[typing.Dict] = None,
     ):
-        """
-        Log when a function/method is called
-
-        Args:
-            function_name: Name of the function being called
-            user_input: The original user input that triggered this function
-            args: Function arguments (optional)
-        """
         log_name = "function_called"
         args_str = f" with args: {args}" if args else ""
         message = _redact(f"Function called: {function_name}{args_str}")
@@ -199,14 +163,6 @@ class Logger:
     def log_function_response(
         self, function_name: str, response: str, user_input: str = ""
     ):
-        """
-        Log the response from a called function
-
-        Args:
-            function_name: Name of the function that returned the response
-            response: The function's response
-            user_input: The original user input (optional)
-        """
         log_name = "function_response"
         message = _redact(f"Response from {function_name}: {response}")
 
@@ -214,13 +170,6 @@ class Logger:
         self._log_csv(log_name, user_input, function_name, response)
 
     def log_error(self, error_message: str, context: str = ""):
-        """
-        Log error messages
-
-        Args:
-            error_message: The error message
-            context: Additional context about where the error occurred
-        """
         log_name = "error"
         error_message = _redact(error_message)
         full_message = (
@@ -233,13 +182,6 @@ class Logger:
         self._log_csv(log_name, "", context, error_message)
 
     def log_system_event(self, event: str, details: str = ""):
-        """
-        Log system events (startup, shutdown, configuration changes, etc.)
-
-        Args:
-            event: The system event name
-            details: Additional details about the event
-        """
         log_name = "system_event"
         message = f"System event: {event}"
         if details:
@@ -256,16 +198,7 @@ class Logger:
         function_called: str = "",
         function_response: str = "",
     ):
-        """
-        Log custom events with full control over all fields
-
-        Args:
-            log_name: Custom name for the log entry
-            message: Log message for the regular log file
-            user_input: User input field for CSV
-            function_called: Function called field for CSV
-            function_response: Function response field for CSV
-        """
+        """Log an event with its own name and CSV columns."""
         self.logger.info(f"{log_name}: {message}")
         self._log_csv(log_name, user_input, function_called, function_response)
 
@@ -276,16 +209,6 @@ class Logger:
         function_called: str,
         function_response: str,
     ):
-        """
-        Internal method to log to CSV file
-
-        Args:
-            log_name: Name/category of the log entry
-            user_input: User input text
-            function_called: Name of function that was called
-            function_response: Response from the function
-        """
-        # Create a log record with custom attributes
         record = self.csv_logger.makeRecord(
             name=self.csv_logger.name,
             level=logging.INFO,
@@ -296,7 +219,6 @@ class Logger:
             exc_info=None,
         )
 
-        # Raw values — CSVFormatter quotes and escapes them via csv.writer.
         record.log_name = log_name
         # Redacted here as well, where every column passes: a key can be typed
         # or pasted by the user, not only sit in an error message.
@@ -344,12 +266,7 @@ class Logger:
         return cleared
 
     def cleanup_old_logs(self, days_to_keep: int = 30):
-        """
-        Clean up log files older than specified days
-
-        Args:
-            days_to_keep: Number of days to keep log files (default: 30)
-        """
+        """Delete log files older than `days_to_keep` days."""
         logs_dir = self.get_logs_directory()
         cutoff_time = datetime.now().timestamp() - (days_to_keep * 24 * 60 * 60)
 
@@ -370,5 +287,4 @@ class Logger:
             )
 
 
-# Singleton instance
 logger = Logger()

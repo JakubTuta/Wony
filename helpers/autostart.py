@@ -1,17 +1,5 @@
-"""
-Windows autostart via Task Scheduler. The panel's systemd units are in
-helpers/autostart_panel.py.
-
-Installs/removes a logon task that runs:
-  <venv>/Scripts/pythonw.exe <repo>/wony.py tray
-
-Uses schtasks.exe (no pywin32 required). For restart-on-crash and hidden
-window, generates an XML task definition (requires no extra tools beyond
-what's in Windows).
-
-Usage:
-  python wony.py autostart install
-  python wony.py autostart uninstall
+"""Windows autostart: a logon task that runs `pythonw wony.py tray`, hidden and
+restarted on crash. The panel's systemd units are in helpers/autostart_panel.py.
 """
 import ntpath
 import os
@@ -20,7 +8,6 @@ import sys
 import tempfile
 import textwrap
 from xml.sax.saxutils import escape
-
 
 TASK_NAME = "WonyAssistant"
 

@@ -2,9 +2,9 @@
 import unittest
 from unittest import mock
 
+from helpers import edition
 from helpers.agent import run_agent
 from helpers.errors import explain_api_error
-from helpers import edition
 
 
 class APIConnectionError(Exception):
@@ -35,7 +35,3 @@ class TestAgentLoop(unittest.TestCase):
             result = run_agent(object(), "hello", {}, "system", [])
         self.assertIn("did not accept your key", result.text)
         self.assertNotIn("authentication_error", result.text)
-
-
-if __name__ == "__main__":
-    unittest.main()

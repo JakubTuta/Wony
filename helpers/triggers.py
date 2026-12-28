@@ -1,21 +1,18 @@
 """Things Wony notices without being asked.
 
-A trigger is a plain Python check on one background thread — no model call at
-rest, so an idle machine costs nothing. When one finds something worth saying it
-does *not* speak canned text: it hands the fact to the agent as a turn, so the
-reply is in persona and the model can offer to do something about it ("the
-design review starts in ten minutes — want me to find the thread?").
+A trigger is a plain check on one background thread, with no model call at rest.
+What it finds goes to the agent as a turn, so the reply is in persona and can
+offer to act ("the design review starts in ten minutes, shall I find the
+thread?").
 
-All of it is off until asked for. The everyday checks follow
-`assistant.proactive.enabled`; the calendar watcher stays off until the user
-turns it on ("watch my calendar"). The inbox watcher mentions only important
-mail until they say "watch my inbox", which means all of it. Either way, an
-on/off the user says out loud is remembered across restarts.
+Everything is off until asked for. The everyday checks follow
+`assistant.proactive.enabled`; the calendar watcher stays off until "watch my
+calendar". The inbox watcher mentions only important mail until "watch my inbox".
+A spoken on/off is remembered across restarts.
 """
 
 import json
 import re
-
 import time
 import typing
 
@@ -315,10 +312,7 @@ def _in_own_words(trigger: Trigger, fact: str) -> str:
     return fact if result.error or result.timed_out or not result.text else result.text
 
 
-# ------------------------------------------------------------------ the checks
-#
-# Each one reads a module's public surface and returns a sentence or None.
-# Nothing here calls a model, so the thread is free when there is no news.
+# The checks: each reads a module's public surface and returns a sentence or None.
 
 
 def _module_on(name: str) -> bool:
@@ -370,14 +364,9 @@ def _event_soon() -> typing.Optional[str]:
     for event in calendar_core.agenda_all(days=2).get("events", []):
         if event.get("all_day") or event.get("declined"):
             continue
-        try:
-            from datetime import datetime
-
-            start = datetime.fromisoformat(str(event["start"]))
-        except (KeyError, ValueError):
+        start = calendar_core.as_datetime(event.get("start"))
+        if start is None:
             continue
-        if start.tzinfo is None:
-            start = start.replace(tzinfo=now.tzinfo)
         # The sentence carries the minutes left, so it differs on every poll:
         # the event itself is what must not be announced twice.
         key = f"{event.get('id') or event['title']}@{start.isoformat()}"
@@ -417,12 +406,9 @@ def _leave_time() -> typing.Optional[str]:
         location = str(event.get("location") or "").strip()
         if event.get("all_day") or event.get("declined") or not location or _ONLINE.search(location):
             continue
-        try:
-            start = datetime.fromisoformat(str(event["start"]))
-        except (KeyError, ValueError):
+        start = calendar_core.as_datetime(event.get("start"))
+        if start is None:
             continue
-        if start.tzinfo is None:
-            start = start.replace(tzinfo=now.tzinfo)
         start = start.astimezone(now.tzinfo)
         if not now < start <= now + timedelta(hours=_LEAVE_HORIZON_HOURS):
             continue

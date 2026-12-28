@@ -265,13 +265,8 @@ def insert_turn(
 
 
 def _fts_query(keyword: str) -> str:
-    """Turn a user phrase into a safe FTS5 query: every word quoted, ANDed.
-
-    A raw keyword is FTS5 *syntax*, so an apostrophe, a quote, a hyphen or a
-    bare `AND` either changes the meaning of the search or raises and silently
-    demotes it to the slower LIKE scan. Quoting each token keeps the words
-    literal while preserving the implicit-AND behaviour users expect.
-    """
+    """Turn a phrase into a safe FTS5 query: every word quoted, ANDed. Unquoted,
+    an apostrophe or a bare AND is FTS5 syntax and changes or breaks the search."""
     words = [w.replace('"', "") for w in keyword.split()]
     return " ".join(f'"{w}"' for w in words if w)
 
@@ -321,10 +316,8 @@ def turns_on_date(date_str: str, limit: int = 50) -> typing.List[typing.Dict]:
     day = _normalize_date(date_str)
     with _lock:
         rows = conn.execute(
-            # id, not ts: timestamps are second-resolution, so several turns in
-            # the same second would come back in arbitrary order. Selected
-            # newest-first so the limit keeps the end of the day, then reversed
-            # back into reading order.
+            # id, not ts: several turns can share a second. Newest first so the limit keeps
+            # the end of the day, then reversed into reading order.
             "SELECT id, session_id, ts, user_text, assistant_text, source FROM turns "
             "WHERE ts LIKE ? ORDER BY id DESC LIMIT ?",
             (f"{day}%", limit),
@@ -388,9 +381,8 @@ _CLEARED_KV = "chat.cleared_after"
 
 
 def mark_chat_cleared() -> None:
-    """Hide every turn so far from the chat window and a restart's seeded
-    context — without deleting them: `recall` still finds them. Clearing only
-    in memory meant a reload put the whole conversation straight back."""
+    """Hide every turn so far from the chat window and a restart's seeded context,
+    without deleting it: `recall` still finds it."""
     latest = recent_turns(1)
     set_kv(_CLEARED_KV, str(latest[0]["id"]) if latest else "0")
 
@@ -401,7 +393,7 @@ def visible_turns(limit: int = 10) -> typing.List[typing.Dict]:
     return [t for t in recent_turns(limit) if t["id"] > cleared]
 
 
-# ------------------------------------------------------------------ facts (profile store)
+# Facts
 
 def get_fact(key: str) -> typing.Optional[str]:
     conn = _get_conn()
@@ -475,7 +467,7 @@ def import_facts_from_dict(data: typing.Dict[str, str]) -> None:
         conn.commit()
 
 
-# ------------------------------------------------------------------ notes (written lists)
+# Written lists
 
 def add_note(list_name: str, text: str) -> int:
     conn = _get_conn()
@@ -545,7 +537,7 @@ def note_lists() -> typing.Dict[str, int]:
         return {r["list_name"]: r["n"] for r in rows}
 
 
-# ------------------------------------------------------------------ kv (internal watermarks)
+# Key/value
 
 def get_kv(key: str, default: str = "") -> str:
     conn = _get_conn()
@@ -565,7 +557,7 @@ def set_kv(key: str, value: str) -> None:
         conn.commit()
 
 
-# ------------------------------------------------------------------ routines
+# Routines
 
 def save_routine(name: str, steps: str) -> None:
     conn = _get_conn()
@@ -606,7 +598,7 @@ def delete_routine(name: str) -> bool:
         return cur.rowcount > 0
 
 
-# ------------------------------------------------------------------ reminders
+# Reminders
 
 # What a timer remembers beyond the columns of its own: see modules/scheduler.py.
 _REMINDER_EXTRA = ("repeat", "days", "every", "due", "missed")
@@ -670,7 +662,7 @@ def all_reminders() -> typing.List[typing.Dict]:
         return result
 
 
-# ------------------------------------------------------------------ notifications
+# Notifications
 
 def insert_notification(text: str, kind: str = "info", source: str = "", ts: str = "") -> typing.Dict:
     """Store a proactive message and return the stored row."""
@@ -736,7 +728,7 @@ def acknowledge_all_notifications() -> int:
         return cur.rowcount
 
 
-# ------------------------------------------------------------------ mcp servers
+# MCP servers
 
 def upsert_mcp_server(record: typing.Dict) -> None:
     conn = _get_conn()
@@ -808,7 +800,7 @@ def set_mcp_server_tokens(name: str, tokens: typing.Dict) -> None:
         conn.commit()
 
 
-# ------------------------------------------------------------------ embeddings
+# Embeddings
 
 def upsert_embedding(
     source_type: str,
@@ -929,7 +921,7 @@ def delete_embedding_by_ref(
         conn.commit()
 
 
-# ------------------------------------------------------------------ home map (one floor plan)
+# Home map (one floor plan)
 
 def save_watch(watch_id: str, watch: typing.Dict) -> None:
     conn = _get_conn()
@@ -965,7 +957,7 @@ def delete_watch(watch_id: str) -> None:
         conn.commit()
 
 
-# ------------------------------------------------------------------ errands and what they ask
+# Errands and what they ask
 
 def _job_row(row: sqlite3.Row) -> typing.Dict[str, typing.Any]:
     """An errand or a question: its columns over what was saved as JSON."""
@@ -1151,17 +1143,12 @@ def delete_home_map() -> None:
         conn.commit()
 
 
-# ------------------------------------------------------------------
+# Wipe and close
 
 def wipe_all() -> None:
-    """Delete every row the user owns: turns, facts, notes, routines, reminders, watches,
-    errands, meetings and any sound kept of them, notifications, mcp servers, embeddings, the home map,
-    and everything in kv except the remembered web port (not user data, and losing it would change the URL
-    a bookmark points at for no reason connected to what Wipe is for).
-
-    Resets a fresh session id, clears the in-memory conversation window, and
-    reclaims the freed space with VACUUM — otherwise wony.db stays exactly
-    as large after a wipe as it was the moment before.
+    """Delete everything the user owns, including kept meeting sound. Only the web
+    port stays, so bookmarks keep working. Also starts a new session, clears the
+    in-memory conversation and VACUUMs, so the file actually shrinks.
     """
     from helpers.server_address import _PORT_KV_KEY
 

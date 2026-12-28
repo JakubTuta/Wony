@@ -1,0 +1,11 @@
+# What CI lints the Python with: syntax errors, unused or undefined names,
+# whitespace and import order.
+line-length = 120
+extend-exclude = ["*.ipynb"]
+
+[lint]
+select = ["E9", "F", "I", "W"]
+
+[lint.isort]
+combine-as-imports = true
+known-first-party = ["helpers", "installer", "modules", "tests"]

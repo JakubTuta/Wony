@@ -6,10 +6,7 @@ class BackgroundJobs:
     """Centralized registry for daemon background threads with cooperative stop."""
 
     _jobs: typing.Dict[str, typing.Dict[str, typing.Any]] = {}
-    # Specs of jobs stopped by suspend_all(), so resume_suspended() can bring
-    # them back. Pausing the assistant used to call stop_all(), which silently
-    # ended every poller the user had asked for ("check my email every 15 min")
-    # with no way to get them back short of restarting the app.
+    # What suspend_all() stopped, so resume_suspended() can bring it back.
     _suspended: typing.Dict[str, typing.Dict[str, typing.Any]] = {}
     _lock = threading.Lock()
 
@@ -23,21 +20,15 @@ class BackgroundJobs:
         user_task: bool = False,
         suspendable: bool = True,
     ) -> bool:
-        """
-        Start a named background job.
+        """Start a named background job. Returns False if one of that name is running.
 
-        If interval is given the target is called repeatedly with that delay between calls.
-        If interval is None the target is called once (but runs in a daemon thread).
-        If pass_stop_event is True, target is called with the job's stop_event as its
-        only argument — use this for jobs that sleep for a long time (e.g. timers) so
-        stop_all()/stop() can wake and cancel them instead of leaving them asleep
-        until the delay elapses on its own.
-        If user_task is True the job is work the user asked for (a browsing task):
-        "stop background jobs" cancels those and leaves services (Telegram, the
-        watchers, learning) running.
-        suspendable=False keeps the job running through suspend_all(): a way in
-        from outside (Telegram) must not go deaf while the panel sleeps.
-        Returns False if a job with that name is already running.
+        interval: call the target repeatedly with this delay; None calls it once.
+        pass_stop_event: pass the job's stop_event to the target, so a long sleep
+            can be woken and cancelled.
+        user_task: work the user asked for, which "stop background jobs" cancels;
+            services (Telegram, the watchers, learning) keep running.
+        suspendable=False: keep running through suspend_all(), for Telegram, which
+            must not go deaf while the panel sleeps.
         """
         with cls._lock:
             if name in cls._jobs and cls._jobs[name]["thread"].is_alive():

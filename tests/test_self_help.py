@@ -1,25 +1,20 @@
 """Wony answers questions about itself from its live settings, the registry and
 the README. None of that may leak a key, and none of it may be kept as a second
 copy in code, where it would drift from what the page and the guide say.
-
-Run directly: python tests/test_self_help.py
 """
 import glob
 import importlib
 import os
 import re
-import sys
 import tempfile
 import unittest
 from unittest import mock
 
-_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, _REPO_ROOT)
-
 from helpers import guide, lookup, settings
 from helpers.config import Config
-from tests import pc_only
-from tests import panel_only  # noqa: E402
+from tests import panel_only, pc_only
+
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 def _load_every_module() -> None:
@@ -39,20 +34,17 @@ class TestLookup(unittest.TestCase):
     def setUp(self) -> None:
         Config.load()
 
-    def test_keywords_drop_short_words_filler_and_repeats(self) -> None:
+    def test_keywords_keep_only_what_is_being_asked_about(self) -> None:
         self.assertEqual(lookup.keywords("How do I set up my Gmail, gmail?"), ["set", "gmail"])
         self.assertEqual(lookup.keywords("what is the weather"), ["weather"])
         self.assertEqual(lookup.keywords(""), [])
         self.assertEqual(lookup.keywords(None), [])
 
-    def test_a_huge_query_is_cut_down(self) -> None:
-        """The job takes any argument from the web API; matching cost grows with
-        the number of words."""
+        # The job takes any argument from the web API; matching cost grows with the number of words.
         words = lookup.keywords(" ".join(f"word{n}" for n in range(100000)))
         self.assertEqual(len(words), lookup._MAX_KEYWORDS)
         self.assertEqual(words[0], "word0")
 
-    def test_the_assistants_own_name_is_not_a_keyword(self) -> None:
         with mock.patch.object(Config, "get", return_value="Jarvis"):
             self.assertEqual(lookup.keywords("install Jarvis"), ["install"])
 
@@ -81,28 +73,25 @@ class TestExplain(unittest.TestCase):
             with self.subTest(key=field.key):
                 self.assertIn(field.label, settings.explain(lookup.keywords(field.label)))
 
-    def test_a_feature_says_whether_it_works(self) -> None:
+    def test_a_feature_says_whether_it_works_and_nothing_matching_is_empty(self) -> None:
         text = settings.explain(lookup.keywords("spotify"))
         self.assertIn("Spotify: Play, pause, skip", text)
         self.assertRegex(text, r"It is (on|off|switched on)")
 
-    def test_nothing_matching_is_empty(self) -> None:
         self.assertEqual(settings.explain(lookup.keywords("zzzqqq")), "")
         self.assertEqual(settings.explain([]), "")
 
-    def test_a_broad_word_is_capped_and_says_so(self) -> None:
+    def test_the_subject_wins_over_common_words_and_a_broad_one_is_capped(self) -> None:
         with mock.patch.object(settings, "_MAX_EXPLAINED", 3):
             text = settings.explain(["modules"])  # in the key of seven settings, the label of none
         self.assertEqual(text.count("Under Settings →"), 3)
         self.assertRegex(text, r"\d+ more match")
 
-    def test_a_word_in_a_label_beats_the_same_word_in_a_key(self) -> None:
         text = settings.explain(["calendar"])
         self.assertIn("- Change my calendar and send invitations: now", text)
         self.assertNotIn("Working day starts", text)
 
-    def test_a_common_word_does_not_drown_the_subject(self) -> None:
-        """"set up telegram" is about Telegram; "set" is in half the help text."""
+        # "set up telegram" is about Telegram; "set" is in half the help text.
         text = settings.explain(lookup.keywords("how do I set up telegram"))
         self.assertIn("- Telegram: Message Wony from your phone", text)
         self.assertNotIn("Change my mailbox", text)
@@ -141,7 +130,7 @@ class TestNoKeyLeaks(unittest.TestCase):
                 self.assertNotIn(value, said)
         self.assertIn("Anthropic API key: now set", said)
 
-    def test_a_private_value_is_only_ever_set_or_not(self) -> None:
+    def test_a_private_value_is_shown_on_screen_but_told_only_as_set(self) -> None:
         assistant = Config._settings.assistant
         self.addCleanup(setattr, assistant, "home_address", assistant.home_address)
         assistant.home_address = "12 Hidden Lane"
@@ -149,6 +138,17 @@ class TestNoKeyLeaks(unittest.TestCase):
         said = "\n".join(self._everything_it_can_say() + [settings.explain(["home", "address"])])
         self.assertNotIn("Hidden Lane", said)
         self.assertIn("Home address: now set", said)
+
+        # Private is about what the assistant is told. The screen is the user's own.
+        assistant = Config._settings.assistant
+        self.addCleanup(setattr, assistant, "home_address", assistant.home_address)
+        assistant.home_address = "12 Hidden Lane"
+        shown = {
+            field["key"]: field["value"]
+            for section in settings.describe()["sections"]
+            for field in section["fields"]
+        }
+        self.assertEqual(shown["assistant.home_address"], "12 Hidden Lane")
 
     def test_no_key_value_reaches_the_assistant(self) -> None:
         """Keys live in .env, so the settings never hold one — but a feature's state
@@ -167,18 +167,6 @@ class TestNoKeyLeaks(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertNotIn(value, said)
 
-    def test_the_screen_still_shows_a_private_value(self) -> None:
-        """Private is about what the assistant is told. The screen is the user's own."""
-        assistant = Config._settings.assistant
-        self.addCleanup(setattr, assistant, "home_address", assistant.home_address)
-        assistant.home_address = "12 Hidden Lane"
-        shown = {
-            field["key"]: field["value"]
-            for section in settings.describe()["sections"]
-            for field in section["fields"]
-        }
-        self.assertEqual(shown["assistant.home_address"], "12 Hidden Lane")
-
 
 class TestFeatureState(unittest.TestCase):
     """What a feature is waiting for, said from the registry — never a list kept here."""
@@ -191,17 +179,15 @@ class TestFeatureState(unittest.TestCase):
                 mock.patch.object(ServiceRegistry, "get_module_requirements", return_value=requirements):
             return settings._feature_state("demo", enabled)
 
-    def test_on_but_broken_gives_the_reason_and_the_fix(self) -> None:
+    def test_a_feature_says_what_it_is_waiting_for(self) -> None:
         text = self._state(
             {"demo"}, {"demo": ("misconfigured", "missing env: DEMO_KEY")}, {}, {"demo": "Add the key."}
         )
         self.assertIn("missing env: DEMO_KEY", text)
         self.assertIn("Add the key.", text)
 
-    def test_switched_on_but_not_started_yet_says_to_restart(self) -> None:
         self.assertIn("restarts", self._state({"demo"}, {"demo": ("disabled", "not in enabled_modules")}, {}))
 
-    def test_off_and_missing_something_says_what_and_how(self) -> None:
         from helpers.requirements import Requirement
 
         needs = Requirement(env_vars=["WONY_TEST_NO_SUCH_VAR"], setup_hint="Run install.bat again.")
@@ -229,9 +215,9 @@ class TestWhere(unittest.TestCase):
 
     @pc_only
     def test_a_switch_that_is_off_points_at_the_page_not_the_file(self) -> None:
-        from modules import desktop, mcp
         from helpers.calendar_core import CalendarCore
         from helpers.mail_core import MailCore
+        from modules import desktop, mcp
 
         Config.load()
         with mock.patch.object(desktop, "_actions_allowed", return_value=False):
@@ -285,13 +271,12 @@ class TestGuide(unittest.TestCase):
         self._write("".join(f"## Topic {n}\nwidgets, and more widgets\n\n" for n in range(20)))
         self.assertEqual(guide.search(["widgets"]).count("widgets"), 2 * guide._MAX_CHUNKS)
 
-    def test_a_weak_match_is_left_out(self) -> None:
         self._write("## Widgets\nAbout widgets, widgets and widgets.\n\n## Other\nMentions widgets once.\n")
         text = guide.search(["widgets"])
         self.assertIn("About widgets", text)
         self.assertNotIn("Mentions widgets once", text)
 
-    def test_a_table_is_answered_one_row_at_a_time_with_its_header(self) -> None:
+    def test_tables_answer_by_row_and_code_blocks_stay_whole(self) -> None:
         self._write(
             "## Features\n| Feature | Needs |\n| --- | --- |\n| Alpha | a red key |\n| Beta | a blue key |\n"
         )
@@ -300,9 +285,8 @@ class TestGuide(unittest.TestCase):
         self.assertIn("a red key", text)
         self.assertNotIn("a blue key", text)
 
-    def test_a_code_block_is_one_piece_and_its_comments_are_not_headings(self) -> None:
-        """A YAML "# comment" read as a heading filed everything after it under
-        the wrong name — and a blank line inside the block cut it in two."""
+        # A YAML "# comment" read as a heading filed everything after it under the wrong name — and a
+        # blank line inside the block cut it in two.
         self._write(
             "## Install\nRun:\n\n```yaml\n# Only what is listed here\nkey: 1\n\nother: 2\n```\n\nAfter.\n"
         )
@@ -333,13 +317,11 @@ class TestTheRealGuide(unittest.TestCase):
         Config.load()
 
     @pc_only
-    def test_installing_names_the_installer_and_the_launcher(self) -> None:
+    def test_installing_and_adding_a_feature_later_are_covered(self) -> None:
         text = guide.search(lookup.keywords("install"))
         self.assertIn("install.bat", text)
         self.assertIn("Wony.bat", guide.search(lookup.keywords("start")))
 
-    @pc_only
-    def test_adding_a_feature_later_is_covered(self) -> None:
         self.assertIn("python setup.py configure", guide.search(lookup.keywords("configure keys")))
 
     def test_a_feature_comes_with_what_to_bring(self) -> None:
@@ -352,21 +334,17 @@ class TestTheRealGuide(unittest.TestCase):
             with self.subTest(question=question):
                 self.assertIn(answer, guide.search(lookup.keywords(question)))
 
-    def test_a_setting_question_does_not_drag_in_the_whole_guide(self) -> None:
+    def test_a_setting_question_stays_short_and_quoted_comments_are_no_headings(self) -> None:
         self.assertLess(len(guide.search(lookup.keywords("speaking speed"))), 1500)
 
-    @panel_only
-    def test_installing_names_the_setup_script_and_how_to_start(self) -> None:
-        self.assertIn("./wony.sh setup", guide.search(lookup.keywords("install")))
-        self.assertIn("./wony.sh", guide.search(lookup.keywords("start")))
-
-    def test_the_config_quoted_in_the_readme_adds_no_headings(self) -> None:
-        """The README quotes config.yaml, comments and all; one of those comments
-        used to be read as a heading."""
+        # A comment in the config.yaml the README quotes is not a heading.
         self.assertNotIn("Only what is listed here", guide.headings())
 
     @panel_only
-    def test_a_problem_points_at_the_doctor(self) -> None:
+    def test_installing_and_fixing_a_problem_are_covered(self) -> None:
+        self.assertIn("./wony.sh setup", guide.search(lookup.keywords("install")))
+        self.assertIn("./wony.sh", guide.search(lookup.keywords("start")))
+
         self.assertIn("./wony.sh doctor", guide.search(lookup.keywords("something goes wrong")))
 
 
@@ -397,7 +375,3 @@ class TestThePrompt(unittest.TestCase):
         self.assertIn("scope='about'", stable)
         self.assertNotIn("allow_actions", stable)
         self.assertNotIn("config.yaml", stable)
-
-
-if __name__ == "__main__":
-    unittest.main(verbosity=2)

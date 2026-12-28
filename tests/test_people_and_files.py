@@ -1,8 +1,6 @@
 """Contacts, attachments, invitations and file search. Each has one way to go
 quietly wrong: mail to the wrong Anna, an attachment read as binary noise, an
 invitation that never emails the guests, a search that misses file contents.
-
-Run directly: python tests/test_people_and_files.py
 """
 import os
 import sys
@@ -10,10 +8,8 @@ import tempfile
 import types
 import unittest
 from unittest import mock
-from tests import pc_only
 
-_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, _REPO_ROOT)
+from tests import pc_only
 
 
 def _contacts(people):
@@ -126,7 +122,3 @@ class TestFileSearch(unittest.TestCase):
             out = desktop.Desktop.find_file(desktop.Desktop.__new__(desktop.Desktop), "lease", folder)
         self.assertIn("lease-2025.pdf", out)
         self.assertIn("only matched file names", out)
-
-
-if __name__ == "__main__":
-    sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)

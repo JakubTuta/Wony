@@ -44,9 +44,8 @@ def _module_checks(voice_mode: bool) -> list:
     """(label, Requirement) for every module that declared one, plus the
     non-module features. Modules are read from the registry so this never
     drifts from what the modules themselves require."""
-    from helpers.registry import ServiceRegistry
-
     from helpers.config import Config
+    from helpers.registry import ServiceRegistry
 
     # Only what the user switched on: a failing check for a feature nobody
     # asked for reads as something broken, not as something optional.
@@ -305,9 +304,8 @@ def _audio_selftest() -> list:
 
     try:
         from helpers import recognizer as _recognizer
-        from helpers.config import Config as _Config
-
         from helpers.bootstrap import _IDLE_UNLOAD_MINUTES
+        from helpers.config import Config as _Config
 
         preload = bool(_Config.get("models.preload", False))
         stt_loaded = _recognizer._model is not None

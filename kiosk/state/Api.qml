@@ -1,10 +1,10 @@
 pragma Singleton
 import QtQuick
 
-// Everything the panel can do goes through here, to the same /api/* the old
-// web page used. Calls take a callback instead of returning a Promise (QML has
-// none). Reads never throw: a screen always has something to render, and
-// "Home Assistant is not enabled" is as much an answer as a device list.
+// Everything the panel can do goes through here, to the /api/* routes. Calls
+// take a callback instead of returning a Promise (QML has none). Reads never
+// throw: a screen always has something to render, and "Home Assistant is not
+// enabled" is as much an answer as a device list.
 QtObject {
     // http://127.0.0.1:8000, set by Main.qml from --api.
     property string base: ""
@@ -71,10 +71,6 @@ QtObject {
 
     function ackNotification(id) {
         request("POST", "/notifications/" + id + "/ack")
-    }
-
-    function ackAllNotifications() {
-        request("POST", "/notifications/ack-all")
     }
 
     // done(errands): newest first, or null when the server did not say.

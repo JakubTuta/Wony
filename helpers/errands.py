@@ -49,7 +49,7 @@ def _short(text: str, limit: int = 80) -> str:
     return said if len(said) <= limit else f"{said[:limit - 1].rstrip()}…"
 
 
-# ------------------------------------------------------------------ what the user does
+# What the user does
 
 def start(goal: str) -> int:
     """Queue an errand and set the worker going. Returns its number."""
@@ -230,7 +230,7 @@ def snapshot() -> typing.Dict[str, typing.Any]:
     }
 
 
-# ------------------------------------------------------------------ the worker
+# The worker
 
 _kick_lock = threading.Lock()
 # Held while working: a job restarted after a pause waits for the one it replaces.
@@ -338,7 +338,7 @@ class _Run:
         self.calls = 0
         self.asked: typing.Optional[int] = None
 
-    # -- cancel_event for run_agent
+    # cancel_event for run_agent
     def is_set(self) -> bool:
         return self.shutdown.is_set() or self.stopped.is_set() or self.out_of_time()
 
@@ -380,7 +380,7 @@ class _Run:
         else:
             self.report()
 
-    # -- the model
+    # The model
 
     def ask(
         self, prompt: str, jobs: typing.Dict[str, typing.Callable], **how: typing.Any
@@ -563,7 +563,7 @@ class _Run:
         if not self.interrupted():
             _finish(errand, "done", text or "I finished, but have nothing to report.")
 
-    # -- tools
+    # Tools
 
     def jobs(self, about: str = "") -> typing.Dict[str, typing.Callable]:
         """The jobs a step is given: those for its words, or all of them."""

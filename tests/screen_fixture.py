@@ -24,7 +24,6 @@ from fastapi.responses import JSONResponse
 
 from helpers import local_only
 
-
 DEFAULT_TILES = ["device:light.lamp", "device:cover.blinds", "device:lock.front",
                  "routine:good night", "timer:10", "volume"]
 

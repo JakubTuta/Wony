@@ -11,7 +11,12 @@ from datetime import datetime, timezone
 from helpers import graph
 from helpers.accounts import Accounts
 from helpers.calendar_core import (
-    Attendee, CalendarInfo, Created, Event, EventChange, NewEvent,
+    Attendee,
+    CalendarInfo,
+    Created,
+    Event,
+    EventChange,
+    NewEvent,
 )
 from helpers.timeutil import local_tz
 

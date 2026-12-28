@@ -187,9 +187,7 @@ def render_text(url: str) -> str:
         return text
 
 
-# ------------------------------------------------------------------ the browsing loop
-#
-# Tools for the sub-agent only — never registered as jobs. They act on the one
+# Tools of the browsing sub-agent, never registered as jobs. They act on the
 # session of the run in progress; BackgroundJobs allows one browse at a time.
 
 _active: typing.Optional[Session] = None

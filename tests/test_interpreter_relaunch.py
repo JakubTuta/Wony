@@ -1,19 +1,13 @@
-"""wony.py and setup.py configure used to refuse to run under the wrong
-interpreter instead of switching to the right one — meaning every documented
-`python wony.py ...` command failed the moment setup had used a venv, which
-install.bat's own default recommends.
-
-Run directly: python tests/test_interpreter_relaunch.py
+"""wony.py and setup.py configure switch to the interpreter setup installed into, so
+`python wony.py ...` works after setup used a venv.
 """
 import json
 import os
-import sys
 import tempfile
 import unittest
 from unittest import mock
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, _REPO_ROOT)
 
 
 def _load(module_name: str, filename: str):
@@ -78,7 +72,3 @@ class TestSetupPyConfigureRelaunch(unittest.TestCase):
                 setup_mod._relaunch_under_setup_python()
             execv.assert_called_once()
             self.assertEqual(execv.call_args[0][0], other_python)
-
-
-if __name__ == "__main__":
-    sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)

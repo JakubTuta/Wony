@@ -1,11 +1,7 @@
-"""Proactive messages: things Wony says without being asked.
-
-A timer firing, the Gmail poller finding mail, a background job crashing. These
-were spoken and then gone — and `Audio.notify` is a no-op when audio is off, so
-with the speaker muted they vanished entirely. Each one is now kept first (the
-database, and the conversation the model reads), pushed to connected clients
-second, and spoken last, so one that fired while nobody was at the machine is
-still waiting afterwards — and a reply to it knows what it is replying to.
+"""Proactive messages: things Wony says without being asked (a timer firing, new
+mail, a job crashing). Each is saved first, pushed to connected clients second
+and spoken last, so one that fires with nobody there, or with audio off, is
+still waiting and can be replied to.
 """
 
 import typing

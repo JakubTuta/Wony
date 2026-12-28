@@ -430,7 +430,3 @@ class TestRunningOut(_Errands):
 
         run_turn("yes")
         self.assertEqual([e["goal"] for e in memory_db.errand_rows()], ["compare every dishwasher"])
-
-
-if __name__ == "__main__":
-    unittest.main()

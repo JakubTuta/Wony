@@ -1,17 +1,13 @@
 """Packages that core code imports must be in requirements/core.txt: a fresh
 install only has what setup put there, and an import at the top of a module that
 every start loads fails the whole start, not just the feature.
-
-Run directly: python tests/test_core_requirements.py
 """
 import ast
 import os
 import re
-import sys
 import unittest
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, _REPO_ROOT)
 
 # Import name -> the line in core.txt that provides it, for what core code imports.
 _PROVIDED_BY = {"PIL": "Pillow", "yaml": "PyYAML", "dotenv": "python-dotenv", "numpy": "numpy"}
@@ -49,7 +45,3 @@ class TestCoreRequirements(unittest.TestCase):
                     continue
                 with self.subTest(file=name, imports=module):
                     self.assertIn(package.lower(), listed)
-
-
-if __name__ == "__main__":
-    sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)

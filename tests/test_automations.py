@@ -2,7 +2,6 @@
 import datetime
 import types
 import typing
-import unittest
 from unittest import mock
 
 from helpers import approvals, automations, confirm, errands, memory_db, private_data, turn_context, watches
@@ -274,7 +273,3 @@ class TestSteps(_Automations):
         self.assertNotIn("Lunch", fact)
         watches.delivered(watch["id"])
         self.assertIsNone(watches.poll(watch["id"]))
-
-
-if __name__ == "__main__":
-    unittest.main()

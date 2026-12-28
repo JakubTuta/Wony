@@ -2,19 +2,12 @@
 stands in for Gmail and Outlook, so a change to the shared logic is tested once
 for both. Their query and API shapes are tests/test_gmail_query.py and
 tests/test_mail_microsoft.py.
-
-Run directly: python tests/test_mail_core.py
 """
-import os
-import sys
 import unittest
 from unittest import mock
 
-_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, _REPO_ROOT)
-
-from tests.test_accounts import AccountsTestCase
 from tests import pc_only
+from tests.test_accounts import AccountsTestCase
 
 
 def _msg(id, date, sender="Marta K. <marta@x.com>", subject="Plan", **fields):
@@ -167,7 +160,6 @@ class TestWatchers(CoreCase):
             found = mail_core.search_all(mail_core.MailQuery(folder="sent"), max_results=2)
         self.assertEqual([m.id for m in found], ["3", "1"])
 
-
     def test_the_new_mail_check_downloads_nothing_when_nothing_is_new(self) -> None:
         with mock.patch.object(self.backend, "search", wraps=self.backend.search) as search:
             self.assertEqual(self.core.new_messages({"1", "2", "3"}), [])
@@ -274,7 +266,3 @@ class TestWriteNote(unittest.TestCase):
         note = MailCore(FakeMail(), "outlook")._write_disabled_note("Sending email")
         self.assertIn("under Settings →", note)
         self.assertNotIn("allow_", note)
-
-
-if __name__ == "__main__":
-    sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)

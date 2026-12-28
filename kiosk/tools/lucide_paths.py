@@ -10,7 +10,7 @@ import re
 import urllib.request
 import xml.etree.ElementTree as ET
 
-# Same release the old web kiosk used, so the glyphs do not change.
+# Pinned, so the glyphs do not change under the panel.
 LUCIDE_VERSION = "1.52.0"
 _SVG_URL = "https://unpkg.com/lucide-static@{version}/icons/{name}.svg"
 _OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "icons", "Icons.mjs")

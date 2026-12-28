@@ -1,41 +1,21 @@
-"""The web UI trusts two shapes from this API that only this branch has:
-`needs_confirm` surviving the JSON round-trip on a blocked tool call (so a
-reloaded chat still shows the inline confirm card), and `/api/pins` rejecting
-a pin that names a job that does not exist (the endpoint has no other
-allowlist). The routes both branches share are in test_api_contract.py.
-
-Run directly: python tests/test_web_app.py
+"""What only the web page relies on. The routes the panel shares are in
+test_api_contract.py.
 """
 import os
-import sys
 import tempfile
 import unittest
 from unittest import mock
-from tests import pc_only
 
-_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, _REPO_ROOT)
-
-
-def _load_app():
-    from fastapi.testclient import TestClient
-
-    from helpers.config import Config
-
-    Config.load(os.path.join(_REPO_ROOT, "config.example.yaml"))
-    import modules  # noqa: F401  (import triggers discover_services)
-    from helpers.web_app import build_app
-
-    return TestClient(build_app(), base_url="http://127.0.0.1:8123")
+from tests import fresh_database, load_app, pc_only
 
 
 class TestLocalOnly(unittest.TestCase):
-    """Browsers do not apply CORS to WebSockets, so before this any website the
-    user visited could open /api/ws, read every turn and send chat messages."""
+    """Browsers do not apply CORS to WebSockets, so /api/ws must refuse other sites,
+    which could otherwise read every turn and send messages."""
 
     @classmethod
     def setUpClass(cls) -> None:
-        cls.client = _load_app()
+        cls.client = load_app()
 
     def test_cross_site_websocket_is_refused(self) -> None:
         from starlette.websockets import WebSocketDisconnect
@@ -79,13 +59,11 @@ class TestShellIsNeverStale(unittest.TestCase):
     from disk keeps naming the old hashed bundle, so nothing visible changes."""
 
     def test_the_html_shell_revalidates_every_time(self) -> None:
-        from unittest import mock
-
         with tempfile.TemporaryDirectory() as dist:
             with open(os.path.join(dist, "index.html"), "w", encoding="utf-8") as fh:
                 fh.write("<!doctype html><title>Wony</title>")
             with mock.patch("helpers.web_app._DIST_DIR", dist):
-                client = _load_app()
+                client = load_app()
             resp = client.get("/some/page")
 
         self.assertEqual(resp.status_code, 200)
@@ -96,18 +74,15 @@ class TestShellIsNeverStale(unittest.TestCase):
 class TestRestartEndpoint(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.client = _load_app()
+        cls.client = load_app()
 
     def test_a_server_without_a_tray_says_it_cannot_restart(self) -> None:
-        from unittest import mock
-
         with mock.patch("helpers.restart._handler", None):
             self.assertFalse(self.client.get("/api/config").json()["can_restart"])
             self.assertEqual(self.client.post("/api/restart").status_code, 409)
 
     def test_a_registered_handler_is_offered_and_run(self) -> None:
         import threading
-        from unittest import mock
 
         ran = threading.Event()
         with mock.patch("helpers.restart._handler", ran.set), \
@@ -121,7 +96,7 @@ class TestRestartEndpoint(unittest.TestCase):
 class TestCapabilitiesEndpoint(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.client = _load_app()
+        cls.client = load_app()
 
     def test_every_capability_has_an_example_and_working_available_are_disjoint(self) -> None:
         caps = self.client.get("/api/capabilities").json()
@@ -134,94 +109,6 @@ class TestCapabilitiesEndpoint(unittest.TestCase):
                 self.assertTrue(cap["example"], f"{cap['key']} has no example")
 
 
-class TestSanitizeCalls(unittest.TestCase):
-    def test_needs_confirm_survives_sanitization(self) -> None:
-        from helpers.conversation import sanitize_calls
-
-        calls = [
-            {"name": "note", "args": {"action": "clear"}, "result": "ask", "needs_confirm": True},
-            {"name": "note", "args": {"action": "add"}, "result": "done"},
-        ]
-        safe = sanitize_calls(calls)
-        self.assertTrue(safe[0]["needs_confirm"])
-        self.assertNotIn("needs_confirm", safe[1])
-
-
-class TestConfirmButton(unittest.TestCase):
-    """The chat's Confirm button runs a call the model asked about. A "yes"
-    typed afterwards used to run it a second time, and the history still said
-    NOT DONE."""
-
-    @classmethod
-    def setUpClass(cls) -> None:
-        cls.client = _load_app()
-
-    def test_the_click_spends_the_armed_call_and_tells_the_history(self) -> None:
-        from unittest import mock
-
-        from helpers import confirm
-        from helpers.conversation import Conversation
-        from helpers.registry import ServiceRegistry
-        from helpers.turn_context import user_request
-
-        sent = []
-
-        def send_note(to: str, body: str = "", cc: str = "") -> str:
-            """Sends a note."""
-            sent.append(to)
-            return f"Sent to {to}."
-
-        args = {"to": "anna", "body": "hi"}
-        with mock.patch.dict(ServiceRegistry._jobs, {"send_note": send_note}), \
-                mock.patch.dict(ServiceRegistry._job_confirms, {"send_note": True}), \
-                mock.patch.object(Conversation, "_turns", []), \
-                mock.patch("helpers.conversation._try_persist", return_value=None):
-            confirm.begin_turn()
-            with user_request("send it"):
-                self.assertIsNotNone(confirm.check("send_note", args))
-            Conversation.record_turn(
-                "send anna a note", "Should I send it?", emit=False,
-                calls=[{"name": "send_note", "args": {**args, "cc": ""}, "result": "NOT DONE", "needs_confirm": True}],
-            )
-
-            resp = self.client.post("/api/invoke", json={"name": "send_note", "args": args})
-            self.assertTrue(resp.json()["ok"])
-            self.assertEqual(sent, ["anna"])
-
-            # A later "yes" re-sends the call: it must ask again, not run again.
-            confirm.begin_turn()
-            with user_request("yes"):
-                self.assertIsNotNone(confirm.check("send_note", args))
-
-            turn = Conversation._turns[-1]
-            self.assertIn("Sent to anna.", turn["assistant"])
-            self.assertNotIn("needs_confirm", turn["calls"][0])
-        confirm.reset()
-
-
-class TestConfirmNormalizesArgs(unittest.TestCase):
-    def test_a_blank_or_default_argument_does_not_make_it_ask_again(self) -> None:
-        from unittest import mock
-
-        from helpers import confirm
-        from helpers.registry import ServiceRegistry
-        from helpers.turn_context import user_request
-
-        def mail(to: str, cc: str = "", urgent: bool = False) -> str:
-            """Mails."""
-            return "ok"
-
-        with mock.patch.dict(ServiceRegistry._jobs, {"mail": mail}), \
-                mock.patch.dict(ServiceRegistry._job_confirms, {"mail": True}):
-            confirm.begin_turn()
-            with user_request("mail anna"):
-                self.assertIsNotNone(confirm.check("mail", {"to": "anna"}))
-            confirm.begin_turn()
-            with user_request("yes"):
-                self.assertIsNone(confirm.check("mail", {"to": "anna ", "cc": "", "urgent": False}))
-        confirm.reset()
-
-
 @pc_only
 class TestPinsEndpoint(unittest.TestCase):
     @classmethod
@@ -229,18 +116,8 @@ class TestPinsEndpoint(unittest.TestCase):
         import helpers.memory_db as db
 
         cls.db = db
-        cls._tmpdir = tempfile.TemporaryDirectory()
-        cls._real_db_file = db._DB_FILE
-        db.close()
-        db._DB_FILE = os.path.join(cls._tmpdir.name, "test.db")
-
-        cls.client = _load_app()
-
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.db._DB_FILE = cls._real_db_file
-        cls._tmpdir.cleanup()
+        fresh_database(cls.addClassCleanup)
+        cls.client = load_app()
 
     def test_unknown_job_is_refused(self) -> None:
         resp = self.client.post(
@@ -300,5 +177,11 @@ class TestPinsEndpoint(unittest.TestCase):
             self.assertEqual(self.client.post("/api/pins", json={"pins": [pin]}).status_code, 200)
 
 
-if __name__ == "__main__":
-    sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)
+class TestInvokeChecksArguments(unittest.TestCase):
+    def test_an_action_that_does_not_exist_is_refused(self) -> None:
+        client = load_app()
+        answer = client.post(
+            "/api/invoke", json={"name": "background_jobs", "args": {"action": "explode"}}
+        ).json()
+        self.assertFalse(answer["ok"])
+        self.assertIn("must be one of", answer["error"])

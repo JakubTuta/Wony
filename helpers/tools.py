@@ -30,7 +30,7 @@ def validate_args(func: typing.Callable, args: typing.Dict[str, typing.Any]) -> 
     return None
 
 
-# ------------------------------------------------------------------ schema building
+# Schema building
 
 def _python_type_to_json(hint: typing.Any) -> str:
     """Map a Python type annotation to a JSON-schema type string."""
@@ -96,11 +96,7 @@ def _schema_enum(hint: typing.Any) -> typing.Optional[typing.List[typing.Any]]:
     return None if values is None else [v for v in values if v != ""]
 
 
-# A param line is `name: desc` or `name (type): desc`, continuing until the next
-# such line. The old pattern's lookahead was `\w+\s*:`, which cannot match across
-# the ` (str)` in `date (str):` — so no boundary was ever found and the entire
-# Args block was swallowed into the first parameter's description while every
-# later parameter fell through to "No description available".
+# A param line is `name: desc` or `name (type): desc`, continuing to the next one.
 _PARAM_PATTERN = re.compile(
     r"^[ \t]*(\w+)[ \t]*(?:\([^)]*\))?[ \t]*:[ \t]*"
     r"(.*?)(?=^[ \t]*\w+[ \t]*(?:\([^)]*\))?[ \t]*:|\Z)",
@@ -301,7 +297,7 @@ def function_to_schema_anthropic(func: typing.Callable) -> typing.Dict[str, typi
     }
 
 
-# ------------------------------------------------------------------ image helpers
+# Image helpers
 
 # Screenshots are encoded losslessly: they are mostly text and UI edges, which
 # JPEG smears. Providers are told this exact type — declaring the wrong one
@@ -313,17 +309,7 @@ IMAGE_MIME_TYPE = "image/png"
 def numpy_image_to_base64_bytes(
     image_array: np.ndarray, image_format: str = IMAGE_FORMAT
 ) -> typing.Optional[bytes]:
-    """
-    Encodes a NumPy array image into a base64 byte string.
-
-    Args:
-        image_array: A NumPy array representing the image (e.g., shape HxW or HxWx3, dtype=uint8).
-        image_format: The format to save the image in ('PNG', 'JPEG', etc.). Defaults to 'PNG'.
-
-    Returns:
-        A bytes object containing the base64 encoded image data.
-        Returns None if the conversion fails.
-    """
+    """The image as base64 bytes, or None if it cannot be encoded."""
     import helpers.diagnostics
 
     if image_array.dtype != np.uint8:

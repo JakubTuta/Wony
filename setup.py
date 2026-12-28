@@ -1,49 +1,17 @@
 #!/usr/bin/env python3
-"""
-Wony setup — the installer of both editions.
+"""Wony setup, the installer of both editions.
 
-    python setup.py          (the PC; install.bat runs it)
-    ./wony.sh setup          (the Raspberry Pi panel)
+python setup.py            install features, then ask for their keys and sign-ins
+                           (the PC runs this via install.bat, the panel via
+                           ./wony.sh setup)
+python setup.py configure  only the keys, sign-ins and preferences
+python setup.py update     after new code: packages, web page, config; asks nothing
+python setup.py wakeword   train a custom wake word (see training/)
 
-This file holds what both share. What only one has is in installer/pc.py and
-installer/panel.py: its feature list, its own questions and its last steps.
-
-Sets the whole app up and leaves it working: picks/creates the Python
-environment, installs only the dependencies for the features you choose,
-writes .env / config.yaml and the required folders, fetches the ready-made web
-chat UI (or builds it with npm), then asks for every API key, credentials file,
-permission and preference
-those features need — checking each key against the service and running the
-Spotify and Google sign-ins right here. The preferences are the same ones the
-web app's Settings page offers, asked in the page's own words.
-
-Re-run any time to add/remove modules: it reuses an existing venv, keeps your
-.env and config.yaml, pre-marks the features you have switched on, and skips
-installing what is already there.
-
-    python setup.py configure
-
-Just the keys, sign-ins and preferences, for finishing a service you skipped
-or signing in again later. Nothing is installed.
-
-The installer itself is stdlib only; the configure step runs after the install
-and may use what it put there (the app's own config reader, the Spotify and
-Google sign-in paths). The feature menu is a scrollable arrow-key checklist
-(space to toggle, enter to confirm); on a non-interactive terminal it falls
-back to a numeric toggle prompt.
-
-    python setup.py update
-
-After new code is in place (the tray's Update now runs it): reinstalls the
-packages of the features already on, refreshes the web UI and drops settings
-the new version no longer reads. Asks nothing.
-
-    python setup.py wakeword
-
-Separate guided flow for training a custom wake word (see training/). Picks
-a phrase, optionally records real samples of you saying it, and wires
-config.yaml — the actual (multi-hour, WSL/Colab) training step still runs on
-its own.
+Re-running is safe: it keeps the venv, .env and config.yaml and installs only
+what is missing. What only one edition has is in installer/pc.py and
+installer/panel.py. Standard library only; the steps after the install may use
+what it installed.
 """
 
 import io
@@ -114,7 +82,7 @@ GOOGLE_CREDENTIALS = os.path.join(CREDENTIALS, "google_credentials.json")
 ALWAYS_ON = ["weather and everyday basics", "background errands"]
 
 
-# ── This edition's own features and steps ─────────────────────────────────────
+# This edition's own features and steps
 
 
 class _Core:
@@ -194,7 +162,7 @@ def run_pip(args):
     return subprocess.call(cmd)
 
 
-# ── Talking to the person running this ────────────────────────────────────────
+# Talking to the person running this
 
 
 def interactive():
@@ -243,7 +211,7 @@ def mask(secret):
     return "•" * len(secret) if len(secret) <= 8 else secret[:4] + "…" + secret[-4:]
 
 
-# ── Detection ─────────────────────────────────────────────────────────────────
+# Detection
 
 
 def read_enabled_modules():
@@ -301,7 +269,7 @@ def core_installed():
     return all(importlib.util.find_spec(m) for m in ("anthropic", "yaml", "dotenv"))
 
 
-# ── Interactive checklist (arrow keys) ──────────────────────────────────────────
+# Interactive checklist (arrow keys)
 
 
 def _read_key():
@@ -447,7 +415,7 @@ def _finalize(selected):
     return [f for f in FEATURES if f["key"] in keys]
 
 
-# ── Environment (venv vs global) ────────────────────────────────────────────────
+# Environment (venv or global)
 
 
 def choose_env():
@@ -476,7 +444,7 @@ def choose_env():
     return venv_py, True
 
 
-# ── File scaffolding ────────────────────────────────────────────────────────────
+# File scaffolding
 
 
 def ensure_dirs():
@@ -519,12 +487,7 @@ def repo_on_path():
 
 
 def write_config(updates):
-    """Set dotted keys in config.yaml, keeping its comments.
-
-    helpers/config_writer.py is the one implementation of this, shared with the
-    web UI's settings page; it is stdlib-only so it works here too, before any
-    dependency has been installed.
-    """
+    """Set dotted keys in config.yaml, keeping its comments."""
     repo_on_path()
     from helpers.config_writer import update as _update
 
@@ -545,12 +508,7 @@ def config_value(dotted_key, default=None):
 
 
 def env_values():
-    """Every KEY=value pair currently in .env.
-
-    helpers/env_writer.py is the one implementation of this, shared with the
-    web UI's settings page; it is stdlib-only so it works here too, before any
-    dependency has been installed.
-    """
+    """Every KEY=value pair in .env."""
     repo_on_path()
     from helpers.env_writer import read as _read
 
@@ -568,7 +526,7 @@ def env_set(updates):
         os.environ[key] = value
 
 
-# ── Connect: keys, sign-ins and the permissions that need an answer ───────────
+# Connect: keys, sign-ins and permissions
 
 
 def http_request(url, headers=None, payload=None, form=None, timeout=15):
@@ -795,7 +753,7 @@ def step_assistant():
     ask_setting("assistant.memory.learn_from_my_data")
 
 
-# ── AI provider ───────────────────────────────────────────────────────────────
+# AI provider
 
 _OLLAMA_PORT = "11434"
 _OLLAMA_LOCAL = f"http://127.0.0.1:{_OLLAMA_PORT}"
@@ -894,6 +852,15 @@ def _ai_default(env):
     return {"anthropic": 1, "gemini": 2, "ollama": 3}.get(provider, 1)
 
 
+def _choose_ollama_model(models):
+    if models:
+        model = choose("Which model should Wony use?", [(name, name) for name in models])
+    else:
+        model = ask("Model to use once you have pulled it", config_value("ai.ollama_model", "llama3.1"))
+    write_config({"ai.provider": "ollama", "ai.ollama_model": model})
+    ok(f"Ollama will answer with {model}.")
+
+
 def _ollama_models(url=_OLLAMA_LOCAL):
     """Model names the server at `url` holds, or None when it does not answer."""
     import json
@@ -907,7 +874,7 @@ def _ollama_models(url=_OLLAMA_LOCAL):
         return []
 
 
-# ── Web search ────────────────────────────────────────────────────────────────
+# Web search
 
 
 def check_tavily(key):
@@ -935,6 +902,7 @@ _MAPS_KEY_STEPS = (
     "3. Credentials -> Create credentials -> API key. Restrict it to those two APIs.",
     "4. Optional: Quotas -> set a daily cap, so nothing can ever cost money.",
 )
+
 
 def step_maps(env):
     section("Maps & places")
@@ -969,7 +937,7 @@ def step_web(env):
         env_set({"TAVILY_API_KEY": key})
 
 
-# ── Spotify ───────────────────────────────────────────────────────────────────
+# Spotify
 
 # Must match modules/spotify.py — Spotify only redirects to an address the app
 # was registered with, and this is the one the code listens on.
@@ -1031,7 +999,7 @@ def _spotify_sign_in(pending):
         pending.append(f"Spotify: sign-in unfinished — run '{SETUP} configure'.")
 
 
-# ── Google (Gmail and Calendar) ───────────────────────────────────────────────
+# Google
 
 # The Google APIs each module talks to, as named in the Cloud Console library.
 _GOOGLE_APIS = {
@@ -1166,7 +1134,7 @@ def _google_json_problem(path):
     return "That JSON is not a Google OAuth client file."
 
 
-# ── Microsoft (Outlook, Calendar, To Do, OneDrive) ────────────────────────────
+# Microsoft
 
 MICROSOFT_FEATURES = {"outlook", "outlook_calendar", "todo", "onedrive"}
 
@@ -1249,7 +1217,7 @@ def _google_sign_in(pending):
     ok(f"Signed in as {email}." if email else "Signed in to Google.")
 
 
-# ── Home Assistant, desktop, voice, autostart ─────────────────────────────────
+# Home Assistant, desktop, voice, autostart
 
 
 def check_home_assistant(base_url, token):
@@ -1372,10 +1340,10 @@ def apply_enabled_modules(chosen):
     ok(f"enabled_modules = {', '.join(wanted)}")
 
 
-# ── The web UI (a built artifact, not a Python package) ───────────────────────
+# The web UI (a built artifact, not a Python package)
 
 
-# ── Install ─────────────────────────────────────────────────────────────────────
+# Install
 
 
 def install(chosen):
@@ -1487,7 +1455,7 @@ def run_doctor():
     subprocess.call([sys.executable, os.path.join(ROOT, "wony.py"), "doctor"])
 
 
-# ── Main ─────────────────────────────────────────────────────────────────────────
+# Main
 
 
 def _relaunch_under_setup_python():

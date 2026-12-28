@@ -1,18 +1,14 @@
-"""Data files must resolve against the repo, not the process CWD.
-
-The tray is launched by Task Scheduler and `wony.py text` can be started from
-anywhere; a CWD-relative default silently creates a second wony.db / cache.json
-next to wherever the process happened to start.
-
-Run directly: python tests/test_paths.py
+"""Data files resolve against the repo, not the working directory: the tray is started
+by Task Scheduler, and a relative path would create a second wony.db or cache.json
+wherever that is.
 """
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, _REPO_ROOT)
 
 
 class TestPaths(unittest.TestCase):
@@ -46,8 +42,8 @@ class TestPaths(unittest.TestCase):
         )
 
     def test_audio_flag_is_process_state(self) -> None:
-        """Muting must not be written to disk — `wony.py doctor` used to flip a
-        running tray to silent through the shared cache file."""
+        """Muting is not written to disk, where it would silence a running tray through
+        the shared cache file."""
         from helpers.cache import Cache
 
         before = Cache.get_audio()
@@ -63,5 +59,21 @@ class TestPaths(unittest.TestCase):
             Cache.set_audio(before)
 
 
-if __name__ == "__main__":
-    sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)
+class TestConfigIsRepoAnchored(unittest.TestCase):
+    def test_config_found_from_any_working_directory(self) -> None:
+        """config.yaml is found from any working directory."""
+        from helpers.config import _resolve_yaml_path
+
+        original = os.getcwd()
+        with tempfile.TemporaryDirectory() as elsewhere:
+            try:
+                os.chdir(elsewhere)
+                resolved = _resolve_yaml_path("config.example.yaml")
+            finally:
+                os.chdir(original)
+
+        self.assertIsNotNone(resolved)
+        self.assertEqual(
+            os.path.normcase(os.path.dirname(os.path.abspath(resolved))),
+            os.path.normcase(_REPO_ROOT),
+        )

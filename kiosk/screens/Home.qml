@@ -164,7 +164,7 @@ Item {
         onTriggered: root.tick++
     }
 
-    // ── Tiles ───────────────────────────────────────────────────────────────
+    // Tiles
 
     Item {
         id: tilesArea
@@ -257,7 +257,7 @@ Item {
         }
     }
 
-    // ── Right column ────────────────────────────────────────────────────────
+    // Right column
 
     Column {
         x: parent.width - 360
@@ -429,7 +429,7 @@ Item {
         }
     }
 
-    // ── Sheets ──────────────────────────────────────────────────────────────
+    // Sheets
 
     Loader {
         active: root.addOpen

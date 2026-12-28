@@ -124,7 +124,7 @@ def snapshot() -> typing.Dict[str, typing.Any]:
         return {"error": f"Couldn't read this PC: {e}"}
 
 
-# ------------------------------------------------------------------ volume
+# Volume
 
 def _endpoint() -> typing.Any:
     from pycaw.pycaw import AudioUtilities
@@ -154,7 +154,7 @@ def _mute(value: str) -> str:
     return "Muted." if muted else "Unmuted."
 
 
-# ------------------------------------------------------------------ brightness
+# Brightness
 
 def _powershell(script: str) -> str:
     """Output of a PowerShell snippet, "" when it fails."""
@@ -206,7 +206,7 @@ def _brightness(value: str) -> str:
     return f"Brightness set to {level}%."
 
 
-# ------------------------------------------------------------------ focus
+# Focus
 
 def _popups_on(key: typing.Any) -> bool:
     import winreg
@@ -236,7 +236,7 @@ def _focus(value: str) -> str:
     return "Focus is on: notification pop-ups are hidden." if focus else "Focus is off: notifications show again."
 
 
-# ------------------------------------------------------------------ wifi, bluetooth
+# Wi-Fi and Bluetooth
 
 def _radio(kind: str, value: str) -> str:
     from helpers.turn_context import at_machine, user_present
@@ -265,7 +265,7 @@ async def _set_radio(kind: str, on: bool) -> str:
     return f"{name} is {'on' if on else 'off'}."
 
 
-# ------------------------------------------------------------------ the player
+# The player
 
 async def _session() -> typing.Any:
     from winrt.windows.media.control import GlobalSystemMediaTransportControlsSessionManager

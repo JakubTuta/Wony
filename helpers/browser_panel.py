@@ -1,16 +1,11 @@
-"""The browser a Google, Microsoft or Spotify sign-in opens, shown over the touch panel.
+"""The browser a Google, Microsoft or Spotify sign-in opens, over the touch panel.
 
-Google blocks sign-in inside embedded webviews (`disallowed_useragent`) and its
-device-code flow does not allow Gmail or Calendar scopes, so a real browser has
-to show the consent page. The panel has none running: Chromium is started for
-the sign-in only, with the on-screen keyboard beside it, and closed the moment
-the OAuth flow returns, so it costs memory for a minute a year.
-
-On a machine with no Wayland session (a dev PC, an SSH session) or no Chromium,
-the page opens in whatever browser `webbrowser` would pick.
+Google blocks sign-in in embedded webviews, and its device-code flow does not
+allow Gmail or Calendar scopes, so a real browser has to show the consent page.
+Chromium is started for the sign-in only, with the on-screen keyboard beside it.
+Without a Wayland session or Chromium (a dev PC, SSH), the default browser is used.
 """
 import contextlib
-import os
 import shutil
 import subprocess
 import tempfile
@@ -25,7 +20,7 @@ NAME = "wony-sign-in"
 _CHROMIUM_BINARIES = ("chromium", "chromium-browser")
 _KEYBOARD = "wvkbd-mobintl"
 
-# One sign-in on the glass at a time: two windows over each other help nobody.
+# One sign-in window at a time.
 _lock = threading.Lock()
 
 

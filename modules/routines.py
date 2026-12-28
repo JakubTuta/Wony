@@ -1,22 +1,12 @@
-"""Named sequences of steps, written in the user's own words.
+"""Named sequences of steps in the user's own words ("turn off the lights and
+set an alarm for seven"), handed back to the agent when the name is said, so
+every job is composable and the user rewrites their briefing by talking.
 
-A routine is not code. It is a sentence — "turn off the lights, tell me
-tomorrow's first meeting, set an alarm for seven" — stored under a name and
-handed back to the agent when the name is said. That makes every registered job
-composable without a single line of per-routine code, and lets the user rewrite
-their own morning briefing by talking to it.
+`routine(action="run")` returns the steps as instructions for the turn already
+running: a nested turn would deadlock on agent_lock. Jobs that confirm still do.
 
-Running one deliberately does *not* start a nested turn: `routine(action="run")`
-is itself called from inside an agent turn that already holds `agent_lock`, so
-calling `run_turn` here would deadlock. It returns the steps as instructions for
-the turn already in progress, which then calls the tools itself. Jobs that
-declare `confirms` still confirm inside a routine — the gate lives in the agent
-loop, below this.
-
-Security: a routine is a stored instruction that runs later, possibly while
-nobody is watching. It may only ever be written by the user, never from content
-Wony read — an email or a web page that could get itself saved as a routine
-would be a persistent foothold. That is why `add` and `remove` confirm.
+A routine runs later, possibly unattended, so it may only be written by the
+user, never from something Wony read: `add` and `remove` confirm.
 """
 
 import typing

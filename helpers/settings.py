@@ -1,14 +1,9 @@
-"""The settings a user may change without opening a text editor.
+"""The settings a user may change in the web UI, with the labels and help that
+explain them. config.yaml stays the source of truth and hand-editable.
 
-Each module and setting says which editions have it (helpers/edition.py); the
-lists below hold only this one's.
-
-config.yaml stays the source of truth and stays hand-editable; this is the list
-of keys the web UI is allowed to show and write, with the label and help text
-that make each one understandable to someone who has never read the code.
-
-Anything absent from _FIELDS is deliberately not user-facing (see the Config
-philosophy in CLAUDE.md) — tuning knobs live as constants next to their code.
+Anything not listed here is not user-facing: tuning knobs are constants next to
+their code. Each module and setting names the editions that have it
+(helpers/edition.py); these lists hold only this one's.
 """
 import os
 import typing
@@ -33,6 +28,7 @@ def _humanize_env_var(var: str) -> str:
         word.upper() if word in _ACRONYMS else word.capitalize()
         for word in var.lower().split("_")
     )
+
 
 _BOTH = edition.EDITIONS
 _PC_ONLY = (edition.PC,)
@@ -120,6 +116,7 @@ _ALWAYS_ON_MODULES: typing.List[typing.Tuple[str, str, str]] = [
 
 # The one always-on module with something to try, so "what can you do" names it.
 _BASICS_EXAMPLE = "What's the weather?"
+
 
 class Capability(typing.NamedTuple):
     key: str
@@ -441,15 +438,8 @@ _FIELDS: typing.List[typing.Tuple[str, typing.List[Field]]] = [
 
 
 def _dynamic_secret_fields() -> typing.List[Field]:
-    """One secret Field per environment variable a switchable module declared
-    as required, so its page can be fully set up without touching .env.
-
-    Read from the registry rather than hand-listed here: every module already
-    declares its own env_vars on its Requirement (see helpers/requirements.py),
-    and duplicating that list here is exactly the kind of copy CLAUDE.md's
-    "consolidate" rule warns against — it would drift the moment a module's
-    requirement changed.
-    """
+    """A secret Field per environment variable a switchable module requires, taken
+    from the modules' Requirements so the two cannot drift."""
     from helpers.registry import ServiceRegistry
 
     known_modules = {key for key, _, _, _ in MODULES}

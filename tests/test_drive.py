@@ -1,19 +1,14 @@
 """Drive reads through Google's own export and writes only behind "Change my
 Drive files"; documents from anywhere become text through one extractor.
 No network: every Google answer is a fake.
-
-Run directly: python tests/test_drive.py
 """
 import io
-import os
-import sys
 import unittest
 import zipfile
 from unittest import mock
+
 from tests import pc_only
 
-_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, _REPO_ROOT)
 
 def _pdf(text: str) -> bytes:
     """The smallest valid PDF carrying one line of text."""
@@ -134,9 +129,9 @@ class TestDrive(unittest.TestCase):
         api.documents.assert_not_called()
 
     @pc_only
-    def test_wonys_own_files_are_never_uploaded(self) -> None:
-        """Upload resolved any path the model named, with none of the checks an
-        email attachment gets, so credentials/ could be copied to Drive."""
+    def test_only_the_users_own_files_are_uploaded(self) -> None:
+        # Upload resolved any path the model named, with none of the checks an email attachment gets,
+        # so credentials/ could be copied to Drive.
         api = _drive_with([])
         service, account, config = self._with(api, allow_write=True)
         with service, account, config, \
@@ -147,8 +142,6 @@ class TestDrive(unittest.TestCase):
         self.assertIn("only upload files from your", out)
         api.files.return_value.create.assert_not_called()
 
-    @pc_only
-    def test_a_file_outside_the_users_folders_is_not_uploaded(self) -> None:
         api = _drive_with([])
         service, account, config = self._with(api, allow_write=True)
         with service, account, config, \
@@ -160,5 +153,13 @@ class TestDrive(unittest.TestCase):
         api.files.return_value.create.assert_not_called()
 
 
-if __name__ == "__main__":
-    sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)
+class TestBigDriveFiles(unittest.TestCase):
+    def test_a_file_over_the_limit_is_called_too_big_not_a_scan(self) -> None:
+        from helpers.files_core import MAX_DOWNLOAD_BYTES, FileInfo, FilesCore
+
+        core = FilesCore(mock.Mock(), "drive")
+        big = FileInfo(id="1", name="video.mp4", mime="video/mp4", size=MAX_DOWNLOAD_BYTES + 1)
+        with mock.patch.object(core, "_find_one", return_value=(big, "")):
+            out = core._read("video.mp4", "", 0, "")
+        self.assertIn("too big", out)
+        self.assertNotIn("scan", out)

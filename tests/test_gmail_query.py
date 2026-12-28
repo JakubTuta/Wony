@@ -6,17 +6,11 @@ search that hides everything filed elsewhere. These tests go through the jobs
 and read the `q` that reaches Google's API, so they hold whatever the code
 behind the jobs looks like. Gmail ignores the order of terms, so they are
 compared as sets of terms.
-
-Run directly: python tests/test_gmail_query.py
 """
 import os
-import sys
 import tempfile
 import unittest
 from unittest import mock
-
-_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, _REPO_ROOT)
 
 
 def _terms(query: str) -> list:
@@ -155,7 +149,3 @@ class TestChanges(GmailQueryCase):
         self.assertEqual(self.fake.queries, [])
         self.gmail.modify_emails(action="delete", sender="boss")
         self.assertQuery("in:inbox from:boss -in:spam -in:trash")
-
-
-if __name__ == "__main__":
-    sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)

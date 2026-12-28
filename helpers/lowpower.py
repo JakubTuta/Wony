@@ -1,32 +1,12 @@
-"""Deep sleep, for a device that has no sleep.
+"""Deep sleep for a device that has none: a Raspberry Pi cannot suspend to RAM.
 
-A Raspberry Pi cannot suspend to RAM, so "power it off for the night without
-ending the processes" has to be assembled out of the parts that do exist:
+The screen goes dark (helpers/display.py) and the pollers stop
+(BackgroundJobs.suspend_all), while the agent, web server, reminder scheduler and
+Telegram keep running, so a 6am timer still fires and waking is only a repaint.
 
-  the panel goes dark      helpers/display.py, whichever backend works here
-  the pollers stop         BackgroundJobs.suspend_all(), restarted on wake
-  everything else stays    the agent, the web server, the reminder scheduler,
-                           Telegram (started with suspendable=False)
-
-That last line is the point. A timer set for 6am still fires at 6am, the socket
-stays connected, and waking is a repaint rather than a boot — nothing has to be
-loaded again because nothing was unloaded.
-
-Two things end it, and the reason is carried through to the log so a screen
-that woke on its own can be explained afterwards:
-
-  a tap        the touchscreen keeps working with the panel dark, so the page
-               is still there to catch the touch and ask us to wake up
-  the clock    a wake time set when sleep began, held by a timer thread
-
-Notably not a third: an arriving message never wakes the screen. Sleep is for
-not being disturbed, and everything that happened overnight is still in the
-notification list in the morning.
-
-State lives here rather than in the database on purpose: a restart cannot leave
-the device asleep, because reset_on_start() turns the panel back on before
-anything else runs. The one thing that is persisted is last night's wake time,
-so tonight's answer is already filled in.
+A tap or the wake time ends it; an arriving message never does. The state is not
+persisted, and reset_on_start() turns the screen on after any restart. Only the
+last wake time is stored, to pre-fill the next one.
 """
 
 import datetime
@@ -164,9 +144,8 @@ def enter(
 
         from helpers.jobs import BackgroundJobs
 
-        # The pollers are the only thing here that costs anything while nobody
-        # is looking, and stopping them is the whole "low maintenance" part.
-        # Reminders are not touched: a 6am alarm is still a 6am alarm.
+        # Only the pollers cost anything while nobody is looking. Reminders stay: a 6am
+        # alarm is still a 6am alarm.
         _paused_jobs = BackgroundJobs.suspend_all()
 
         worked, how = _display_off()
@@ -259,14 +238,8 @@ def is_asleep() -> bool:
 
 
 def reset_on_start() -> None:
-    """Undo any sleep a previous run left behind.
-
-    Nothing here persists sleep across a restart, but the *display* does: a
-    crash, a `systemctl restart`, or a power cut mid-sleep can leave the panel
-    switched off with the new process having no idea. Turning it on
-    unconditionally at startup is cheap and is the only thing standing between
-    a user and a device that looks bricked.
-    """
+    """Turn the screen on at startup: a crash or power cut mid-sleep leaves it off
+    with the new process none the wiser."""
     global _asleep, _since, _wake_at, _display_method, _paused_jobs
 
     with _lock:

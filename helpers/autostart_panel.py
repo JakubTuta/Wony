@@ -1,28 +1,14 @@
-"""
-Turn this device into a Wony panel: Wony and its screen start at boot.
+"""Turn this device into a Wony panel: the assistant and its screen start at boot.
 
-Two systemd units, because a panel is two things: the assistant, and the screen
-that shows it.
+wony.service        a *user* unit: the assistant and its API, run as the owner of
+                    the screen with their config and credentials. Lingering keeps
+                    it alive when nobody has logged in.
+wony-panel.service  a *system* unit: a bare labwc session whose only program is
+                    the touch panel, installed as the display manager so no
+                    desktop starts.
 
-  wony.service         the assistant and its API. A *user* unit: Wony runs as
-                       the person who owns the screen, reads their config.yaml
-                       and credentials, and needs no root. `loginctl
-                       enable-linger` keeps the user manager alive on a boot
-                       nobody logs in to.
-  wony-panel.service   a bare labwc session whose only program is the touch
-                       panel (`wony.py panel`). A *system* unit, because it
-                       takes the display: it is installed as the display
-                       manager, so no desktop starts. Closing the panel ends
-                       the session and systemd starts it again.
-
-Installing it needs sudo; every sudo command is printed before it runs.
-uninstall() puts the desktop back exactly as install() found it.
-
-Usage:
-  ./wony.sh autostart install
-  ./wony.sh autostart install --no-screen     # assistant only, headless device
-  ./wony.sh autostart uninstall
-  ./wony.sh autostart status
+Installing needs sudo; every sudo command is printed before it runs.
+uninstall() restores the desktop exactly as install() found it.
 """
 import getpass
 import json
@@ -107,9 +93,6 @@ def _systemd_quote(argument: str) -> str:
     return f'"{escaped}"'
 
 
-# ── the assistant (user unit) ─────────────────────────────────────────────────
-
-
 def _unit_text() -> str:
     python = _python()
     wony = _wony_script()
@@ -173,9 +156,6 @@ def _remove_legacy_browser_unit() -> None:
     os.unlink(path)
     _user_systemctl("daemon-reload")
     print(f"[autostart] Removed the old '{LEGACY_BROWSER_UNIT_NAME}' (Chromium is no longer the screen).")
-
-
-# ── the screen (system unit) ──────────────────────────────────────────────────
 
 
 def _uid() -> int:
@@ -338,9 +318,6 @@ def _uninstall_panel() -> bool:
         os.unlink(_STATE_FILE)
     print(f"[autostart] '{PANEL_UNIT_NAME}' removed. Reboot to get the desktop back.")
     return True
-
-
-# ── commands ──────────────────────────────────────────────────────────────────
 
 
 def install(screen: bool = True) -> None:

@@ -33,39 +33,22 @@ def resume_all() -> None:
 
 
 class MediaPause:
-    """
-    Context manager that pauses other apps' media playback (via Windows
-    System Media Transport Controls) while Wony is active. Refcounted —
-    nested `with pause_media():` blocks pause once and resume only when the
-    outermost exits. Thread-safe.
+    """Context manager that pauses other apps' media (Windows System Media Transport
+    Controls) while Wony is active. Refcounted and thread-safe: nested blocks pause
+    once and resume when the outermost exits. A no-op outside Windows.
 
-    Replaces the old volume-ducking approach. Ducking had to persistently
-    mutate per-app volume and then perfectly undo it across process kill,
-    device switches, PID reuse, etc. — every one of those needed its own
-    crash-recovery path, and it still leaked (apps left stuck at low volume
-    with no visible sign anything was wrong). Pausing mutates nothing
-    persistent: it's a command, not a setting we owe an undo for. A crash
-    mid-turn leaves media paused, which is visible and fixed with one
-    keypress — not silently stuck.
+    It pauses instead of lowering volume because a pause needs no undo: a crash
+    leaves media visibly paused, not silently quiet.
 
-    All SMTC/WinRT work happens on one dedicated `media-pause-worker` thread
-    running its own asyncio event loop, so no WinRT object crosses a thread
-    boundary. __enter__/__exit__ only schedule coroutines and return
-    immediately — no session-manager latency on the caller's hot path.
-
-    Windows-only. On any other platform every operation is a no-op (see
-    _IS_WINDOWS).
+    WinRT calls run on one worker thread with its own event loop, so no WinRT object
+    crosses threads and __enter__/__exit__ return at once.
     """
 
-    # A voice turn is several back-to-back `with pause_media():` blocks (wake
-    # ack, capture, reply) plus continuous-conversation follow-ups. Resuming
-    # between them would play/pause every session repeatedly — audible
-    # pumping. Holding the pause briefly lets the next block reuse it, so one
-    # turn pauses and resumes exactly once.
+    # A voice turn is several back-to-back pause_media() blocks. Holding the pause
+    # briefly between them stops the music pumping on and off.
     _RESUME_LINGER = 3.0
-    # Hard ceiling on how long anything may stay paused. If a turn hangs, or
-    # a refcount is somehow leaked, resume anyway — nothing can be left
-    # paused indefinitely.
+    # Resume anyway after this long, so a hung turn or a leaked refcount cannot
+    # leave media paused for good.
     _MAX_PAUSE_SECONDS = 180.0
 
     def __init__(self) -> None:
@@ -106,7 +89,7 @@ class MediaPause:
             if self._refcount == 0:
                 self._submit(self._on_exit())
 
-    # ── Loop plumbing ────────────────────────────────────────────────────
+    # Loop plumbing
 
     def _ensure_loop(self) -> None:
         with self._thread_lock:
@@ -172,7 +155,7 @@ class MediaPause:
             return
         done.wait(2.0)
 
-    # ── Loop-thread state machine ───────────────────────────────────────
+    # Loop-thread state machine
 
     async def _on_enter(self, enabled: bool) -> None:
         if self._resume_handle is not None:
@@ -224,7 +207,7 @@ class MediaPause:
         if aumids:
             await self._resume_aumids(aumids)
 
-    # ── WinRT/SMTC work ──────────────────────────────────────────────────
+    # WinRT / SMTC
 
     async def _do_pause(self) -> typing.List[str]:
         session_manager_cls, playback_status_cls = _import_smtc()

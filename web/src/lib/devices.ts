@@ -38,7 +38,7 @@ export function stateText(control: Control, locksAllowed: boolean): string {
 }
 
 /** The word for what flipping this device does next. */
-export function toggleAction(control: Control): string {
+function toggleAction(control: Control): string {
   // A lock's state is "off" while locked, so `on` means unlocked.
   if (control.domain === 'lock') return control.on ? 'lock' : 'unlock';
   if (control.domain === 'alarm_control_panel') return control.state === 'disarmed' ? 'arm' : 'disarm';

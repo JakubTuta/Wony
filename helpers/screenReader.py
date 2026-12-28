@@ -71,14 +71,8 @@ def _read_text(screenshot: np.ndarray) -> typing.List[typing.Tuple[typing.Any, s
 
 
 def _is_real_box(box: typing.Any) -> bool:
-    """True only for a box that names an actual region of the screen.
-
-    The model is told to answer [0, 0, 0, 0] when the text is not on screen.
-    A non-empty list is truthy, so a plain falsiness check passed the sentinel
-    straight through and callers clicked the top-left corner of the display and
-    reported success. A degenerate box (zero width or height) is the same
-    mistake in a less obvious form.
-    """
+    """True for a box naming a real region. The model answers [0, 0, 0, 0] for "not
+    on screen", which is truthy and would otherwise click the top-left corner."""
     if not isinstance(box, (list, tuple)) or len(box) != 4:
         return False
     try:
@@ -89,9 +83,6 @@ def _is_real_box(box: typing.Any) -> bool:
 
 
 class ScreenReader:
-    # Providers whose send_message() accepts an image. Anthropic was excluded
-    # for no reason: AI.find_text_in_screenshot goes through the provider-
-    # agnostic send_message(image=...), so it works on both.
     _VISION_PROVIDERS = ("gemini", "anthropic")
 
     @staticmethod
@@ -108,17 +99,7 @@ class ScreenReader:
         gray: bool = False,
         target: typing.Literal["main", "active", "all"] = "main",
     ) -> np.ndarray:
-        """
-        Take a screenshot of the specified display.
-
-        Args:
-            gray: Convert the screenshot to grayscale if True
-            target: Which display to capture - "main" (primary display),
-                    "active" (currently active display), or "all" (all displays)
-
-        Returns:
-            Screenshot as numpy array
-        """
+        """A screenshot of the "main", "active" or "all" displays, as an array."""
         import mss
 
         if target not in ["main", "active", "all"]:

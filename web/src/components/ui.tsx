@@ -1,13 +1,10 @@
-/* Shared skin matching design/README.md's tokens. One file so every view's
-   card, pill and switch come from the same place instead of six copies
-   drifting apart. */
+/* The card, pill, switch and button styles every view shares. */
 import type { ReactNode } from 'react';
 
 export const CARD = 'rounded-[14px] border border-border bg-surface';
-export const MUTED = 'text-muted';
+const MUTED = 'text-muted';
 
-/** Loading, failed, or nothing-to-show — the three states every panel has.
- * (CLAUDE.md: "Every ending of an operation needs something to show for it.") */
+/** Loading, failed, or nothing to show: the three states every panel has. */
 export function Resting({
   icon,
   title,
@@ -31,14 +28,6 @@ export function SectionLabel({ children }: { children: ReactNode }) {
     <h2 className="m-0 text-[13px] font-semibold uppercase tracking-[0.08em] text-label-red">
       {children}
     </h2>
-  );
-}
-
-export function MonoChip({ children }: { children: ReactNode }) {
-  return (
-    <span className="font-mono text-[11px] rounded-md bg-teal-soft text-teal px-1.5 py-1">
-      {children}
-    </span>
   );
 }
 

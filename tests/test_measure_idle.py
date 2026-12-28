@@ -1,7 +1,4 @@
-"""scripts/measure_idle.py counts what every thread does, not only the first one.
-
-Run directly: python tests/test_measure_idle.py
-"""
+"""scripts/measure_idle.py counts what every thread does, not only the first one."""
 import importlib.util
 import os
 import sys
@@ -10,7 +7,6 @@ import unittest
 from unittest import mock
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, _REPO_ROOT)
 
 
 def _load_script():
@@ -47,7 +43,3 @@ class TestThreadSwitches(unittest.TestCase):
         process = mock.Mock(pid=42)
         process.num_ctx_switches.return_value = mock.Mock(voluntary=7, involuntary=3)
         self.assertEqual(self.script._switches(process, proc=self.proc), {"": 10})
-
-
-if __name__ == "__main__":
-    unittest.main()

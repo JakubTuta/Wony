@@ -1,16 +1,9 @@
-"""Saying a job's exact name runs it without the model. That shortcut had no
-confirm gate, so saying "close computer" shut the PC down with no question.
-
-Run directly: python tests/test_shortcut_gate.py
+"""Saying a job's exact name runs it without the model, and must still pass the confirm
+gate.
 """
-import os
-import sys
 import types
 import unittest
 from unittest import mock
-
-_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, _REPO_ROOT)
 
 
 def _job(name: str):
@@ -35,9 +28,7 @@ class TestShortcutGate(unittest.TestCase):
         self.assertIsNone(self._match("power", audio=True, confirms={"power": True}))
 
     def test_a_job_whose_default_action_confirms_goes_to_the_model(self) -> None:
-        """Said bare, a job runs with its defaults. The gate only reads the
-        arguments it is given, so a default of "sleep" slipped past a set of
-        gate words that lists "sleep"."""
+        """Said bare, a job runs with its defaults, so the gate has to see those too."""
         from modules.employer import Employer
 
         def power(action: str = "sleep") -> str:
@@ -57,7 +48,3 @@ class TestShortcutGate(unittest.TestCase):
     def test_typed_exit_still_works_but_spoken_exit_asks(self) -> None:
         self.assertIsNotNone(self._match("exit", audio=False, confirms={"exit": True}))
         self.assertIsNone(self._match("exit", audio=True, confirms={"exit": True}))
-
-
-if __name__ == "__main__":
-    sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)

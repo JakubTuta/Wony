@@ -1,14 +1,11 @@
-"""Guards against reintroducing unbounded HTTP calls in modules/ and helpers/.
-
-httpx is covered too: it is a second HTTP client that bypasses helpers.net
-entirely, so the original requests-only guard did not see modules/web.py.
-Run directly: python tests/test_no_bare_http.py
+"""Every HTTP call in modules/ and helpers/ goes through helpers.net, which bounds it.
+Covers requests and httpx.
 """
 
 import glob
 import os
 import re
-import sys
+import threading
 import unittest
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -71,5 +68,23 @@ class TestNoBareHttp(unittest.TestCase):
         )
 
 
-if __name__ == "__main__":
-    sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)
+class TestKeptConnections(unittest.TestCase):
+    def test_one_session_per_thread_that_keeps_no_cookies(self) -> None:
+        import requests
+
+        from helpers import net
+
+        mine = net._session()
+        theirs: list = []
+        worker = threading.Thread(target=lambda: theirs.append(net._session()))
+        worker.start()
+        worker.join()
+        self.assertIs(net._session(), mine)
+        self.assertIsNot(theirs[0], mine)
+
+        cookie = requests.cookies.create_cookie("tracker", "1", domain="example.com")
+        request = requests.Request("GET", "https://example.com/").prepare()
+        self.assertFalse(mine.cookies.get_policy().set_ok(cookie, requests.cookies.MockRequest(request)))
+
+        net._local.used -= net._IDLE_SECONDS + 1
+        self.assertIsNot(net._session(), mine)

@@ -36,15 +36,9 @@ def _check_value(key: str, value: str) -> None:
 
 
 def update(path: str, updates: typing.Dict[str, str]) -> typing.List[str]:
-    """Set KEY=value pairs in the .env file at `path`.
-
-    A key that is only there as a commented-out placeholder is replaced in
-    place, so the file stays in the order its comments describe. Returns the
-    keys written.
-
-    Raises ValueError without writing anything if any value is unsafe to
-    quote (see _check_value) — an all-or-nothing update is simpler to reason
-    about than a file left half written.
+    """Set KEY=value pairs in the .env file at `path`; a commented-out placeholder
+    is replaced where it stands. Returns the keys written. Raises ValueError,
+    writing nothing, if any value is unsafe to quote.
     """
     for key, value in updates.items():
         _check_value(key, value)

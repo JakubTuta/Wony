@@ -3,35 +3,21 @@
 The failures this guards are all silent: a consent window popping up from a
 background poll, a scope Microsoft refuses because it was asked for by name,
 and a sign-in that expires without anyone being told.
-
-Run directly: python tests/test_microsoft_auth.py
 """
 import os
-import sys
 import unittest
 from unittest import mock
 
-_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, _REPO_ROOT)
-
-from tests.test_accounts import AccountsTestCase
 from helpers import edition
-from tests import panel_only  # noqa: E402
-
-
-def _config(modules, switches=None):
-    switches = switches or {}
-    return (
-        mock.patch("helpers.config.Config.is_module_enabled", side_effect=lambda m: m in modules),
-        mock.patch("helpers.config.Config.get", side_effect=lambda key, default=None: switches.get(key, default)),
-    )
+from tests import panel_only, patched_config
+from tests.test_accounts import AccountsTestCase
 
 
 class TestScopes(unittest.TestCase):
     def _wanted(self, modules, switches=None):
         from helpers.microsoft_auth import scopes_wanted
 
-        on, get = _config(modules, switches)
+        on, get = patched_config(modules, switches)
         with on, get:
             return set(scopes_wanted())
 
@@ -68,7 +54,7 @@ class AuthCase(AccountsTestCase):
         self.auth = microsoft_auth
         microsoft_auth._apps.clear()
         self.addCleanup(microsoft_auth._apps.clear)
-        on, get = _config({"outlook"})
+        on, get = patched_config({"outlook"})
         for patch in (on, get, mock.patch.object(microsoft_auth, "client_id", return_value="client")):
             patch.start()
             self.addCleanup(patch.stop)
@@ -186,7 +172,7 @@ class TestAvailability(unittest.TestCase):
     def test_a_missing_app_id_is_said_with_what_to_do(self) -> None:
         from helpers import microsoft_auth
 
-        on, get = _config({"outlook"})
+        on, get = patched_config({"outlook"})
         with on, get, mock.patch.object(microsoft_auth, "client_id", return_value=""):
             self.assertIn("MICROSOFT_CLIENT_ID", microsoft_auth.unavailable())
 
@@ -195,7 +181,3 @@ class TestAvailability(unittest.TestCase):
 
         with mock.patch.dict(os.environ, {"MICROSOFT_CLIENT_ID": " company-id "}):
             self.assertEqual(microsoft_auth.client_id(), "company-id")
-
-
-if __name__ == "__main__":
-    sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)

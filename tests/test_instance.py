@@ -1,8 +1,6 @@
 """Two Wony processes would each restore every timer from wony.db and fire it, so
 the entry points claim a lock first (helpers/instance.py). It has to be refused
 across processes, and it has to be gone when Wony dies without cleaning up.
-
-Run directly: python tests/test_instance.py
 """
 import ast
 import contextlib
@@ -16,7 +14,6 @@ import unittest
 from unittest import mock
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, _REPO_ROOT)
 
 _HOLDER = """
 import os, sys, time
@@ -123,7 +120,3 @@ class TestEveryEntryPointClaimsIt(unittest.TestCase):
         for node in starts_wony:
             with self.subTest(command=node.name):
                 self.assertIn("claim_or_exit", calls(node))
-
-
-if __name__ == "__main__":
-    sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)

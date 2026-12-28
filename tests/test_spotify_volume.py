@@ -1,17 +1,7 @@
-"""Spotify volume: the device it targets, and whether the change actually landed.
-
-These all failed silently before — the job returned "Volume set to 70%" while
-the write went to a device nobody was listening to, or to one that ignores
-volume entirely. Nothing but a test notices that.
-
-Run directly: python tests/test_spotify_volume.py
+"""Spotify volume goes to the device that is playing, and a change that did not land is
+not reported as done.
 """
-import os
-import sys
 import unittest
-
-_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, _REPO_ROOT)
 
 
 def _device(device_id="live-device", volume=50, name="Laptop", supports_volume=True):
@@ -60,11 +50,10 @@ class TestSpotifyVolume(unittest.TestCase):
 
         self.spotify._make_spotify_request = _write
 
-    # ── the device the write goes to ────────────────────────────────────
+    # The device the write goes to
 
     def test_relative_change_targets_the_playing_device_not_the_chosen_one(self):
-        """The regression: reading one device's level and writing it to another
-        (the one music starts on) is a 204, and nothing gets louder."""
+        """Writing one device's level to another returns 204 and changes nothing."""
         self.spotify._pick_device = lambda devices: {"id": "chosen-but-silent"}
 
         self.spotify.set_volume(direction="up")
@@ -75,7 +64,7 @@ class TestSpotifyVolume(unittest.TestCase):
         self.assertNotIn("chosen-but-silent", url)
         self.assertIn("volume_percent=60", url)
 
-    # ── writes that do not land ─────────────────────────────────────────
+    # Writes that do not land
 
     def test_device_that_ignores_volume_is_reported_not_claimed_as_done(self):
         self.device = _device(name="Kitchen speaker", supports_volume=False)
@@ -104,7 +93,7 @@ class TestSpotifyVolume(unittest.TestCase):
         self.assertEqual(self.writes, [])
         self.assertIn("Nothing is playing", result)
 
-    # ── reporting the current volume ────────────────────────────────────
+    # Reporting the current volume
 
     def test_get_is_spoken_even_though_the_job_is_muted(self):
         """set_volume is mute=True because a volume change is audible on its own.
@@ -156,7 +145,3 @@ class TestSpotifyNetworkErrors(unittest.TestCase):
         error = self._request_that_raises(requests.exceptions.ReadTimeout("Read timed out."))
         self.assertIn("didn't respond in time", str(error))
         self.assertNotIn("HTTPSConnectionPool", str(error))
-
-
-if __name__ == "__main__":
-    unittest.main(verbosity=2)

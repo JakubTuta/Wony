@@ -1,10 +1,6 @@
 """The autostart task definition is XML: a name with an & in it must not break it."""
-import os
-import sys
 import unittest
 import xml.etree.ElementTree as ET
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
 class TestTaskXml(unittest.TestCase):
@@ -19,7 +15,3 @@ class TestTaskXml(unittest.TestCase):
         self.assertEqual(root.find(".//t:WorkingDirectory", ns).text, r"C:\R&D <tools>")
         self.assertEqual(root.find(".//t:Principal/t:UserId", ns).text, "Ann & Bob")
         self.assertEqual(root.find(".//t:Arguments", ns).text, r'"C:\R&D <tools>\wony.py" tray')
-
-
-if __name__ == "__main__":
-    unittest.main()

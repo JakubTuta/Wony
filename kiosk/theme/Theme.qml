@@ -16,7 +16,7 @@ QtObject {
     readonly property color accent: "#f4928b"
     readonly property color accentInk: "#34110f"
     readonly property color scrim: Qt.rgba(5 / 255, 18 / 255, 20 / 255, 0.72)
-    // Used only by Settings and Accounts, which the design leaves unstyled.
+    // Used only by Settings and Accounts.
     readonly property color warn: "#e3b562"
     readonly property color danger: "#ef6f66"
 

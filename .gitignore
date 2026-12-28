@@ -1,65 +1,50 @@
+# Python
 __pycache__/
-credentials/
-cache.json
 venv/
+.coverage
+htmlcov/
+.pytest_cache/
+
+# Secrets, settings and what Wony writes while it runs
 .env
+*.local
+credentials/
 config.yaml
 config.yaml.bak
+cache.json
+*.db
+*.db-wal
+*.db-shm
+logs/
+*.log
+screenshots/
+# Sound kept of meetings (helpers/meetings.py)
+wony-meetings/
 .wony_setup
 .wony_lock
 .wony_version
 .wony_files
+.wony_server
 # Panel: what the display looked like before ./wony.sh autostart install, to undo it.
 .wony_autostart.json
-screenshots/
-logs/
-.vscode/
-*.db
-*.db-wal
-*.db-shm
-# Sound kept of meetings (helpers/meetings.py)
-wony-meetings/
+
+# Models and training output
 *.onnx
 *.tflite
 models/*.bin
-
 training/*
 !training/train_hey_wony.ipynb
 !training/train_hey_wony.sh
 !training/record_wake_word.py
-web/node_modules/
-web/dist/
-web/.vscode/
 
-# WEB
-# Logs
-logs
-*.log
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-pnpm-debug.log*
-lerna-debug.log*
+# Web page
+node_modules/
+dist/
 
-node_modules
-dist
-dist-ssr
-*.local
-
-.pytest_cache/
-.coverage
-htmlcov/
-
-# Editor directories and files
-.vscode/*
-!.vscode/extensions.json
-.idea
+# Editors
+.vscode/
+.idea/
 .DS_Store
-*.suo
-*.ntvs*
-*.njsproj
-*.sln
 *.sw?
 
 CLAUDE.md
-.wony_server

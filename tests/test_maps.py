@@ -2,17 +2,12 @@
 set — but Google bills past a free monthly allowance, so Wony must count its
 own requests and switch back before that allowance runs out. No network here:
 every server answer is recorded.
-
-Run directly: python tests/test_maps.py
 """
 import os
-import sys
-import tempfile
 import unittest
 from unittest import mock
 
-_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, _REPO_ROOT)
+from tests import fresh_database
 
 _HERE = (50.0619, 19.9369)  # Kraków main square
 
@@ -41,12 +36,7 @@ class _Response:
 
 class MapsTestCase(unittest.TestCase):
     def setUp(self) -> None:
-        import helpers.memory_db as db
-
-        self._tmpdir = tempfile.TemporaryDirectory()
-        self._real_db_file = db._DB_FILE
-        db.close()
-        db._DB_FILE = os.path.join(self._tmpdir.name, "test.db")
+        fresh_database(self.addCleanup)
         from helpers.location import Place
 
         for target, value in (
@@ -57,13 +47,6 @@ class MapsTestCase(unittest.TestCase):
             patcher = mock.patch(target, return_value=value)
             patcher.start()
             self.addCleanup(patcher.stop)
-
-    def tearDown(self) -> None:
-        import helpers.memory_db as db
-
-        db.close()
-        db._DB_FILE = self._real_db_file
-        self._tmpdir.cleanup()
 
 
 class TestOpenStreetMap(MapsTestCase):
@@ -191,7 +174,3 @@ class TestLocationOrder(unittest.TestCase):
         self.assertEqual(self._here(coarse, home=False, internet=True), "windows")
         self.assertEqual(self._here(None, home=False, internet=True), "internet")
         self.assertIsNone(self._here(None, home=False, internet=False))
-
-
-if __name__ == "__main__":
-    sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)

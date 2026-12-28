@@ -1,14 +1,11 @@
 """wony.sh finds a Python so the person at the device does not have to know
 whether this one calls it `python` or `python3`, and says what to install when
 there is none. Raspberry Pi OS ships only python3.
-
-Run directly: python tests/test_launcher.py
 """
 import os
 import shutil
 import stat
 import subprocess
-import sys
 import tempfile
 import unittest
 
@@ -89,7 +86,3 @@ class TestLauncher(unittest.TestCase):
         self._stub(self.bin, "python", _OLD % "python")
         self._stub(self.bin, "python3", _NEW % "python3")
         self.assertEqual(self._run().stdout.strip(), "python3 wony.py")
-
-
-if __name__ == "__main__":
-    sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)

@@ -1,11 +1,9 @@
 """Shutting down waits in Wony, so Windows is never told to force apps closed."""
-import os
 import sys
 import unittest
 from unittest import mock
-from tests import pc_only
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from tests import pc_only
 
 
 @unittest.skipUnless(sys.platform == "win32", "power control is Windows only")
@@ -30,7 +28,3 @@ class TestShutdown(unittest.TestCase):
             self.assertEqual(
                 self.basics.power("cancel"), "Nothing is waiting to shut down or restart.")
         now.assert_not_called()
-
-
-if __name__ == "__main__":
-    unittest.main()

@@ -14,11 +14,8 @@ _last_used: float = 0.0
 
 
 def _load_whisper(model_size: str, device: str, compute_type: str) -> typing.Any:
-    """Load a faster-whisper model, fully offline if already cached (see
-    scripts/download_whisper.py — setup.py runs it for the Voice I/O feature).
-    Falls back to a normal (network-capable) load only when the model isn't
-    cached yet, so upgrading from an older setup doesn't break — it just
-    downloads once here instead of failing."""
+    """Load a faster-whisper model from the cache, downloading it only if missing
+    (setup.py runs scripts/download_whisper.py for that)."""
     from faster_whisper import WhisperModel
 
     try:
@@ -99,16 +96,10 @@ _MAX_NO_SPEECH_PROB = 0.6
 
 
 def _drop_hallucinations(segments: typing.Iterable[typing.Any], max_no_speech: float) -> str:
-    """Join the segments Whisper is actually confident about.
-
-    Whisper answers near-silence with fluent filler — "Thank you.", "I'm going
-    to be…" — not with an empty string, and it reports those with a high
-    no_speech_prob while still being *lexically* confident (a good avg_logprob).
-    faster-whisper's built-in no_speech_threshold only skips a segment when both
-    signals agree it's bad, so exactly this case survives it. Rejecting on
-    either signal alone is what stops a stray VAD trip from becoming a spoken
-    command and, with continuous conversation on, a conversation with itself.
-    """
+    """Join the segments Whisper is confident about. It answers near-silence with
+    fluent filler ("Thank you.") that has a high no_speech_prob but a good
+    avg_logprob, which faster-whisper's own threshold lets through, so either
+    signal alone rejects."""
     kept: typing.List[str] = []
     dropped: typing.List[str] = []
     for seg in segments:
@@ -132,14 +123,8 @@ def _drop_hallucinations(segments: typing.Iterable[typing.Any], max_no_speech: f
 
 
 def transcribe(audio: typing.Any) -> str:
-    """Transcribe a 16 kHz mono float32 array. Single entry point for STT.
-
-    Holds _model_lock for the whole transcription (so the idle sweeper can
-    never unload the model mid-use) and refreshes the idle clock, and applies
-    the same hallucination gate every caller needs — a second, lock-free copy
-    of this in the web layer raced the voice path and let an actively-used
-    model be swept out from under it.
-    """
+    """Transcribe 16 kHz mono float32: the one entry point for STT. Holds
+    _model_lock throughout, so the idle sweeper cannot unload the model mid-use."""
     global _last_used
     with _model_lock:
         model = _get_model()

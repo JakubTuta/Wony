@@ -1,15 +1,8 @@
 """Outlook Calendar through a fake Microsoft Graph: times converted from UTC
 to the user's clock, what blocks time, repeating events, and answers.
-
-Run directly: python tests/test_calendar_microsoft.py
 """
-import os
-import sys
-import unittest
 from datetime import datetime, timedelta, timezone
 from unittest import mock
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from tests.graph_fake import GraphCase
 
@@ -161,7 +154,3 @@ class TestFreeTimeAcrossProviders(CalendarCase):
         self.assertIn("BUSY", out)
         self.assertIn("me: busy — 15:00–16:00", out)
         self.assertEqual(self.graph.to("POST", "getSchedule"), [])
-
-
-if __name__ == "__main__":
-    sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)

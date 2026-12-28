@@ -2,16 +2,10 @@
 can reach the server could open /api/ws, read every turn and send chat messages
 — or post to the password-less API. helpers/local_only.py is the one check both
 the web page and the wall panel use.
-
-Run directly: python tests/test_local_only.py
 """
-import os
-import sys
 import unittest
 
-_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, _REPO_ROOT)
-from tests import panel_only  # noqa: E402
+from tests import panel_only
 
 
 def _scope(host: str, origin: str = "", **headers: str) -> dict:
@@ -28,44 +22,37 @@ class TestLocalOnly(unittest.TestCase):
 
         return local_only.allowed(scope, local_only.LOOPBACK_NAMES if hosts == "loopback" else hosts)
 
-    def test_another_website_is_refused(self) -> None:
+    def test_other_sites_are_refused(self) -> None:
         self.assertFalse(self._allowed(_scope("localhost:8000", "https://evil.example")))
         self.assertFalse(self._allowed(_scope("localhost:8000", "http://evil.example:8000")))
         self.assertFalse(self._allowed(_scope("localhost:8000", "null")))
 
-    def test_a_non_browser_client_sends_no_origin_and_is_allowed(self) -> None:
-        self.assertTrue(self._allowed(_scope("127.0.0.1:8000")))
-
-    def test_a_rebound_host_name_is_refused(self) -> None:
         self.assertFalse(self._allowed(_scope("evil.example:8000", "http://evil.example:8000")))
         self.assertFalse(self._allowed(_scope("evil.example:8000")))
 
-    def test_cross_site_fetch_metadata_is_refused_even_with_the_servers_own_origin(self) -> None:
         for site in ("cross-site", "same-site"):
             with self.subTest(site=site):
                 scope = _scope("localhost:8000", "http://localhost:8000", sec_fetch_site=site)
                 self.assertFalse(self._allowed(scope))
 
-    def test_a_screen_on_another_machine_works_when_that_host_is_served(self) -> None:
+        self.assertFalse(self._allowed(_scope("127.0.0.1:9000", "http://127.0.0.1:9001")))
+        self.assertFalse(self._allowed(_scope("localhost:8000", "https://localhost:8000")))
+
+        # A page served from a dev server on another port is another site.
+        self.assertFalse(self._allowed(_scope("127.0.0.1:9000", "http://localhost:5173")))
+
+    def test_served_hosts_and_non_browsers_are_allowed(self) -> None:
+        self.assertTrue(self._allowed(_scope("127.0.0.1:8000")))
+
         served = ("127.0.0.1", "localhost", "192.168.1.20")
         self.assertTrue(self._allowed(_scope("192.168.1.20:8000", "http://192.168.1.20:8000"), served))
         self.assertFalse(self._allowed(_scope("192.168.1.99:8000", "http://192.168.1.99:8000"), served))
 
-    def test_bound_to_every_interface_still_checks_the_origin(self) -> None:
         self.assertTrue(self._allowed(_scope("10.0.0.5:8000", "http://10.0.0.5:8000"), None))
         self.assertFalse(self._allowed(_scope("10.0.0.5:8000", "http://evil.example"), None))
 
-    def test_an_ipv6_host_is_read_as_a_host_not_cut_at_a_colon(self) -> None:
         self.assertFalse(self._allowed(_scope("[::1]:8000", "http://[::1]:8000")))
         self.assertTrue(self._allowed(_scope("[::1]:8000", "http://[::1]:8000"), ("::1",)))
-
-    def test_a_different_port_or_scheme_is_a_different_site(self) -> None:
-        self.assertFalse(self._allowed(_scope("127.0.0.1:9000", "http://127.0.0.1:9001")))
-        self.assertFalse(self._allowed(_scope("localhost:8000", "https://localhost:8000")))
-
-    def test_the_dev_server_origin_is_not_special(self) -> None:
-        """A page served from a dev server on another port is another site."""
-        self.assertFalse(self._allowed(_scope("127.0.0.1:9000", "http://localhost:5173")))
 
 
 class TestServedHosts(unittest.TestCase):
@@ -86,15 +73,9 @@ class TestServedHosts(unittest.TestCase):
         self.assertEqual(set(self._hosts("127.0.0.1")), {"127.0.0.1", "localhost"})
 
     @panel_only
-    def test_a_configured_address_is_served_as_well(self) -> None:
+    def test_a_configured_or_wildcard_address_is_served_too(self) -> None:
         self.assertIn("192.168.1.20", self._hosts("192.168.1.20"))
         self.assertIn("localhost", self._hosts("192.168.1.20"))
 
-    @panel_only
-    def test_every_interface_means_any_host_name(self) -> None:
         self.assertIsNone(self._hosts("0.0.0.0"))
         self.assertIsNone(self._hosts("::"))
-
-
-if __name__ == "__main__":
-    sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)

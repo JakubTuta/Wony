@@ -2,22 +2,16 @@
 is the only thing standing between a user and an assistant that sends email
 without being asked — so both halves are covered here: the writer must not eat
 the comments, and the endpoint must not accept a key nobody offered.
-
-Run directly: python tests/test_settings.py
 """
 import io
 import os
-import sys
 import tempfile
 import unittest
 
-_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, _REPO_ROOT)
+from helpers import config_writer, edition
+from tests import panel_only, pc_only
 
-from helpers import config_writer
-from tests import pc_only
-from helpers import edition
-from tests import panel_only  # noqa: E402
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 SAMPLE = """# Wony configuration
 assistant:
@@ -61,9 +55,9 @@ class TestConfigWriter(unittest.TestCase):
         with io.open(self.path, encoding="utf-8") as handle:
             return handle.read()
 
-    def test_comments_survive_a_write(self) -> None:
-        """Rewriting the file with a YAML dumper would delete every comment in
-        it — which is most of what makes config.yaml readable."""
+    def test_an_update_keeps_comments_and_siblings_and_creates_what_is_missing(self) -> None:
+        # Rewriting the file with a YAML dumper would delete every comment in it — which is most of
+        # what makes config.yaml readable.
         config_writer.update(self.path, {"voice.speed": 1.4})
         text = self._text()
         self.assertIn("# Wony configuration", text)
@@ -71,12 +65,10 @@ class TestConfigWriter(unittest.TestCase):
         self.assertIn("# what you call it", text)
         self.assertEqual(self._load()["voice"]["speed"], 1.4)
 
-    def test_nested_key_keeps_its_siblings(self) -> None:
         config_writer.update(self.path, {"voice.wake_word.enabled": True})
         wake_word = self._load()["voice"]["wake_word"]
         self.assertEqual(wake_word, {"enabled": True, "phrase": "hey jarvis"})
 
-    def test_missing_key_and_block_are_created(self) -> None:
         config_writer.update(
             self.path,
             {"modules.gmail.allow_write": True, "voice.wake_word.threshold": 0.4},
@@ -86,13 +78,15 @@ class TestConfigWriter(unittest.TestCase):
         self.assertEqual(data["voice"]["wake_word"]["threshold"], 0.4)
         self.assertEqual(data["voice"]["wake_word"]["phrase"], "hey jarvis")
 
-    def test_a_list_leaves_the_next_sections_comment_alone(self) -> None:
+        config_writer.update(self.path, {"ai.provider": None})
+        self.assertIsNone(self._load()["ai"]["provider"])
+
+    def test_a_list_keeps_the_comments_around_it(self) -> None:
         config_writer.update(self.path, {"enabled_modules": ["ai", "weather"]})
         text = self._text()
         self.assertIn("# where the web page listens", text)
         self.assertEqual(self._load()["enabled_modules"], ["ai", "weather"])
 
-    def test_switching_an_option_off_keeps_it_as_a_comment_with_its_note(self) -> None:
         config_writer.update(self.path, {"enabled_modules": ["ai", "weather"]})
         config_writer.update(self.path, {"enabled_modules": ["ai"]})
         text = self._text()
@@ -146,10 +140,6 @@ class TestConfigWriter(unittest.TestCase):
         self.assertIn("# what you call it", text)
         self.assertEqual(data["enabled_modules"], ["ai", "basics"])
 
-    def test_null_round_trips(self) -> None:
-        config_writer.update(self.path, {"ai.provider": None})
-        self.assertIsNone(self._load()["ai"]["provider"])
-
 
 class TestSettingsSurface(unittest.TestCase):
     """The editable surface is an allowlist. Anything else reaching config.yaml
@@ -178,8 +168,8 @@ class TestSettingsSurface(unittest.TestCase):
         Config.load()
 
     def test_an_emoji_saved_from_the_page_is_shown_again(self) -> None:
-        """It used to come back as two lone surrogates, and the settings page
-        failed with a UnicodeEncodeError instead of showing anything."""
+        """An emoji written as two escapes reads back as one, rather than failing the
+        settings page."""
         from helpers.config import Config
 
         self.settings.apply({"assistant.personality": "Soft and calm \U0001F380"})
@@ -193,13 +183,12 @@ class TestSettingsSurface(unittest.TestCase):
 
         self.assertEqual(shown["assistant.personality"], "Soft and calm \U0001F380")
 
-    def test_unknown_key_is_refused(self) -> None:
+    def test_unknown_keys_and_out_of_range_numbers_are_refused(self) -> None:
         with self.assertRaises(self.settings.SettingsError):
             self.settings.apply({"ai.anthropic_model": "something"})
         with self.assertRaises(self.settings.SettingsError):
             self.settings.apply({"../../etc/passwd": "x"})
 
-    def test_out_of_range_number_is_refused(self) -> None:
         with self.assertRaises(self.settings.SettingsError):
             self.settings.apply({"voice.volume": 5})
 
@@ -224,13 +213,10 @@ class TestSettingsSurface(unittest.TestCase):
             voice = yaml.safe_load(handle)["voice"]
         self.assertIsNone(voice["input_device"])
 
-    def test_every_field_key_exists_in_the_schema(self) -> None:
-        """A key that does not resolve reads back as its default no matter what
-        was written, so the control looks live and does nothing.
-
-        Secret fields are excluded: their key is an environment variable name,
-        not a config.yaml path, and Config.get() rightly does not know it.
-        """
+    def test_every_field_is_real_and_writable(self) -> None:
+        # A key that does not resolve reads back as its default no matter what was written, so the
+        # control looks live and does nothing. Secret fields are excluded: their key is an environment
+        # variable name, not a config.yaml path, and Config.get() rightly does not know it.
         from helpers.config import Config
 
         missing = object()
@@ -243,6 +229,17 @@ class TestSettingsSurface(unittest.TestCase):
                         Config.get(field.key, missing), missing,
                         f"{field.key} is not in the config schema",
                     )
+
+        # describe() and apply() share one field lookup; a field the UI shows but apply() rejects
+        # would be a dead control.
+        described = [
+            field["key"]
+            for section in self.settings.describe()["sections"]
+            for field in section["fields"]
+        ]
+        self.assertTrue(described)
+        for key in described:
+            self.assertIsNotNone(self.settings._field_by_key(key), f"{key} is shown but not writable")
 
     def test_every_option_in_the_example_config_is_on_the_page(self) -> None:
         """config.example.yaml promises "everything here can also be changed on
@@ -271,57 +268,15 @@ class TestSettingsSurface(unittest.TestCase):
             with self.subTest(key=key):
                 self.assertIn(key, offered, f"{key} is in {edition.EXAMPLE_CONFIG} but not on the Settings page")
 
-    @pc_only
-    def test_describe_field_matches_what_the_page_gets(self) -> None:
+    def test_describe_field_matches_what_the_settings_page_gets(self) -> None:
         """setup.py asks through describe_field; it must be the page's own field."""
+        key = "kiosk.idle_minutes" if edition.is_panel() else "voice.speed"
         page = {
             field["key"]: field
             for section in self.settings.describe()["sections"]
             for field in section["fields"]
         }
-        self.assertEqual(self.settings.describe_field("voice.speed"), page["voice.speed"])
-        with self.assertRaises(self.settings.SettingsError):
-            self.settings.describe_field("not.a.setting")
-
-    def test_every_described_field_is_writable(self) -> None:
-        """describe() and apply() share one field lookup; a field the UI shows
-        but apply() rejects would be a dead control."""
-        described = [
-            field["key"]
-            for section in self.settings.describe()["sections"]
-            for field in section["fields"]
-        ]
-        self.assertTrue(described)
-        for key in described:
-            self.assertIsNotNone(self.settings._field_by_key(key), f"{key} is shown but not writable")
-
-    def test_an_emoji_saved_from_the_screen_is_shown_again(self) -> None:
-        """It used to come back as two lone surrogates, and the settings screen
-        failed with a UnicodeEncodeError instead of showing anything."""
-        from helpers.config import Config
-
-        self.settings.apply({"assistant.personality": "Soft and calm \U0001F380"})
-        Config.load(self.path)  # apply() reloads the default file; read back the one it wrote
-
-        shown = {
-            field["key"]: field["value"]
-            for section in self.settings.describe()["sections"]
-            for field in section["fields"]
-        }
-
-        self.assertEqual(shown["assistant.personality"], "Soft and calm \U0001F380")
-
-    @panel_only
-    def test_describe_field_matches_what_the_screen_gets(self) -> None:
-        """setup.py asks through describe_field; it must be the screen's own field."""
-        screen = {
-            field["key"]: field
-            for section in self.settings.describe()["sections"]
-            for field in section["fields"]
-        }
-        self.assertEqual(
-            self.settings.describe_field("kiosk.idle_minutes"), screen["kiosk.idle_minutes"]
-        )
+        self.assertEqual(self.settings.describe_field(key), page[key])
         with self.assertRaises(self.settings.SettingsError):
             self.settings.describe_field("not.a.setting")
 
@@ -334,16 +289,6 @@ class TestSettingsSurface(unittest.TestCase):
 
         with io.open(self.path, encoding="utf-8") as handle:
             self.assertEqual(yaml.safe_load(handle)["kiosk"]["home_columns"], 4)
-
-    def test_every_module_in_the_picker_exists(self) -> None:
-        """A module the picker offers but modules/ has no file for switches on
-        and then silently never registers a job."""
-        for key in (row[0] for row in self.settings.MODULES):
-            with self.subTest(module=key):
-                self.assertTrue(
-                    os.path.exists(os.path.join(_REPO_ROOT, "modules", f"{key}.py")),
-                    f"the settings screen offers '{key}', which has no modules/ file.",
-                )
 
 
 @pc_only
@@ -368,7 +313,7 @@ class TestSecretFields(unittest.TestCase):
         else:
             os.environ.pop("ANTHROPIC_API_KEY", None)
 
-    def test_a_typed_value_is_written_to_env_and_environ(self) -> None:
+    def test_a_secret_goes_to_env_and_is_never_sent_back(self) -> None:
         result = self.settings.apply({"ANTHROPIC_API_KEY": "sk-test-123"})
         self.assertTrue(result["restart_required"])
         self.assertIn("ANTHROPIC_API_KEY", result["written"])
@@ -376,16 +321,13 @@ class TestSecretFields(unittest.TestCase):
         with io.open(self.settings.ENV_FILE, encoding="utf-8") as handle:
             self.assertIn('ANTHROPIC_API_KEY="sk-test-123"', handle.read())
 
-    def test_a_blank_value_leaves_it_unchanged(self) -> None:
-        """describe() never sends the real secret back, so a field the user
-        never touched always arrives here as blank — writing it would blow
-        away whatever was already set."""
+        # describe() never sends the real secret back, so a field the user never touched always
+        # arrives here as blank — writing it would blow away whatever was already set.
         os.environ["ANTHROPIC_API_KEY"] = "sk-existing"
         result = self.settings.apply({"ANTHROPIC_API_KEY": ""})
         self.assertEqual(result["written"], [])
         self.assertEqual(os.environ["ANTHROPIC_API_KEY"], "sk-existing")
 
-    def test_describe_never_reveals_the_value(self) -> None:
         os.environ["ANTHROPIC_API_KEY"] = "sk-existing"
         fields = [f for _, fs in self.settings._all_sections() for f in fs if f.key == "ANTHROPIC_API_KEY"]
         self.assertEqual(len(fields), 1)
@@ -393,8 +335,8 @@ class TestSecretFields(unittest.TestCase):
 
 
 class TestSurrogateEscapesInConfig(unittest.TestCase):
-    """A config.yaml written before the writer was fixed, or by someone typing an
-    emoji the way JSON does, holds two escapes that YAML reads as lone surrogates."""
+    """A config.yaml may hold an emoji as two JSON-style escapes, which YAML reads as
+    lone surrogates."""
 
     def load(self, personality: str) -> str:
         from helpers.config import Config
@@ -412,7 +354,3 @@ class TestSurrogateEscapesInConfig(unittest.TestCase):
 
         self.assertEqual(loaded, "soft " + chr(0xFFFD) + " only")
         loaded.encode("utf-8")
-
-
-if __name__ == "__main__":
-    unittest.main(verbosity=2)

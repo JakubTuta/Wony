@@ -69,7 +69,7 @@ def find(which: str = "") -> typing.Optional[typing.Dict]:
     return next((m for m in reversed(rows) if needle in m["title"].lower()), None)
 
 
-# ------------------------------------------------------------------ recording
+# Recording
 
 
 def start() -> str:
@@ -160,7 +160,7 @@ def _event_now() -> typing.Dict[str, typing.Any]:
     return {}
 
 
-# ------------------------------------------------------------------ writing the notes
+# Writing the notes
 
 
 def kick() -> None:
@@ -369,7 +369,7 @@ def _tell(meeting: typing.Dict) -> None:
     notify(said, source="meetings", untrusted=True, private=private)
 
 
-# ------------------------------------------------------------------ afterwards
+# Afterwards
 
 
 def redo(meeting_id: int) -> str:

@@ -43,8 +43,7 @@ def allowed(scope: dict, hosts: typing.Optional[typing.Collection[str]]) -> bool
     host = headers.get("host", "")
     if hosts is not None and _hostname(host) not in hosts:
         return False
-    # Belt and suspenders alongside the Origin check: a fetch() a site makes to
-    # this server is neither same-origin nor absent, whatever Origin it sends.
+    # A site's fetch() is refused by Sec-Fetch-Site too, whatever Origin it sends.
     if headers.get("sec-fetch-site") in ("cross-site", "same-site"):
         return False
     return allowed_origin(headers.get("origin"), host, hosts)

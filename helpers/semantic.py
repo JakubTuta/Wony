@@ -1,14 +1,7 @@
-"""
-Semantic memory: local embeddings for long-term cross-session recall.
-
-Uses fastembed with BAAI/bge-small-en-v1.5 (384-dim, ~30 MB, ONNX, no API key).
-All data lives in the existing wony.db embeddings table — no second store.
-
-Design:
-  - Embeddings are stored as packed float32 BLOBs (struct.pack).
-  - Retrieval is brute-force cosine similarity in numpy (fast enough for <100k rows).
-  - Embedding calls from conversation/profile are fire-and-forget daemon threads
-    so they never block the response path.
+"""Semantic memory: local embeddings (bge-small via fastembed) for recall across
+sessions, stored in wony.db as packed float32 and searched by brute-force cosine,
+which is fast enough below 100k rows. Embedding runs on daemon threads so it
+never blocks the reply.
 """
 import struct
 import threading
@@ -164,7 +157,7 @@ def retrieve(
     ]
 
 
-# ------------------------------------------------------------------ store helpers
+# Store helpers
 
 
 def _fire(fn: typing.Callable, *args: typing.Any) -> None:
@@ -220,13 +213,9 @@ def remove_fact(key: str) -> None:
 
 
 def chunk_text(text: str) -> typing.List[str]:
-    """Split a document into overlapping chunks on paragraph/sentence boundaries.
-
-    Chunks exist because bge-small only embeds the first `_CHUNK_CHARS` of what
-    it is given: storing a whole document as one row meant a 50-page PDF was
-    searchable by its first page and nothing else. The overlap keeps a fact that
-    straddles a boundary retrievable from both sides.
-    """
+    """Split a document into overlapping chunks at paragraph or sentence breaks.
+    bge-small embeds only the first _CHUNK_CHARS of a text, and the overlap keeps a
+    fact on a boundary findable from both sides."""
     text = text.strip()
     if not text:
         return []

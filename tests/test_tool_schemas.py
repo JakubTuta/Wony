@@ -1,29 +1,17 @@
-"""Every registered job must produce a tool schema the model can actually use.
-
-The docstring `Args:` parser silently degraded once already: its lookahead could
-not match across the `(str)` in `date (str):`, so the whole Args block collapsed
-into the first parameter's description and every later parameter shipped as
-"No description available". Nothing failed — the schemas were just quietly wrong
-on every multi-parameter job.
-
-Run directly: python tests/test_tool_schemas.py
+"""Every registered job must produce a tool schema the model can use. A broken `Args:`
+parse fails nothing, it only ships wrong descriptions.
 """
 import inspect
 import os
 import re
-import sys
+import typing
 import unittest
 
+from tests import panel_only
+
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, _REPO_ROOT)
-
 _NO_DESC = "No description available"
-
 _DOCUMENTED_ARG = re.compile(r"^[ \t]*(\w+)[ \t]*\([^)]*\)[ \t]*:", re.MULTILINE)
-
-
-import typing
-from tests import panel_only  # noqa: E402
 
 
 def _load_jobs() -> dict:
@@ -42,12 +30,9 @@ class TestToolSchemas(unittest.TestCase):
         cls.jobs = _load_jobs()
 
     def test_every_job_is_wrapped_by_capture_response(self) -> None:
-        """@register_job registers whatever callable sits directly beneath it.
-        Written the other way round — @capture_response on the outside — the
-        registry keeps the *raw* function, so that job silently loses error
-        capture, logging and tool-outcome recording. A whole module's jobs shipped
-        like that once. `_quiet_success` is the marker capture_response leaves behind.
-        """
+        """@register_job registers the callable directly beneath it, so
+        @capture_response must sit under it or the job loses error capture, logging and
+        outcome recording. `_quiet_success` is the marker capture_response leaves."""
         from helpers.registry import ServiceRegistry
 
         # exit() ends in SystemExit, which is a BaseException and so escapes
@@ -119,7 +104,6 @@ class TestToolSchemas(unittest.TestCase):
         web UI can render a select instead of a free-text box, and the default
         value must be one of the declared choices. "" is the not-provided
         sentinel and is left out of the enum (Gemini rejects it there)."""
-        import typing
 
         from helpers.tools import _parse_signature
 
@@ -164,7 +148,6 @@ class TestToolSchemas(unittest.TestCase):
         only holds when `action` is a Literal, because validate_args then
         rejects every other spelling: with a plain str the model can pass a
         synonym the job understands and the gate does not list."""
-        import typing
 
         from helpers.registry import ServiceRegistry
         from helpers.tools import _literal_values
@@ -207,9 +190,8 @@ class TestToolSchemas(unittest.TestCase):
                 self.assertEqual(ollama_schema["function"]["name"], func.__name__)
 
     def test_schema_follows_the_live_client_not_the_config(self) -> None:
-        """Switching provider in Settings reloads the config at once, but the
-        client stays until a restart — and a Gemini-shaped tool list sent to
-        Claude failed every turn in between."""
+        """Switching provider reloads the config at once but keeps the client until a
+        restart, so the tool list must match the client."""
         from unittest import mock
 
         import anthropic
@@ -235,7 +217,3 @@ class TestToolSchemas(unittest.TestCase):
         for word in ("shutdown", "restart", "sleep", "wake"):
             with self.subTest(word=word):
                 self.assertIsNone(validate_args(power, {"action": word}))
-
-
-if __name__ == "__main__":
-    sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)

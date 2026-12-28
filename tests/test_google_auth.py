@@ -3,38 +3,24 @@
 The failures this guards are all silent: a write scope granted while the
 switch is off, a consent window popping up from a background poll, and old
 per-service token files that never get cleaned up.
-
-Run directly: python tests/test_google_auth.py
 """
 import json
 import os
-import sys
 import tempfile
 import unittest
 from unittest import mock
-from helpers import edition
 
-_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, _REPO_ROOT)
-from tests import panel_only  # noqa: E402
+from helpers import edition
+from tests import panel_only, patched_config
 
 _API = "https://www.googleapis.com/auth/"
-
-
-def _config(modules, switches=None):
-    """Patch Config so `modules` are on and `switches` (dotted key -> bool) set."""
-    switches = switches or {}
-    return (
-        mock.patch("helpers.config.Config.is_module_enabled", side_effect=lambda m: m in modules),
-        mock.patch("helpers.config.Config.get", side_effect=lambda key, default=None: switches.get(key, default)),
-    )
 
 
 class TestScopes(unittest.TestCase):
     def _wanted(self, modules, switches=None):
         from helpers.google_auth import scopes_wanted
 
-        on, get = _config(modules, switches)
+        on, get = patched_config(modules, switches)
         with on, get:
             return set(scopes_wanted())
 
@@ -91,7 +77,7 @@ class TestNoSurpriseBrowser(AccountsTestCase):
         from helpers.accounts import Accounts
 
         Accounts.add_account("work")
-        on, get = _config({"gmail"})
+        on, get = patched_config({"gmail"})
         with on, get, mock.patch("google_auth_oauthlib.flow.InstalledAppFlow.from_client_secrets_file") as flow:
             with self.assertRaises(google_auth.SignInNeeded) as raised:
                 google_auth.credentials("work")
@@ -104,7 +90,7 @@ class TestNoSurpriseBrowser(AccountsTestCase):
         from helpers.turn_context import user_request
 
         Accounts.add_account("work")
-        on, get = _config({"gmail"})
+        on, get = patched_config({"gmail"})
         with on, get, user_request("check my mail", at_machine=False), \
                 mock.patch("google_auth_oauthlib.flow.InstalledAppFlow.from_client_secrets_file") as flow:
             with self.assertRaises(google_auth.SignInNeeded) as raised:
@@ -118,7 +104,7 @@ class TestNoSurpriseBrowser(AccountsTestCase):
         from helpers.turn_context import user_request
 
         Accounts.add_account("work")
-        on, get = _config({"gmail"})
+        on, get = patched_config({"gmail"})
         fake_creds = mock.Mock(scopes=[], to_json=lambda: "{}")
         with on, get, user_request("check my mail"), \
                 mock.patch("os.path.exists", return_value=True), \
@@ -141,7 +127,7 @@ class TestNoSurpriseBrowser(AccountsTestCase):
         from helpers.turn_context import user_request
 
         Accounts.add_account("work")
-        on, get = _config({"gmail"})
+        on, get = patched_config({"gmail"})
         with on, get, user_request("check my mail", at_machine=False), \
                 mock.patch("google_auth_oauthlib.flow.InstalledAppFlow.from_client_secrets_file") as flow:
             with self.assertRaises(google_auth.SignInNeeded) as raised:
@@ -159,7 +145,7 @@ class TestNoSurpriseBrowser(AccountsTestCase):
         from modules.accounts import AccountsService
 
         Accounts.add_account("work")
-        on, get = _config({"gmail"})
+        on, get = patched_config({"gmail"})
         with on, get, mock.patch.object(google_auth, "sign_in") as sign_in:
             with user_request("sign in to work", at_machine=False):
                 text = AccountsService()._authorize("work")
@@ -206,7 +192,3 @@ class TestClientIsKept(AccountsTestCase):
         worker.join()
         self.assertIs(api.users().getProfile(userId="me").http, mine)
         self.assertIsNot(theirs[0], mine)
-
-
-if __name__ == "__main__":
-    sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)

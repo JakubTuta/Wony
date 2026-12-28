@@ -86,7 +86,7 @@ class Reading(typing.NamedTuple):
     seen: str = ""  # for "changes": what it looks like now
 
 
-# ------------------------------------------------------------------ store
+# Store
 
 
 def all_watches() -> typing.List[typing.Dict]:
@@ -119,7 +119,7 @@ def _find(watch_id: str) -> typing.Optional[typing.Dict]:
     return next((w for w in all_watches() if w["id"] == watch_id), None)
 
 
-# ------------------------------------------------------------------ changes by the user
+# Changes by the user
 
 
 def telling() -> typing.List[typing.Dict]:
@@ -327,7 +327,7 @@ def _day_name(iso: str, today: typing.Optional[date] = None) -> str:
     return {0: "today", 1: "tomorrow"}.get(ahead, f"on {day:%A}")
 
 
-# ------------------------------------------------------------------ looking
+# Looking
 
 
 def poll(watch_id: str, now: typing.Optional[datetime] = None) -> typing.Optional[str]:
@@ -452,7 +452,7 @@ def others_words(watch: typing.Dict) -> typing.Tuple[str, ...]:
     return _OTHERS_WORDS.get(watch["kind"], ("web",) if watch["kind"] == "web_page" else ())
 
 
-# ------------------------------------------------------------------ readers
+# Readers
 
 
 # The panel reads a page without the web feature (helpers/pages.py).
@@ -617,12 +617,9 @@ def _happened(watch: typing.Dict) -> typing.List[typing.Tuple[str, str]]:
     for event in calendar_core.agenda_all(days=2).get("events", []):
         if event.get("all_day") or event.get("declined") or wanted not in str(event.get("title", "")).lower():
             continue
-        try:
-            start = datetime.fromisoformat(str(event["start"]))
-        except (KeyError, ValueError):
+        start = calendar_core.as_datetime(event.get("start"))
+        if start is None:
             continue
-        if start.tzinfo is None:
-            start = start.replace(tzinfo=now.tzinfo)
         key = f"{event.get('id') or event['title']}@{start.isoformat()}"
         if now <= start <= now + ahead and key not in seen:
             minutes = max(1, round((start - now).total_seconds() / 60))

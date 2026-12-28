@@ -1,6 +1,5 @@
-"""Central compute-device probe — single source of truth for CUDA/GPU availability."""
+"""What this machine can run on CUDA."""
 import typing
-
 
 _GPU_FIX_HINT = (
     "The graphics card is not being used. If you have an NVIDIA one, update its driver and "
@@ -27,8 +26,7 @@ def onnx_cuda_available() -> bool:
 
 
 def stt_device() -> typing.Tuple[str, str]:
-    """Return (device, compute_type) for faster-whisper's WhisperModel —
-    single source of truth so recognizer.py doesn't re-derive it."""
+    """(device, compute_type) for faster-whisper's WhisperModel."""
     if ctranslate2_cuda_count() > 0:
         return "cuda", "float16"
     return "cpu", "int8"

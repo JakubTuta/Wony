@@ -1,13 +1,13 @@
-"""Central diagnostics store. Deduplicates by (source, message) and fans out to console + event bus."""
+"""Diagnostics store: deduplicates by (source, message), fans out to the console and event bus."""
 import threading
 import time
 import typing
 
 _lock = threading.Lock()
 _records: typing.List[typing.Dict] = []
-# Maps (source, message) → monotonic time of last emit; re-emits after TTL so recurring failures stay visible.
+# (source, message) -> when last emitted; re-emitted after the TTL.
 _seen: typing.Dict[typing.Tuple[str, str], float] = {}
-_SEEN_TTL = 600.0  # 10 minutes
+_SEEN_TTL = 600.0
 # Cap on retained records — dedupe=False events (see add()) are unbounded in
 # principle, and _records is read by the web diagnostics panel, not drained.
 _MAX_RECORDS = 500
@@ -79,4 +79,4 @@ def get_all() -> typing.List[typing.Dict]:
 def clear() -> None:
     with _lock:
         _records.clear()
-        _seen.clear()  # dict.clear() works on both old set and new dict
+        _seen.clear()

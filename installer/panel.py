@@ -7,14 +7,12 @@ import os
 import subprocess
 import sys
 
+from installer.catalogue import PROBE as SHARED_PROBE, feature
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-
-
 KIOSK = os.path.join(ROOT, "kiosk")
 
 
-# key, label, requirement files, config module (None = run-mode/enhancement),
-# default, description, external setup still needed.
 FEATURES = [
     {
         "key": "kiosk",
@@ -26,197 +24,37 @@ FEATURES = [
         "needs": "Raspberry Pi OS Trixie — setup installs the screen's system packages with apt. "
         "Start with: ./wony.sh, then ./wony.sh panel in a second terminal.",
     },
-    {
-        "key": "scheduler",
-        "label": "Timers, alarms & reminders",
-        # Its deps ship in core.txt — every install needs a working timer.
-        "reqs": ["core.txt"],
-        "module": "scheduler",
-        "default": True,
-        "desc": "Timers and alarms that survive restarts, and can run another job when they fire.",
-        "needs": "",
-    },
-    {
-        "key": "system",
-        "label": "Computer health (battery, disk, memory)",
-        "reqs": ["system.txt"],
-        "module": "system",
-        "default": False,
-        "desc": "Report battery level, free disk space, memory and network status.",
-        "needs": "",
-    },
-    {
-        "key": "notes",
-        # Stored in wony.db next to everything else — nothing to install.
-        "reqs": [],
-        "label": "Shopping & todo lists",
-        "module": "notes",
-        "default": True,
-        "desc": "Keep written lists by asking: add an item, read one back, tick it off.",
-        "needs": "",
-    },
-    {
-        "key": "routines",
-        # Stored in wony.db, and made of other modules' jobs — nothing to install.
-        "reqs": [],
-        "label": "Routines & morning briefing",
-        "module": "routines",
-        "default": True,
-        "desc": "Named sets of steps you run by name. Ships with a briefing you can rewrite.",
-        "needs": "",
-    },
-    {
-        "key": "spotify",
-        "label": "Spotify playback control",
-        "reqs": [],
-        "module": "spotify",
-        "default": False,
-        "desc": "Play, pause, skip, search, set volume.",
-        "needs": "An app at developer.spotify.com/dashboard — setup asks for its ID and "
-        "secret, then signs you in.",
-    },
-    {
-        "key": "gmail",
-        "label": "Gmail (read / search / monitor)",
-        "reqs": ["google.txt"],
-        "module": "gmail",
-        "default": False,
-        "desc": "Read, search and watch your inbox.",
-        "needs": "A Google OAuth client file (Google Cloud Console) — setup asks for it and "
-        "signs you in. Sending stays off until you allow it.",
-    },
-    {
-        "key": "calendar",
-        "label": "Google Calendar",
-        "reqs": ["google.txt"],
-        "module": "calendar",
-        "default": False,
-        "desc": "Read events, check availability, find free slots.",
-        "needs": "The same Google OAuth client file as Gmail — setup asks for it and signs "
-        "you in. Writing stays off until you allow it.",
-    },
-    {
-        "key": "outlook",
-        "label": "Outlook mail",
-        "reqs": ["microsoft.txt"],
-        "module": "outlook",
-        "default": False,
-        "desc": "Read, search and watch your Outlook or Hotmail inbox.",
-        "needs": "A Microsoft account — setup signs you in. Sending stays off until you allow it.",
-    },
-    {
-        "key": "outlook_calendar",
-        "label": "Outlook Calendar",
-        "reqs": ["microsoft.txt"],
-        "module": "outlook_calendar",
-        "default": False,
-        "desc": "Read events, check availability, find free slots on your Microsoft calendar.",
-        "needs": "A Microsoft account — setup signs you in. Writing stays off until you allow it.",
-    },
-    {
-        "key": "drive",
-        "label": "Google Drive, Docs & Sheets",
-        "reqs": ["google.txt"],
-        "module": "drive",
-        "default": False,
-        "desc": "Find and read your Drive files; create and edit Docs and Sheets.",
-        "needs": "The same Google OAuth client file as Gmail. Read only until you allow changes.",
-    },
-    {
-        "key": "tasks",
-        "label": "Google Tasks",
-        "reqs": ["google.txt"],
-        "module": "tasks",
-        "default": False,
-        "desc": "Your to-do list with due dates, in your Google account.",
-        "needs": "The same Google OAuth client file as Gmail. Changing tasks stays off until you allow it.",
-    },
-    {
-        "key": "todo",
-        "label": "Microsoft To Do",
-        "reqs": ["microsoft.txt"],
-        "module": "todo",
-        "default": False,
-        "desc": "Your to-do list with due dates, in your Microsoft account.",
-        "needs": "A Microsoft account. Changing tasks stays off until you allow it.",
-    },
-    {
-        "key": "onedrive",
-        "label": "OneDrive",
-        "reqs": ["microsoft.txt"],
-        "module": "onedrive",
-        "default": False,
-        "desc": "Find and read your OneDrive files; create documents and edit Excel sheets.",
-        "needs": "A Microsoft account. Read only until you allow changes.",
-    },
-    {
-        "key": "maps",
-        "label": "Maps & places",
-        "reqs": [],
-        "module": "maps",
-        "default": True,
-        "desc": "Places near you and travel times. Free through OpenStreetMap.",
-        "needs": "Nothing for the basics. A Google Maps key (needs a billing account) adds "
-        "ratings, open-now, live traffic and public transport — setup explains.",
-    },
-    {
-        "key": "web",
-        "label": "Web search and page reading",
-        "reqs": ["web.txt"],
-        "module": "web",
-        "default": True,
-        "desc": "Search the web and read pages.",
-        "needs": "Works out of the box (DuckDuckGo). Setup can add a Tavily key for better results.",
-    },
-    {
-        "key": "home_assistant",
-        "label": "Home Assistant (whole-house control)",
-        "reqs": [],
-        "module": "home_assistant",
-        "default": False,
-        "desc": "Control lights, blinds, thermostats, locks, scenes and scripts.",
-        "needs": "A long-lived access token from your Home Assistant profile → Security — "
-        "setup asks for it and for the address. Locks and the garage stay off "
-        "until you allow them.",
-    },
-    {
-        "key": "telegram",
-        "label": "Telegram (message Wony from your phone)",
-        "reqs": [],
-        "module": "telegram",
-        "default": False,
-        "desc": "Chat with Wony from Telegram, and get timers and reminders there too.",
-        "needs": "A bot token from @BotFather in Telegram — setup asks for it. Settings → "
+    feature("scheduler"),
+    feature("system"),
+    feature("notes"),
+    feature("routines"),
+    feature("spotify"),
+    feature("gmail"),
+    feature("calendar"),
+    feature("outlook"),
+    feature("outlook_calendar"),
+    feature("drive"),
+    feature("tasks"),
+    feature("todo"),
+    feature("onedrive"),
+    feature("maps"),
+    feature("web"),
+    feature("home_assistant"),
+    feature(
+        "telegram",
+        desc="Chat with Wony from Telegram, and get timers and reminders there too.",
+        needs="A bot token from @BotFather in Telegram — setup asks for it. Settings → "
         "Telegram on the screen then shows a code to send your bot. Telegram can see "
         "the conversation.",
-    },
-    {
-        "key": "semantic",
-        "label": "Better memory (find things by meaning)",
-        "reqs": ["semantic.txt"],
-        "module": None,
-        "default": False,
-        "desc": "Finds past conversations by what they mean, not only by exact words.",
-        "needs": "Downloads a small model the first time it is used.",
-    },
+    ),
+    feature("semantic"),
 ]
 
 
-# Representative import per feature — used to detect what's already installed.
+# What is only on this edition; the rest is in the catalogue.
 PROBE = {
+    **SHARED_PROBE,
     "kiosk": "uvicorn",
-    "web": "ddgs",
-    "scheduler": "apscheduler",
-    "gmail": "googleapiclient",
-    "calendar": "googleapiclient",
-    "drive": "googleapiclient",
-    "tasks": "googleapiclient",
-    "outlook": "msal",
-    "outlook_calendar": "msal",
-    "todo": "msal",
-    "onedrive": "msal",
-    "semantic": "fastembed",
-    "system": "psutil",
 }
 
 
@@ -253,17 +91,7 @@ def setup_ollama(core, env, pending):
         pending.append("Ollama: no model downloaded — run: ollama pull llama3.2:3b")
     core.env_set({"OLLAMA_HOST": address})
 
-    if models:
-        model = core.choose(
-            "Which model should Wony use?", [(name, name) for name in models]
-        )
-    else:
-        model = core.ask(
-            "Model to use once you have pulled it",
-            core.config_value("ai.ollama_model", "llama3.1"),
-        )
-    core.write_config({"ai.provider": "ollama", "ai.ollama_model": model})
-    core.ok(f"Ollama will answer with {model}.")
+    core._choose_ollama_model(models)
 
 
 def step_device(core, keys):

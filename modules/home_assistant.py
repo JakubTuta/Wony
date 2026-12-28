@@ -276,7 +276,7 @@ class _Change:
         return self.value is not None or self.temperature is not None or bool(self.option)
 
 
-# ── config / setup ────────────────────────────────────────────────────────────
+# Config and setup
 
 
 def _base_url() -> str:
@@ -329,7 +329,7 @@ def _failure(exc: Exception, where: str) -> str:
     return f"Could not reach Home Assistant at {_base_url()}."
 
 
-# ── index + matching ──────────────────────────────────────────────────────────
+# Index and matching
 
 
 @dataclass
@@ -475,7 +475,7 @@ def _filtered(
     return found
 
 
-# ── jobs ──────────────────────────────────────────────────────────────────────
+# Jobs
 
 
 @register_job(module_name="home_assistant", requires=_requirement())
@@ -678,7 +678,7 @@ def _apply(
     return True, summary
 
 
-# ── panel ─────────────────────────────────────────────────────────────────────
+# Panel
 
 
 def _index_or_fail(where: str) -> typing.List[_Entity]:
@@ -816,7 +816,7 @@ def control(
     return _apply([entity], wanted, change)
 
 
-# ── control helpers ───────────────────────────────────────────────────────────
+# Control helpers
 
 
 def _is_on(entity: _Entity) -> bool:
@@ -962,7 +962,7 @@ def _verbs(domain: str) -> typing.List[str]:
     return verbs
 
 
-# ── listing ───────────────────────────────────────────────────────────────────
+# Listing
 
 
 # What a device *is* when it exposes several entities: the vacuum, not its
@@ -1061,7 +1061,7 @@ def _detail_lines(
     return lines
 
 
-# ── sentences ─────────────────────────────────────────────────────────────────
+# Sentences
 
 
 def _capability_hint(entity: _Entity) -> str:

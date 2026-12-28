@@ -8,7 +8,14 @@ import typing
 from helpers.accounts import Accounts
 from helpers.local_files import OutFile
 from helpers.mail_core import (
-    Attachment, Draft, LabelMissing, MailQuery, Msg, Outgoing, Sent, strip_html,
+    Attachment,
+    Draft,
+    LabelMissing,
+    MailQuery,
+    Msg,
+    Outgoing,
+    Sent,
+    strip_html,
 )
 
 _METADATA_HEADERS = ["From", "To", "Cc", "Bcc", "Subject", "Date"]
@@ -200,7 +207,7 @@ class GoogleMail:
     def __init__(self) -> None:
         self._label_maps: typing.Dict[str, typing.Dict[str, str]] = {}
 
-    # ----------------------------------------------------------------- API
+    # API
 
     def _svc(self, account: str):
         """Auto-refreshing googleapiclient Gmail resource (helpers/google_auth.py)."""
@@ -324,7 +331,7 @@ class GoogleMail:
             files.append(OutFile(att.filename, att.mime, data))
         return files, left_out
 
-    # ---------------------------------------------------------------- read
+    # Read
 
     def search(self, account: str, query: MailQuery, limit: int, detail: bool = True) -> typing.List[Msg]:
         svc = self._svc(account)
@@ -362,7 +369,7 @@ class GoogleMail:
     def labels(self, account: str) -> typing.List[str]:
         return [name for name in self._label_map(account).values() if not _is_system(name)]
 
-    # -------------------------------------------------------------- change
+    # Change
 
     def modify(self, account: str, ids: typing.List[str], action: str, label: str = "") -> int:
         svc = self._svc(account)
@@ -386,7 +393,7 @@ class GoogleMail:
             add, remove = list(change.get("add", [])), list(change.get("remove", []))
         return self._batch_modify(svc, ids, add, remove)
 
-    # ---------------------------------------------------------------- send
+    # Send
 
     def send(self, account: str, out: Outgoing, draft_only: bool) -> Sent:
         svc = self._svc(account)
@@ -413,7 +420,7 @@ class GoogleMail:
         svc.users().messages().send(userId="me", body=raw).execute()
         return Sent(left_out=left_out)
 
-    # -------------------------------------------------------------- drafts
+    # Drafts
 
     def drafts(self, account: str) -> typing.List[Draft]:
         svc = self._svc(account)

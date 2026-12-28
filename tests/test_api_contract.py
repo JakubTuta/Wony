@@ -1,28 +1,12 @@
-"""The routes both the PC web page and the wall panel call, and the shapes each
-depends on. This file is the same on both branches: a change to a shared route
-changes it here, and then on the other branch too.
-
-Run directly: python tests/test_api_contract.py
+"""The routes both the PC web page and the wall panel call, and the shapes each depends
+on.
 """
 import os
-import sys
-import tempfile
 import unittest
 
+from tests import fresh_database, load_app
+
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, _REPO_ROOT)
-
-
-def _load_app():
-    from fastapi.testclient import TestClient
-
-    from helpers.config import Config
-
-    Config.load(os.path.join(_REPO_ROOT, "config.example.yaml"))
-    import modules  # noqa: F401  (import triggers discover_services)
-    from helpers.web_app import build_app
-
-    return TestClient(build_app(), base_url="http://127.0.0.1:8123")
 
 
 class TestJobsContract(unittest.TestCase):
@@ -32,7 +16,7 @@ class TestJobsContract(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
-        cls.client = _load_app()
+        cls.client = load_app()
         cls.jobs = {job["name"]: job for job in cls.client.get("/api/jobs").json()["jobs"]}
 
     def test_every_job_has_the_same_fields(self) -> None:
@@ -68,17 +52,8 @@ class TestNotificationsContract(unittest.TestCase):
         import helpers.memory_db as db
 
         cls.db = db
-        cls._tmpdir = tempfile.TemporaryDirectory()
-        cls._real_db_file = db._DB_FILE
-        db.close()
-        db._DB_FILE = os.path.join(cls._tmpdir.name, "test.db")
-        cls.client = _load_app()
-
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.db._DB_FILE = cls._real_db_file
-        cls._tmpdir.cleanup()
+        fresh_database(cls.addClassCleanup)
+        cls.client = load_app()
 
     def setUp(self) -> None:
         self.client.post("/api/notifications/ack-all")
@@ -131,19 +106,18 @@ class TestHealthContract(unittest.TestCase):
     from /api/health: a watcher missing from it would show as off for good."""
 
     def test_health_says_which_watchers_are_on(self) -> None:
-        watching = _load_app().get("/api/health").json()["triggers"]
+        watching = load_app().get("/api/health").json()["triggers"]
         for name in ("event_soon", "new_email", "new_event"):
             self.assertIsInstance(watching[name], bool)
 
 
 class TestConfirmButton(unittest.TestCase):
-    """The chat's Confirm button runs a call the model asked about. A "yes"
-    typed afterwards used to run it a second time, and the history still said
-    NOT DONE."""
+    """A "yes" typed after the chat's Confirm button must not run the call again, and
+    the history must not still say NOT DONE."""
 
     @classmethod
     def setUpClass(cls) -> None:
-        cls.client = _load_app()
+        cls.client = load_app()
 
     def test_the_click_spends_the_armed_call_and_tells_the_history(self) -> None:
         from unittest import mock
@@ -209,7 +183,3 @@ class TestConfirmNormalizesArgs(unittest.TestCase):
             with user_request("yes"):
                 self.assertIsNone(confirm.check("mail", {"to": "anna ", "cc": "", "urgent": False}))
         confirm.reset()
-
-
-if __name__ == "__main__":
-    sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)

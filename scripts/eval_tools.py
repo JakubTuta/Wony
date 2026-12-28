@@ -28,9 +28,9 @@ def main() -> None:
     args = parser.parse_args()
 
     # Importing tests first keeps this off the real database and logs.
-    from tests import job_stubs
-
     from dotenv import load_dotenv
+
+    from tests import job_stubs
 
     load_dotenv(os.path.join(_ROOT, ".env"))
     from helpers.config import Config

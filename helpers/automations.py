@@ -49,9 +49,6 @@ def find(automation_id: str) -> typing.Optional[typing.Dict]:
     return next((w for w in all_automations() if w["id"] == str(automation_id)), None)
 
 
-# ------------------------------------------------------------------ what it does
-
-
 def action_of(calls: typing.Any = None, steps: str = "", routine: str = "") -> typing.Dict:
     """What an automation will do, checked. Raises watches.Problem."""
     steps, routine = str(steps or "").strip(), str(routine or "").strip()
@@ -140,9 +137,6 @@ def describe_action(do: typing.Dict) -> str:
 def describe(watch: typing.Dict) -> str:
     once = "" if watch.get("repeat") else " (once)"
     return f"when {watches.describe(watch)}: {describe_action(watch['do'])}{once}"
-
-
-# ------------------------------------------------------------------ changes by the user
 
 
 def add(
@@ -237,9 +231,6 @@ def snapshot() -> typing.Dict[str, typing.Any]:
             for w in all_automations()
         ]
     }
-
-
-# ------------------------------------------------------------------ running
 
 
 def sync() -> None:

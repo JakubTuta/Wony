@@ -1,19 +1,12 @@
-"""The account list holds Google and Microsoft accounts side by side.
-
-The failure this guards is silent: a name from one provider quietly landing on
-the other provider's default account, so a reply goes out from the wrong mailbox.
-
-Run directly: python tests/test_accounts.py
+"""The account list holds Google and Microsoft accounts side by side. A name from one
+provider must never fall through to the other's default account: the reply would go out
+from the wrong mailbox.
 """
 import json
 import os
-import sys
 import tempfile
 import unittest
 from unittest import mock
-
-_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, _REPO_ROOT)
 
 
 class AccountsTestCase(unittest.TestCase):
@@ -121,12 +114,8 @@ class TestAccountsJob(AccountsTestCase):
         from helpers.accounts import Accounts
 
         Accounts.add_account("work", "google")
-        with mock.patch.object(microsoft_auth, "unavailable", return_value=""),                 mock.patch.object(microsoft_auth, "sign_in") as sign_in:
+        with mock.patch.object(microsoft_auth, "unavailable", return_value=""), mock.patch.object(microsoft_auth, "sign_in") as sign_in:
             reply = self._service().manage_accounts(action="add", name="Work", provider="microsoft")
         self.assertEqual(reply, "Account 'work' already exists.")
         sign_in.assert_not_called()
         self.assertEqual(Accounts.provider_of("work"), "google")
-
-
-if __name__ == "__main__":
-    sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)

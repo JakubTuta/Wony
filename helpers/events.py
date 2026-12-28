@@ -49,9 +49,8 @@ def emit_notification(notification: typing.Dict) -> None:
     emit(tagged)
 
 
-# ── Global session cancel ──────────────────────────────────────────────────
-# "Stop everything" (tray Stop / web `stop`): aborts capture, agent turns and speech together.
-# Not barge-in, which stays a private per-stream Event.
+# "Stop everything" (tray Stop, web `stop`): aborts capture, agent turns and
+# speech together. Barge-in is not this: it has a private Event per stream.
 session_cancel = threading.Event()
 _cancels = 0
 

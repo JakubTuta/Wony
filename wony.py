@@ -43,7 +43,7 @@ if sys.stderr and hasattr(sys.stderr, "reconfigure"):
     except Exception:
         pass
 
-# ── Setup gate ────────────────────────────────────────────────────────────────
+# Setup gate
 
 
 # What to tell someone whose second copy was refused (helpers/instance.py).
@@ -108,7 +108,7 @@ def _require_setup() -> None:
         sys.exit(1)
 
 
-# ── Subcommand handlers ───────────────────────────────────────────────────────
+# Subcommands
 
 
 def _get_tray_launcher(pythonw: str) -> str:
@@ -296,7 +296,6 @@ def cmd_voice(args: argparse.Namespace) -> None:
         preload_tts()
 
     from helpers.audio import Audio
-
     from helpers.push_to_talk import hotkey_label
 
     Audio.play_cached("I'm ready!")
@@ -306,7 +305,7 @@ def cmd_voice(args: argparse.Namespace) -> None:
 
     _stop = threading.Event()
 
-    # Start openWakeWord wake-word listener (no-op if disabled/missing)
+    # A no-op when disabled or its packages are missing.
     from helpers.wakeword import WakeWordListener
 
     ww = WakeWordListener(employer, exit_event=_stop)
@@ -403,7 +402,7 @@ def cmd_autostart(args: argparse.Namespace) -> None:
         status()
 
 
-# ── Argument parser ───────────────────────────────────────────────────────────
+# Argument parser
 
 
 def _pc_parser() -> argparse.ArgumentParser:

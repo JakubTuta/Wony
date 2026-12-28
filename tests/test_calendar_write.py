@@ -1,16 +1,10 @@
 """Calendar: free time in the user's own hours, events on the calendar they named,
 repeating events, and answers to invitations. No network: the Google service is
 a mock, and the shared logic runs against it through the real Google backend.
-
-Run directly: python tests/test_calendar_write.py
 """
-import os
-import sys
 import unittest
 from datetime import datetime, timedelta
 from unittest import mock
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 _NOW = datetime(2026, 9, 30, 10, 0).astimezone()
 
@@ -178,5 +172,29 @@ class TestChangingGuests(unittest.TestCase):
         self.assertEqual(body["attendees"], [{"email": "boss@x.com", "optional": True}, {"email": "tom@x.com"}])
 
 
-if __name__ == "__main__":
-    sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)
+class TestCalendarAmbiguity(unittest.TestCase):
+    def test_edit_refuses_an_ambiguous_match_like_delete_does(self) -> None:
+        """delete_event guarded on len(events) > 1; edit_event took events[0], so
+        "move the standup" rewrote whichever standup came back first."""
+        import inspect
+
+        from helpers.calendar_core import CalendarCore
+
+        for name in ("_edit", "_delete", "_respond"):
+            with self.subTest(job=name):
+                self.assertIn("_resolve_one", inspect.getsource(getattr(CalendarCore, name)))
+
+    def test_the_resolver_reports_both_failures(self) -> None:
+        from helpers.calendar_core import CalendarCore, Event
+
+        core = CalendarCore(mock.Mock(), "calendar")
+        two = [Event(id="1", title="standup"), Event(id="2", title="standup")]
+        with mock.patch.object(core, "_range", return_value=two):
+            event, problem = core._resolve_one("standup", "", "primary")
+        self.assertIsNone(event)
+        self.assertIn("Be more specific", problem)
+
+        with mock.patch.object(core, "_range", return_value=[]):
+            event, problem = core._resolve_one("standup", "", "primary")
+        self.assertIsNone(event)
+        self.assertEqual(problem, "No matching event found.")

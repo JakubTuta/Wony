@@ -4,8 +4,8 @@ import time
 import unittest
 from datetime import datetime, timedelta
 from unittest import mock
-from tests import pc_only
-from tests import panel_only  # noqa: E402
+
+from tests import panel_only, pc_only
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -42,7 +42,7 @@ class TestBecomingTrue(_Case):
         self.battery["percent"] = percent
         return self.watches.poll(watch["id"], now)
 
-    def test_a_one_off_is_told_once_and_then_gone(self) -> None:
+    def test_a_one_off_is_offered_until_told_and_then_gone(self) -> None:
         watch, already = self.watches.add("battery", value="20")
         self.assertEqual(already, "")
         self.assertIsNone(self.look(50, watch))
@@ -50,7 +50,8 @@ class TestBecomingTrue(_Case):
         self.watches.delivered(watch["id"])
         self.assertEqual(self.watches.all_watches(), [])
 
-    def test_news_that_did_not_get_out_is_offered_again(self) -> None:
+        # News that did not get out is offered again.
+        self.battery["percent"] = 80
         watch, _ = self.watches.add("battery", value="20")
         self.assertTrue(self.look(15, watch))
         self.assertTrue(self.look(14, watch))
@@ -64,6 +65,13 @@ class TestBecomingTrue(_Case):
         self.assertIsNone(self.look(90, watch))  # over
         self.assertTrue(self.look(10, watch))
 
+        self.battery["percent"] = 10
+        watch, already = self.watches.add("battery", value="20")
+        self.assertIn("10%", already)
+        self.assertIsNone(self.look(10, watch))
+        self.look(60, watch)
+        self.assertTrue(self.look(10, watch))
+
     def test_it_can_wait_until_the_condition_has_held(self) -> None:
         watch, _ = self.watches.add("battery", value="20", for_minutes=10)
         start = datetime.now()
@@ -73,14 +81,6 @@ class TestBecomingTrue(_Case):
         self.assertIsNone(self.look(15, watch, start + timedelta(minutes=9)))
         self.assertIsNone(self.look(15, watch, start + timedelta(minutes=15)))
         self.assertTrue(self.look(15, watch, start + timedelta(minutes=19)))
-
-    def test_already_true_is_answered_at_once_and_not_announced(self) -> None:
-        self.battery["percent"] = 10
-        watch, already = self.watches.add("battery", value="20")
-        self.assertIn("10%", already)
-        self.assertIsNone(self.look(10, watch))
-        self.look(60, watch)
-        self.assertTrue(self.look(10, watch))
 
     def test_a_watch_removed_during_a_look_stays_removed(self) -> None:
         watch, _ = self.watches.add("battery", value="20")
@@ -193,12 +193,18 @@ class TestTheJob(_Case):
             self.assertEqual(undo.undo(), "Undid: removing the watch for the battery drops below 20%.")
             self.assertEqual(len(self.watches.all_watches()), 1)
 
-    def test_adding_after_reading_outside_text_asks_first(self) -> None:
+    def test_outside_text_or_an_unnamed_page_asks_first(self) -> None:
         from modules.status import _watch_needs_confirm
 
         with mock.patch("helpers.turn_context.untrusted_read", return_value=True):
             self.assertTrue(_watch_needs_confirm({"action": "add", "kind": "battery"}))
             self.assertFalse(_watch_needs_confirm({"action": "list"}))
+
+        from helpers import turn_context
+
+        with turn_context.user_request("tell me when shop.example changes"):
+            self.assertFalse(_watch_needs_confirm({"action": "add", "kind": "web_page", "target": "shop.example"}))
+            self.assertTrue(_watch_needs_confirm({"action": "add", "kind": "web_page", "target": "evil.example/?x=1"}))
 
     def test_the_panel_lists_them(self) -> None:
         from helpers import panels
@@ -206,14 +212,6 @@ class TestTheJob(_Case):
         with mock.patch("modules.system.disks", lambda: [_drive(80)]):
             watch, _ = self.watches.add("disk_space", value="20")
         self.assertEqual(panels.panel("watches"), {"watches": [{"id": watch["id"], "text": "free space drops below 20 GB"}]})
-
-    def test_a_page_the_user_did_not_name_asks_first(self) -> None:
-        from helpers import turn_context
-        from modules.status import _watch_needs_confirm
-
-        with turn_context.user_request("tell me when shop.example changes"):
-            self.assertFalse(_watch_needs_confirm({"action": "add", "kind": "web_page", "target": "shop.example"}))
-            self.assertTrue(_watch_needs_confirm({"action": "add", "kind": "web_page", "target": "evil.example/?x=1"}))
 
 
 class TestQuietHours(_Case):
@@ -236,7 +234,7 @@ class TestQuietHours(_Case):
         with self.assertRaises(settings.SettingsError):
             settings.apply({"assistant.quiet.hours": "night time"})
 
-    def test_only_what_the_user_set_makes_a_sound(self) -> None:
+    def test_only_what_the_user_set_makes_a_sound_or_rings(self) -> None:
         from helpers.notify import notify
 
         with mock.patch("helpers.quiet.now", return_value=True), \
@@ -248,9 +246,6 @@ class TestQuietHours(_Case):
             notify("Reminder: bins", kind="reminder")
             spoken.assert_called_once_with("Reminder: bins")
             self.assertNotIn("silent", sent.call_args[0][0])
-
-    def test_only_what_the_user_set_rings_the_phone(self) -> None:
-        from helpers.notify import notify
 
         with mock.patch("helpers.quiet.now", return_value=True), \
                 mock.patch("helpers.events.emit_notification") as sent:
@@ -286,7 +281,9 @@ class TestSnooze(_Case):
         self.scheduler = Scheduler()
         self.addCleanup(self.scheduler._sched.shutdown, wait=False)
 
-    def test_the_last_reminder_is_set_again(self) -> None:
+    def test_the_last_reminder_is_set_again_when_there_is_one(self) -> None:
+        self.assertIn("No reminder", self.scheduler.manage_reminders(action="snooze"))
+
         from helpers import memory_db
 
         memory_db.insert_notification("Reminder: call the bank", "reminder", "scheduler")
@@ -297,9 +294,6 @@ class TestSnooze(_Case):
         self.assertEqual(
             [n["text"] for n in memory_db.all_notifications()], ["New mail."],
         )
-
-    def test_nothing_to_snooze(self) -> None:
-        self.assertIn("No reminder", self.scheduler.manage_reminders(action="snooze"))
 
 
 class TestPages(unittest.TestCase):
@@ -341,11 +335,3 @@ class TestPages(unittest.TestCase):
                 pages.static_text("https://shop.example/")
         self.assertEqual(got.call_count, 1)
         self.assertFalse(got.call_args.kwargs["allow_redirects"])
-
-    def test_addresses_at_home_are_not_public(self) -> None:
-        from helpers.net import is_public_url
-
-        for url in ("http://localhost:8111/api/invoke", "http://homeassistant.local:8123",
-                    "http://192.168.0.1/", "file:///etc/passwd"):
-            with self.subTest(url=url):
-                self.assertFalse(is_public_url(url))

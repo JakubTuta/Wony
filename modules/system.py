@@ -122,7 +122,7 @@ else:
         return _report(what, readers, "This device")
 
 
-# ------------------------------------------------------------------ readings
+# Readings
 
 
 def battery() -> typing.Optional[typing.Dict[str, typing.Any]]:

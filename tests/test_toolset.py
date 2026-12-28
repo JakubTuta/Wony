@@ -1,13 +1,6 @@
-"""Only the tools a turn needs go to the model, and nothing it needs is lost.
-
-Run directly: python tests/test_toolset.py
-"""
-import os
-import sys
+"""Only the tools a turn needs go to the model, and nothing it needs is lost."""
 import unittest
 from unittest import mock
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
 def _job(name: str, doc: str):
@@ -101,7 +94,3 @@ class TestWidening(unittest.TestCase):
             )
         self.assertEqual(result.calls[0]["result"], "control_home_device ran")
         self.assertIn("control_home_device", seen[1])
-
-
-if __name__ == "__main__":
-    sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)

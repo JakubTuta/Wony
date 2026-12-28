@@ -1,10 +1,4 @@
-"""
-Shared push-to-talk implementation for the global hotkey / tray "Listen now"
-item. wony.py's voice mode and tray_app.py both need the same
-voice_session/media-pause/wake-word-pause handshake around a manual
-conversation turn — this module is the single copy instead of two
-near-identical ones.
-"""
+"""Push-to-talk for the global hotkey and tray "Listen now"."""
 import threading
 import typing
 
@@ -15,14 +9,8 @@ def do_speak(
     on_exit: typing.Callable[[], None],
     log_label: str,
 ) -> None:
-    """Acquire the mic, pause wake-word detection, run one manual speak turn.
-
-    wakeword_listener may be None (no wake word configured) — pause()/resume()
-    are only called when it's present (WakeWordListener already no-ops
-    internally when disabled, but callers that never construct one pass None).
-    on_exit() runs if the conversation raised SystemExit (an "exit"/"close
-    computer" command was spoken).
-    """
+    """Take the mic, pause wake-word detection, run one spoken turn. on_exit() runs
+    if an "exit" command raised SystemExit."""
     from helpers import mic
     from helpers.audio import acknowledge_wake
     from helpers.events import clear_cancel
@@ -69,18 +57,13 @@ def hotkey_label() -> str:
 
 
 def start_hotkey(fire: typing.Callable[[], None]) -> typing.Optional[typing.Any]:
-    """Register the global push-to-talk hotkey (voice.hotkeys.push_to_talk).
+    """Register the global hotkey. `fire` runs on a new thread per press. Returns
+    the listener for stop_hotkey(), or None when pynput is missing, the binding is
+    disabled or it does not parse.
 
-    `fire` runs on a fresh daemon thread per press. Returns the listener, or
-    None when pynput is missing, the binding is disabled, or the combination
-    string doesn't parse — pass it to stop_hotkey() to unregister.
-
-    This is a system-wide, non-suppressing hook: it fires no matter which app
-    has focus, and the keystroke still reaches that app. It is also looser than
-    it looks — pynput's HotKey only tracks the keys named in the combination and
-    ignores any other modifier held at the same time, so "<ctrl>+l" also fires on
-    ctrl+shift+l and ctrl+alt+l. Pick a binding no other app wants; the default
-    is three keys for exactly that reason.
+    The hook is system-wide and does not swallow the keystroke. pynput ignores
+    extra modifiers ("<ctrl>+l" also fires on ctrl+shift+l), hence the three-key
+    default.
     """
     import helpers.diagnostics
 

@@ -1,19 +1,8 @@
-"""Spotify device choice: where music goes, and that a change counts at once.
-
-Before this the target was the first device Spotify listed as active, cached
-for the whole session, so there was no way to say "the speaker", and a change
-of mind needed a restart. Nothing but a test notices a command going to the
-wrong device: the request still succeeds.
-
-Run directly: python tests/test_spotify_device.py
+"""Spotify device choice: where music goes, and that a change in Settings counts at
+once. A command sent to the wrong device still succeeds, so only a test notices.
 """
-import os
-import sys
 import unittest
 from unittest import mock
-
-_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, _REPO_ROOT)
 
 
 def _device(device_id, name, active=False):
@@ -61,38 +50,33 @@ class TestSpotifyDevice(unittest.TestCase):
     def _target(self):
         return self.spotify._pick_device(self.devices)
 
-    # ── which device is picked ──────────────────────────────────────────
+    # Which device is picked
 
-    def test_default_is_the_device_this_app_runs_on_even_when_another_is_playing(self):
+    def test_this_device_is_the_default_until_another_is_chosen(self):
         self.assertEqual(self._target()["id"], "pc-id")
 
-    def test_a_chosen_device_beats_this_one(self):
         self.chosen = "Kitchen speaker"
         self.assertEqual(self._target()["id"], "kitchen-id")
 
-    def test_a_chosen_device_that_is_closed_falls_back_instead_of_failing(self):
         self.chosen = "Bedroom speaker"
         self.assertEqual(self._target()["id"], "pc-id")
 
-    def test_without_this_device_the_playing_one_is_used_and_then_any(self):
+    def test_without_this_device_it_takes_what_it_can_find(self):
         self.devices = [_device("a", "Speaker"), _device("b", "Phone", active=True)]
         self.assertEqual(self._target()["id"], "b")
 
         self.devices = [_device("a", "Speaker"), _device("b", "Phone")]
         self.assertEqual(self._target()["id"], "a")
 
-    def test_hostname_matches_a_device_name_that_spells_it_differently(self):
         self.devices = [_device("x", "Pixel"), _device("pi-id", "raspotify (jakubs-pc)")]
         self.assertEqual(self._target()["id"], "pi-id")
 
-    def test_no_devices_means_no_target(self):
         self.assertIsNone(self.spotify._pick_device([]))
 
-    # ── the pick is read every time ─────────────────────────────────────
+    # The pick is read every time
 
     def test_a_changed_choice_applies_to_the_next_command(self):
-        """The regression: the id was cached, so Settings changed nothing until
-        Wony was restarted."""
+        """The device id is not cached, so a change in Settings needs no restart."""
         self.spotify._device_call("put", "https://api.spotify.com/v1/me/player/pause")
         self.chosen = "Kitchen speaker"
         self.spotify._device_call("put", "https://api.spotify.com/v1/me/player/pause")
@@ -106,7 +90,7 @@ class TestSpotifyDevice(unittest.TestCase):
             self.spotify._device_call("put", "https://api.spotify.com/v1/me/player/pause")
         self.assertIn("open Spotify", str(caught.exception))
 
-    # ── choosing ────────────────────────────────────────────────────────
+    # Choosing
 
     def test_choosing_while_playing_moves_the_music_and_remembers_it(self):
         self.spotify._get_playback_state = lambda: {"is_playing": True}
@@ -136,7 +120,8 @@ class TestSpotifyDevice(unittest.TestCase):
         self.assertIn("Bedroom speaker", str(caught.exception))
 
     def test_the_assistant_has_no_way_to_move_or_choose_a_device(self):
-        """The choice is the user's. control_playback used to take a device name."""
+        """The device is the user's choice in Settings, not an argument of
+        control_playback."""
         said = self.spotify.control_playback(action="transfer", value="kitchen")
 
         self.assertIn("Unknown action", said)
@@ -163,7 +148,7 @@ class TestChooseDeviceEndpoint(unittest.TestCase):
             "helpers.registry.ServiceRegistry.get_service_instance", return_value=service
         )
 
-    def test_the_pick_reaches_spotify_and_its_answer_comes_back(self):
+    def test_the_pick_reaches_spotify_and_failures_are_said(self):
         spotify = mock.Mock()
         spotify.choose_device.return_value = "Music plays on Kitchen speaker."
         with self._with_service(spotify):
@@ -173,7 +158,6 @@ class TestChooseDeviceEndpoint(unittest.TestCase):
         self.assertEqual(reply.json(), {"text": "Music plays on Kitchen speaker."})
         spotify.choose_device.assert_called_once_with("Kitchen speaker")
 
-    def test_a_refusal_is_sent_back_for_the_screen_to_show(self):
         spotify = mock.Mock()
         spotify.choose_device.side_effect = Exception("Bedroom speaker is not open on Spotify right now.")
         with self._with_service(spotify):
@@ -182,7 +166,6 @@ class TestChooseDeviceEndpoint(unittest.TestCase):
         self.assertEqual(reply.status_code, 502)
         self.assertIn("not open", reply.json()["detail"])
 
-    def test_spotify_not_running_is_said(self):
         with self._with_service(None):
             reply = self.client.post("/api/music/device", json={"name": "Anything"})
 
@@ -216,7 +199,3 @@ class TestSpotifyDeviceSetting(unittest.TestCase):
         broken.device_names.side_effect = Exception("offline")
         with mock.patch("helpers.registry.ServiceRegistry.get_service_instance", return_value=broken):
             self.assertEqual(settings._spotify_devices(), [])
-
-
-if __name__ == "__main__":
-    unittest.main()

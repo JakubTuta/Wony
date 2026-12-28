@@ -1,19 +1,12 @@
-"""A bare "yes", "no" or "undo" is answered without the model.
-
-"Yes" used to go back through the model, which had to re-send the armed call
-exactly — and a model that changed one argument was asked all over again. Cheap,
-reversible changes no longer ask at all: "undo" takes them back.
-
-Run directly: python tests/test_quick_answers.py
+"""A bare "yes", "no" or "undo" is answered without the model, so a confirmed call runs
+exactly as armed. Cheap, reversible changes run without asking, and "undo" takes them
+back.
 """
 import os
-import sys
-import tempfile
 import unittest
 from unittest import mock
 
-_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, _REPO_ROOT)
+from tests import fresh_database
 
 
 def _turn(text: str):
@@ -87,16 +80,7 @@ class TestUndo(unittest.TestCase):
         import helpers.memory_db as db
 
         cls.db = db
-        cls._tmpdir = tempfile.TemporaryDirectory()
-        cls._real_db_file = db._DB_FILE
-        db.close()
-        db._DB_FILE = os.path.join(cls._tmpdir.name, "test.db")
-
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.db._DB_FILE = cls._real_db_file
-        cls._tmpdir.cleanup()
+        fresh_database(cls.addClassCleanup)
 
     def setUp(self) -> None:
         from helpers import undo
@@ -156,5 +140,17 @@ class TestHomeUndo(unittest.TestCase):
         self.assertEqual(calls, [("turn_on", ["light.kitchen_ceiling"]), ("turn_off", ["light.kitchen_counter"])])
 
 
-if __name__ == "__main__":
-    sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)
+class TestBareJobName(unittest.TestCase):
+    def test_a_job_that_needs_arguments_goes_to_the_model(self) -> None:
+        from modules.employer import Employer
+
+        def add_reminder(message: str, when: str) -> str:
+            return ""
+
+        def get_datetime(zone: str = "") -> str:
+            return ""
+
+        fake = mock.Mock(available_functions=[add_reminder, get_datetime])
+        check = Employer._check_if_user_input_is_command
+        self.assertIsNone(check(fake, "add reminder"))
+        self.assertIs(check(fake, "get datetime"), get_datetime)

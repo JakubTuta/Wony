@@ -29,6 +29,7 @@ def unprompted(source: str) -> str:
     """How the history words something Wony said on its own."""
     return _UNPROMPTED.format(source=source)
 
+
 # Turns trimmed off the window are folded into a short summary, a few at a time
 # (one model call per batch), so a long chat does not forget how it started.
 _SUMMARIZE_EVERY = 3

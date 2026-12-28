@@ -4,20 +4,14 @@ The session uses its own config directory, so the person's Screen Configuration
 (which writes the touchscreen's rotation into their own rc.xml) is invisible to
 it unless carried over. Without that, a rotated display taps in the old
 orientation: the tabs draw along the bottom and respond on the right.
-
-Run directly: python tests/test_session.py
 """
 import os
-import sys
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
 from unittest import mock
 
-_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, _REPO_ROOT)
-
-from helpers import session  # noqa: E402
+from helpers import session
 
 _USERS = """\
 <?xml version="1.0"?>
@@ -59,7 +53,7 @@ class SessionTestCase(unittest.TestCase):
 
 
 class TestInputSettings(SessionTestCase):
-    def test_the_touchscreens_rotation_is_carried_over(self) -> None:
+    def test_only_the_touchscreen_settings_are_carried_over(self) -> None:
         self.write_rc(self.home, _USERS)
 
         root = self.built()
@@ -68,7 +62,6 @@ class TestInputSettings(SessionTestCase):
         self.assertEqual(matrix.text.strip(), "0 -1 1 1 0 0")
         self.assertEqual(root.find("touch").get("mapToOutput"), "DSI-2")
 
-    def test_their_shortcuts_and_theme_are_not(self) -> None:
         self.write_rc(self.home, _USERS)
 
         root = self.built()
@@ -76,31 +69,18 @@ class TestInputSettings(SessionTestCase):
         self.assertIsNone(root.find("theme"))
         self.assertEqual(list(root.find("keyboard")), [])
 
-    def test_the_panels_own_settings_stay(self) -> None:
         self.write_rc(self.home, _USERS)
 
         rule = self.built().find("./windowRules/windowRule")
 
         self.assertEqual(rule.get("serverDecoration"), "no")
 
-    def test_without_a_config_the_panel_still_starts(self) -> None:
+    def test_without_a_readable_config_the_panel_still_starts(self) -> None:
         root = self.built()
 
         self.assertIsNone(root.find("libinput"))
         self.assertIsNotNone(root.find("windowRules"))
 
-    def test_their_own_file_beats_the_systems(self) -> None:
-        self.write_rc(self.system, _USERS.replace("DSI-2", "SYSTEM-1"))
-        self.write_rc(self.home, _USERS)
-
-        self.assertEqual(self.built().find("touch").get("mapToOutput"), "DSI-2")
-
-    def test_the_systems_file_is_used_when_they_have_none(self) -> None:
-        self.write_rc(self.system, _USERS.replace("DSI-2", "SYSTEM-1"))
-
-        self.assertEqual(self.built().find("touch").get("mapToOutput"), "SYSTEM-1")
-
-    def test_a_config_that_will_not_parse_does_not_stop_the_panel(self) -> None:
         self.write_rc(self.home, "<labwc_config><touch")
 
         with mock.patch("sys.stderr"):
@@ -108,6 +88,16 @@ class TestInputSettings(SessionTestCase):
 
         self.assertIsNone(root.find("touch"))
         self.assertIsNotNone(root.find("windowRules"))
+
+    def test_their_own_file_beats_the_systems(self) -> None:
+        self.write_rc(self.system, _USERS.replace("DSI-2", "SYSTEM-1"))
+
+        self.assertEqual(self.built().find("touch").get("mapToOutput"), "SYSTEM-1")
+
+        self.write_rc(self.system, _USERS.replace("DSI-2", "SYSTEM-1"))
+        self.write_rc(self.home, _USERS)
+
+        self.assertEqual(self.built().find("touch").get("mapToOutput"), "DSI-2")
 
     def test_a_rebuild_replaces_rather_than_doubles(self) -> None:
         self.write_rc(self.home, _USERS)
@@ -135,7 +125,3 @@ class TestSessionFiles(SessionTestCase):
         self.assertEqual(command[:3], ["/usr/bin/labwc", "-C", self.dest])
         self.assertEqual(command[3], "-S")
         self.assertEqual(command[4], "/home/pi/wony/venv/bin/python /home/pi/wony/wony.py panel")
-
-
-if __name__ == "__main__":
-    sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)

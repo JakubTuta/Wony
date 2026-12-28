@@ -1,11 +1,7 @@
 """Talking over Wony: what was said while it was being detected is not lost."""
-import os
-import sys
 import threading
 import unittest
 from unittest import mock
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 try:
     import numpy as np
@@ -56,7 +52,3 @@ class TestLeadIn(unittest.TestCase):
         with mock.patch.object(mic, "vad_frame_stream", _frames(*[False] * 5)):
             out = mic.record_until_silence(start_timeout=0.0)
         self.assertEqual(len(out), 0)
-
-
-if __name__ == "__main__":
-    unittest.main()

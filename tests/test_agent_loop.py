@@ -1,15 +1,8 @@
-"""The agent loop's edges: a stream that dies halfway, and a turn that runs out
-of steps. Both used to fail quietly — one by saying the answer twice, the other
-by answering "Done. (max steps reached)" instead of anything useful.
-
-Run directly: python tests/test_agent_loop.py
+"""The agent loop's edges: a stream that dies halfway must not say the answer twice, and
+a turn that runs out of steps must still answer usefully.
 """
-import os
-import sys
 import unittest
 from unittest import mock
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
 def _job(city: str = "") -> str:
@@ -267,7 +260,3 @@ class TestToolsAddedMidTurn(unittest.TestCase):
             )
 
         self.assertEqual(sent, [False, True, True])
-
-
-if __name__ == "__main__":
-    sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)

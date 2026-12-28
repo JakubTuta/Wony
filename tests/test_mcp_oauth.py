@@ -2,15 +2,12 @@
 asked, tokens survive a restart, and the page the provider sends them back to
 answers one sign-in and nothing else."""
 import asyncio
-import os
-import sys
-import tempfile
 import unittest
 import urllib.error
 import urllib.request
 from unittest import mock
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from tests import fresh_database
 
 try:
     import mcp.shared.auth  # noqa: F401
@@ -64,19 +61,8 @@ class TestTokenStorage(unittest.TestCase):
     def setUp(self) -> None:
         import helpers.memory_db as db
 
-        self._tmp = tempfile.TemporaryDirectory()
-        self._real = db._DB_FILE
-        db.close()
-        db._DB_FILE = os.path.join(self._tmp.name, "test.db")
+        fresh_database(self.addCleanup)
         db.upsert_mcp_server({"name": "notion", "transport": "http", "url": "https://x/mcp"})
-        self.addCleanup(self._restore)
-
-    def _restore(self) -> None:
-        import helpers.memory_db as db
-
-        db.close()
-        db._DB_FILE = self._real
-        self._tmp.cleanup()
 
     def test_tokens_and_the_registered_client_come_back_after_a_restart(self) -> None:
         from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
@@ -152,7 +138,3 @@ class TestConnectingFromTheJob(unittest.TestCase):
                 mock.patch("helpers.jobs.BackgroundJobs.start", return_value=False):
             said = job._connect({"name": "notion"})
         self.assertEqual(said, "Already waiting for you to sign in to 'notion'.")
-
-
-if __name__ == "__main__":
-    unittest.main()

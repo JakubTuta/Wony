@@ -2,11 +2,8 @@
 exists, never without a yes, with the privacy settings kept, and the answer shown
 as it came. No provider is called: the asking is a mock."""
 import os
-import sys
 import unittest
 from unittest import mock
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
 def _config(chosen):
@@ -201,7 +198,3 @@ class TestPickingTheStrongerModel(unittest.TestCase):
         self.assertEqual(kwargs["output_config"], {"effort": "medium"})
         self.assertNotIn("tools", kwargs)
         self.assertEqual(meter.call_args.args[0], "claude-sonnet-5-5")
-
-
-if __name__ == "__main__":
-    unittest.main()

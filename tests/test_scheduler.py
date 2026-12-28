@@ -1,20 +1,17 @@
 """Timer/reminder behaviour, without waiting on real clock time.
 
 Reminders are the only timer Wony has, so this covers both plain countdowns and
-the "run job X later" path. Run directly: python tests/test_scheduler.py
+the "run job X later" path.
 """
 
-import os
-import sys
 import time
 import unittest
 from datetime import datetime, timedelta
 from unittest import mock
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
 from helpers.decorators import capture_response, set_agent_active
 from helpers.registry import register_job
+from tests import fresh_database
 
 # Same switch the agent loop uses: stops capture_response echoing every job's
 # return value into the test output.
@@ -190,8 +187,7 @@ class TestReminders(unittest.TestCase):
         self.assertEqual(_fired, [("lamp", "on")])
 
     def test_a_scheduled_routine_runs_as_a_turn(self) -> None:
-        """Calling the routine job directly only returns its steps — the timer
-        used to read those instructions aloud instead of doing them."""
+        """A routine timer runs the steps rather than reading the instructions aloud."""
         from helpers.registry import ServiceRegistry
         from helpers.turn import TurnResult
 
@@ -282,24 +278,16 @@ class TestRepeatingReminders(unittest.TestCase):
 
 class TestReminderStorage(unittest.TestCase):
     def test_how_a_reminder_repeats_survives_a_restart(self) -> None:
-        import tempfile
 
         import helpers.memory_db as db
 
-        with tempfile.TemporaryDirectory() as tmp:
-            real = db._DB_FILE
-            db.close()
-            db._DB_FILE = os.path.join(tmp, "test.db")
-            try:
-                db.save_reminder({
-                    "id": "r1", "text": "pills", "when_str": "every day at 08:00", "trigger_type": "cron",
-                    "trigger_kwargs": {"hour": 8, "minute": 0}, "repeat": "daily", "every": 1,
-                    "due": "2026-12-02T08:00:00",
-                })
-                (row,) = db.all_reminders()
-            finally:
-                db.close()
-                db._DB_FILE = real
+        fresh_database(self.addCleanup)
+        db.save_reminder({
+            "id": "r1", "text": "pills", "when_str": "every day at 08:00", "trigger_type": "cron",
+            "trigger_kwargs": {"hour": 8, "minute": 0}, "repeat": "daily", "every": 1,
+            "due": "2026-12-02T08:00:00",
+        })
+        (row,) = db.all_reminders()
         self.assertEqual((row["repeat"], row["due"]), ("daily", "2026-12-02T08:00:00"))
 
 
@@ -308,8 +296,8 @@ class TestAddReminderConfirms(unittest.TestCase):
         """_run_action fires straight from the scheduler thread with no agent
         turn and no model in the loop to ask — consent has to be given when
         the timer is set, or never at all."""
-        from helpers.registry import ServiceRegistry
         import modules.scheduler  # noqa: F401  (registers add_reminder)
+        from helpers.registry import ServiceRegistry
 
         declared = ServiceRegistry.get_job_confirms()["add_reminder"]
         self.assertTrue(declared({"when": "in 1 hour", "action_job": "power", "action_args": {"action": "shutdown"}}))
@@ -435,5 +423,110 @@ class TestUndoingReminderChanges(unittest.TestCase):
             self.assertTrue(asks({"action": "cancel", "id_or_text": "all"}))
 
 
-if __name__ == "__main__":
-    sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)
+class TestMissedReminders(unittest.TestCase):
+    def test_a_missed_timer_still_runs_its_action(self) -> None:
+        """A timer's action survives a restore, so one that came due while the PC slept
+        still runs."""
+        from modules.scheduler import Scheduler
+
+        sched = Scheduler.__new__(Scheduler)
+        sched._reminders = {}
+        due = datetime.now() - timedelta(minutes=5)
+        meta = {
+            "id": "abc",
+            "text": "lights off",
+            "trigger_type": "date",
+            "action": {"job": "control_home_device", "args": {"target": "lamp"}},
+        }
+
+        # modules.scheduler holds its own reference: patching helpers.notify
+        # let every test run write "lights off" into the real bell and history.
+        with mock.patch.object(Scheduler, "_run_action") as run_action, \
+                mock.patch("modules.scheduler.notify"), \
+                mock.patch("helpers.memory_db.delete_reminder"):
+            sched._fire_missed_reminder(meta, due)
+
+        run_action.assert_called_once_with(meta["action"])
+
+    def test_a_long_stale_action_asks_instead_of_acting(self) -> None:
+        """Running "lights off" ten hours late is a surprise, not a service."""
+        from modules.scheduler import Scheduler
+
+        sched = Scheduler.__new__(Scheduler)
+        sched._reminders = {}
+        due = datetime.now() - timedelta(hours=10)
+        meta = {
+            "id": "abc",
+            "text": "lights off",
+            "trigger_type": "date",
+            "action": {"job": "control_home_device", "args": {}},
+        }
+
+        with mock.patch.object(Scheduler, "_run_action") as run_action, \
+                mock.patch("modules.scheduler.notify") as notify, \
+                mock.patch("helpers.memory_db.save_reminder"), \
+                mock.patch("helpers.memory_db.delete_reminder"):
+            sched._fire_missed_reminder(meta, due)
+
+        run_action.assert_not_called()
+        self.assertIn("Want me to do it now?", notify.call_args.args[0])
+
+
+class TestShortMonths(unittest.TestCase):
+    def _dates(self, kw: dict, count: int) -> list:
+        from modules.scheduler import _cron_trigger
+
+        trigger = _cron_trigger(kw)
+        now = datetime(2027, 1, 1).astimezone()
+        previous, found = None, []
+        for _ in range(count):
+            previous = trigger.get_next_fire_time(previous, previous + timedelta(seconds=1) if previous else now)
+            found.append((previous.month, previous.day))
+        return found
+
+    def test_a_day_a_month_lacks_falls_on_its_last_day(self) -> None:
+        self.assertEqual(self._dates({"day": 31, "hour": 9, "minute": 0}, 4), [(1, 31), (2, 28), (3, 31), (4, 30)])
+
+        self.assertEqual(self._dates({"day": 30, "hour": 9, "minute": 0}, 4), [(1, 30), (2, 28), (3, 30), (4, 30)])
+
+        self.assertEqual(self._dates({"month": 2, "day": 29, "hour": 9, "minute": 0}, 2), [(2, 28), (2, 29)])
+
+
+class TestRestartingAndEditing(unittest.TestCase):
+    def setUp(self) -> None:
+        fresh_database(self.addCleanup)
+        from modules.scheduler import Scheduler
+
+        patched = mock.patch("modules.scheduler.notify")
+        patched.start()
+        self.addCleanup(patched.stop)
+        self.Scheduler = Scheduler
+
+    def _start(self):
+        scheduler = self.Scheduler()
+        self.addCleanup(lambda: scheduler._sched.running and scheduler._sched.shutdown(False))
+        return scheduler
+
+    def test_an_interval_keeps_its_count_over_a_restart(self) -> None:
+        first = self._start()
+        first._schedule("aaaa", "", "hours", "", 5, "stretch", None)
+        due = first._sched.get_job("aaaa").next_run_time
+        first._sched.shutdown(False)
+        self.assertEqual(self._start()._sched.get_job("aaaa").next_run_time, due)
+
+    def test_a_monthly_one_can_be_set_and_restored(self) -> None:
+        first = self._start()
+        meta, shown = first._schedule("bbbb", "the 30th at 9am", "monthly", "", 1, "rent", None)
+        self.assertIsNotNone(meta, shown)
+        self.assertIn("due", meta)
+        first._sched.shutdown(False)
+        self.assertIsNotNone(self._start()._sched.get_job("bbbb"))
+
+    def test_an_edit_that_matches_two_asks_which(self) -> None:
+        scheduler = self._start()
+        for reminder_id, text in (("cccc", "pasta for Ann"), ("dddd", "pasta for Bob")):
+            scheduler._schedule(reminder_id, "in 2 hours", "", "", 1, text, None)
+        out = scheduler._edit_reminder("pasta", new_text="rice")
+        self.assertIn("Which one?", out)
+        self.assertIn("cccc", out)
+        self.assertEqual({m["text"] for m in scheduler._reminders.values()}, {"pasta for Ann", "pasta for Bob"})

@@ -3,20 +3,14 @@
 It must appear on the panel with a keyboard, and be gone the moment the sign-in
 ends however it ends: a Chromium left running on a 2 GB Pi is the exact problem
 the native panel exists to avoid.
-
-Run directly: python tests/test_browser.py
 """
 import os
-import sys
 import threading
 import unittest
 import webbrowser
 from unittest import mock
 
-_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, _REPO_ROOT)
-
-from helpers import browser_panel as browser  # noqa: E402
+from helpers import browser_panel as browser
 
 _URL = "https://accounts.google.com/o/oauth2/auth?x=1"
 
@@ -48,29 +42,18 @@ class TestOnThePanel(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
 
-    def test_chromium_opens_the_page_as_a_wayland_app_with_a_throwaway_profile(self) -> None:
+    def test_chromium_and_the_keyboard_open_for_the_sign_in_and_close_with_it(self) -> None:
         with browser.sign_in() as name:
             self.assertTrue(webbrowser.get(name).open(_URL))
             chromium = self.processes[0]
             profile = next(a for a in chromium.command if a.startswith("--user-data-dir=")).split("=", 1)[1]
             self.assertTrue(os.path.isdir(profile))
 
-        self.assertEqual(chromium.command[0], "/usr/bin/chromium")
+        self.assertEqual([p.command[0] for p in self.processes], ["/usr/bin/chromium", "/usr/bin/wvkbd-mobintl"])
         self.assertIn(f"--app={_URL}", chromium.command)
         self.assertIn("--ozone-platform=wayland", chromium.command)
         self.assertEqual(chromium.env, {"WAYLAND_DISPLAY": "wayland-0"})
         self.assertFalse(os.path.exists(profile), "the profile outlived the sign-in")
-
-    def test_the_on_screen_keyboard_comes_with_it(self) -> None:
-        with browser.sign_in() as name:
-            webbrowser.get(name).open(_URL)
-
-        self.assertEqual([p.command[0] for p in self.processes], ["/usr/bin/chromium", "/usr/bin/wvkbd-mobintl"])
-
-    def test_both_are_closed_when_the_sign_in_ends(self) -> None:
-        with browser.sign_in() as name:
-            webbrowser.get(name).open(_URL)
-
         for process in self.processes:
             process.terminate.assert_called_once()
 
@@ -92,13 +75,12 @@ class TestOnThePanel(unittest.TestCase):
 
         self.processes[0].kill.assert_called_once()
 
-    def test_as_the_default_a_bare_webbrowser_open_reaches_the_window(self) -> None:
-        """MSAL takes no browser name and calls webbrowser.open() itself."""
+    def test_as_the_default_it_takes_bare_opens_until_the_sign_in_ends(self) -> None:
+        # MSAL takes no browser name and calls webbrowser.open() itself.
         with browser.sign_in(default=True):
             self.assertTrue(webbrowser.open(_URL))
             self.assertIn(f"--app={_URL}", self.processes[0].command)
 
-    def test_once_the_sign_in_is_over_it_declines_to_open_anything(self) -> None:
         with browser.sign_in(default=True) as name:
             window = webbrowser.get(name)
         started = len(self.processes)
@@ -122,7 +104,7 @@ class TestOnThePanel(unittest.TestCase):
 
 
 class TestNotOnThePanel(unittest.TestCase):
-    def test_with_no_wayland_session_the_default_browser_is_used(self) -> None:
+    def test_without_a_usable_chromium_the_default_browser_is_used(self) -> None:
         with mock.patch("helpers.browser_panel.session_env", return_value=None), mock.patch(
             "helpers.browser_panel.subprocess.Popen"
         ) as popen, mock.patch("helpers.browser_panel.webbrowser.open", return_value=True) as default:
@@ -132,18 +114,6 @@ class TestNotOnThePanel(unittest.TestCase):
         default.assert_called_once_with(_URL)
         popen.assert_not_called()
 
-    def test_as_the_default_it_does_not_ask_itself_to_open_the_page(self) -> None:
-        """webbrowser.open() tries the preferred browser first, which is this one:
-        falling back through it again would never end."""
-        with mock.patch("helpers.browser_panel.session_env", return_value=None):
-            with browser.sign_in(default=True) as name:
-                window = webbrowser.get(name)
-                with mock.patch("helpers.browser_panel.webbrowser.open", side_effect=window.open) as default:
-                    self.assertFalse(window.open(_URL))
-
-        self.assertEqual(default.call_count, 1)
-
-    def test_with_no_chromium_the_default_browser_is_used(self) -> None:
         with mock.patch("helpers.browser_panel.session_env", return_value={"WAYLAND_DISPLAY": "w"}), mock.patch(
             "helpers.browser_panel.shutil.which", return_value=None
         ), mock.patch("helpers.browser_panel.subprocess.Popen") as popen, mock.patch(
@@ -155,7 +125,6 @@ class TestNotOnThePanel(unittest.TestCase):
         default.assert_called_once_with(_URL)
         popen.assert_not_called()
 
-    def test_a_chromium_that_will_not_start_falls_back_too(self) -> None:
         with mock.patch("helpers.browser_panel.session_env", return_value={"WAYLAND_DISPLAY": "w"}), mock.patch(
             "helpers.browser_panel.shutil.which", return_value="/usr/bin/chromium"
         ), mock.patch("helpers.browser_panel.subprocess.Popen", side_effect=OSError("exec format")), mock.patch(
@@ -166,6 +135,13 @@ class TestNotOnThePanel(unittest.TestCase):
 
         default.assert_called_once_with(_URL)
 
+    def test_as_the_default_it_does_not_ask_itself_to_open_the_page(self) -> None:
+        """webbrowser.open() tries the preferred browser first, which is this one:
+        falling back through it again would never end."""
+        with mock.patch("helpers.browser_panel.session_env", return_value=None):
+            with browser.sign_in(default=True) as name:
+                window = webbrowser.get(name)
+                with mock.patch("helpers.browser_panel.webbrowser.open", side_effect=window.open) as default:
+                    self.assertFalse(window.open(_URL))
 
-if __name__ == "__main__":
-    sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)
+        self.assertEqual(default.call_count, 1)

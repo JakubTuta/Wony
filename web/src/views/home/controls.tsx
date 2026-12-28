@@ -13,7 +13,7 @@ const TEMPERATURE_STEP = 0.5;
 const FIELD =
   'text-xs rounded-lg px-2.5 py-1.5 border border-border bg-surface text-ink disabled:opacity-40';
 
-export function StepButton({
+function StepButton({
   label, disabled, onClick, children,
 }: { label: string; disabled: boolean; onClick: () => void; children: React.ReactNode }) {
   return (

@@ -1,14 +1,8 @@
-"""Calling and saving numbers, without a phone number ever reaching the AI.
-
-Run directly: python tests/test_phone.py
-"""
-import os
-import sys
+"""Calling and saving numbers, without a phone number ever reaching the AI."""
 import unittest
 from unittest import mock
-from tests import pc_only
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from tests import pc_only
 
 _DIGITS = "600 700 800"
 
@@ -202,7 +196,7 @@ class TestNumberMasking(unittest.TestCase):
         ("Call me at +48 600 700 800, thanks.", "Call me at [a number], thanks."),
         ("Tel. 600 700 800", "Tel. [a number]"),
         ("600 700 800 or 601 701 801", "[a number] or [a number]"),
-        # Past fifteen digits these used to go out whole.
+        # Runs longer than fifteen digits are masked too.
         ("600 700 800 601 701 801", "[a number]"),
         ("2026-10-17 600 700 800", "2026-10-17 [a number]"),
         ("600 700 800 2026-10-17", "[a number] 2026-10-17"),
@@ -253,5 +247,17 @@ class TestNumberMasking(unittest.TestCase):
                 self.assertEqual(hide(said), expected)
 
 
-if __name__ == "__main__":
-    sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)
+class TestTwoPeopleOneName(unittest.TestCase):
+    def test_a_number_is_not_put_on_whichever_anna_came_first(self) -> None:
+        from modules.contacts import Contacts
+
+        service = mock.MagicMock()
+        service.people().searchContacts().execute.return_value = {"results": [
+            {"person": {"resourceName": "people/1", "names": [{"displayName": "Anna Nowak"}]}},
+            {"person": {"resourceName": "people/2", "names": [{"displayName": "Anna Nowak"}]}},
+        ]}
+        with mock.patch("helpers.google_auth.service", return_value=service), \
+                mock.patch("helpers.config.Config.get", return_value=True):
+            out = Contacts.__new__(Contacts)._add_number("Anna Nowak", "+48 600 100 200", "mobile", "")
+        self.assertIn("2 contacts called Anna Nowak", out)
+        service.people().updateContact.assert_not_called()

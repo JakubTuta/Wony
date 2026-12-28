@@ -125,10 +125,9 @@ def provider(name: str, url: str, interactive: bool) -> typing.Tuple[typing.Any,
     SignInRequired instead of opening anything. Interactive sends the user's
     browser to the sign-in page and waits for them to come back.
     """
-    from pydantic import AnyUrl
-
     from mcp.client.auth import OAuthClientProvider
     from mcp.shared.auth import AuthorizationCodeResult, OAuthClientMetadata
+    from pydantic import AnyUrl
 
     storage = DbTokenStorage(name, keep_client=interactive)
     listener = _Listener() if interactive else None

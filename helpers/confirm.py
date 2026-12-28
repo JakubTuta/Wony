@@ -1,21 +1,11 @@
-"""
-Second-thought gate for jobs that change something the user cares about.
+"""Second-thought gate for jobs that change something the user cares about.
 
-The web UI has always confirmed these before running them, and still does — a
-click there passes the dialog and runs the job directly. The voice path never
-did, and voice is the higher-risk channel, because "delete the email from Anna"
-and "delete the email from Hannah" are one misrecognition apart. This gate sits
-in the agent loop, so it covers voice and typed chat alike.
+The first call of a confirming job is not executed: the model is told to ask the
+user, and the exact (job, arguments) pair is armed. It runs when the model calls
+it again in a *later* turn. Retrying within the same turn must not work, and
+there is no tool argument for it: a flag the model sets itself is no confirmation.
 
-How it works: the first time the agent tries to run a confirming job, the call
-is not executed. Instead the model is told to ask the user, and the exact
-(job, arguments) pair is armed. The user answers, the model calls the job again
-in a *later* turn, the armed pair matches, and it runs.
-
-Requiring a later turn is the whole point: a model that simply retried inside
-the same turn would defeat the gate, and models do exactly that. It is not in
-the tool schema for the same reason — a flag the model sets itself is not a
-confirmation.
+The web page confirms with its own dialog and runs the job directly.
 """
 
 import hashlib
@@ -24,9 +14,8 @@ import threading
 import time
 import typing
 
-# How long an armed confirmation stays good. Long enough for "are you sure?" →
-# "yes" with a pause in between, short enough that yesterday's half-finished
-# delete cannot be completed by an unrelated request.
+# How long an armed confirmation lasts: time for "are you sure?" and "yes", not
+# enough for yesterday's delete to be completed by an unrelated request.
 _ARM_TTL_SECONDS = 300.0
 
 _lock = threading.Lock()

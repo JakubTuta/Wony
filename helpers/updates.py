@@ -230,7 +230,7 @@ def _run_setup_update() -> typing.Tuple[bool, str]:
     return code == 0, log_path
 
 
-# ------------------------------------------------------------------ web page
+# Web page
 
 
 def download_web_ui(dist_dir: str) -> str:

@@ -253,7 +253,7 @@ def directions(
     return "\n".join(parts)
 
 
-# ------------------------------------------------------------------ shared
+# Shared
 
 
 def _google_key() -> str:
@@ -388,7 +388,7 @@ def _render_places(
     return f"{text}\n{osm_mod.ATTRIBUTION}." if osm else text
 
 
-# ------------------------------------------------------------------ OpenStreetMap
+# OpenStreetMap
 
 
 def _osm_category(query: str) -> typing.Optional[str]:
@@ -489,7 +489,7 @@ def _osm_point(text: str) -> typing.Optional[typing.Tuple[float, float]]:
     return (float(hits[0]["lat"]), float(hits[0]["lon"])) if hits else None
 
 
-# ------------------------------------------------------------------ Google
+# Google
 
 
 class _GoogleError(Exception):

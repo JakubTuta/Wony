@@ -858,7 +858,6 @@ def build_app() -> FastAPI:
         )
         return {"id": turn_id, "text": result.text, "calls": safe_calls}
 
-
     @app.post("/api/chat/clear")
     def clear_chat() -> typing.Dict[str, str]:
         from helpers.conversation import Conversation

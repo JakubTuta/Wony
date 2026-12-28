@@ -1,15 +1,5 @@
-"""
-Always-on tray host for Wony.
-
-Run with pythonw.exe for no console window:
-  pythonw wony.py tray   (or: pythonw tray_app.py)
-
-Threading model:
-  MAIN thread  — pystray Icon.run() (required by pystray on Windows)
-  daemon thread — uvicorn web server (WebServerController)
-  daemon thread — openWakeWord wake-word listener (WakeWordListener)
-  daemon thread — global push-to-talk hotkey listener (pynput, optional)
-  daemon threads — pollers / scheduler (BackgroundJobs / APScheduler)
+"""The tray host: web server, wake word, hotkey and pollers on daemon threads,
+pystray on the main thread (it requires that on Windows).
 """
 
 import atexit
@@ -142,7 +132,6 @@ def _run_tray() -> None:
         )
         sys.exit(1)
 
-    # Single-instance guard
     if not instance.acquire():
         _message_box("Wony", "Wony is already running in the system tray.")
         return
@@ -185,7 +174,6 @@ def _run_tray() -> None:
     web = WebServerController(app, server_address.HOST, server_address.pick_port())
     web_url = web.url
 
-    # Build wake-word listener (no-op if disabled or deps missing)
     from helpers.wakeword import WakeWordListener
 
     wakeword = WakeWordListener(employer)
@@ -197,12 +185,10 @@ def _run_tray() -> None:
         preload_model()
         preload_tts()
 
-    # Build controller
     from helpers.assistant_controller import AssistantController
 
     controller = AssistantController(employer, web, wakeword)
 
-    # Build tray icon
     icon_image = _load_icon_image()
     assistant_name = Config.get("assistant.name", "Wony")
 
@@ -219,7 +205,7 @@ def _run_tray() -> None:
 
     Employer.set_exit_hook(_tray_exit_hook)
 
-    # ── Push-to-talk: tray "Listen now" menu item + global hotkey ───────────
+    # Push-to-talk: tray "Listen now" and the global hotkey
     from helpers.push_to_talk import do_speak, hotkey_label, start_hotkey, stop_hotkey
 
     def _do_listen_now() -> None:
@@ -361,11 +347,8 @@ def _run_tray() -> None:
         icon.stop()
 
     def _do_restart() -> None:
-        # Full teardown *before* spawning the new process — it binds the same
-        # web port, and starting it while this one still holds that port (or
-        # the instance lock) would just lose the race and quit right
-        # back out. icon.stop() at the end runs the normal exit path's own
-        # (idempotent) cleanup and os._exit — no need to repeat it here.
+        # Full teardown before spawning: the new process would lose the race for the web
+        # port and the instance lock. icon.stop() runs the normal exit path.
         _stop_hotkey()
         controller.shutdown()
         from helpers.media_pause import resume_all
@@ -447,7 +430,6 @@ def _run_tray() -> None:
     # Ensure icon.stop() fires on process exit (e.g., sys.exit from a thread)
     atexit.register(lambda: _icon_ref[0].stop() if _icon_ref[0] else None)
 
-    # Start everything
     controller.start()
     _start_hotkey()
 

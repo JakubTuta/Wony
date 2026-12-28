@@ -3,13 +3,9 @@ No network: the Gmail service is a mock. What the jobs do with a mail backend,
 whichever provider, is tests/test_mail_core.py."""
 import base64
 import email
-import os
-import sys
 import unittest
 from email import policy
 from unittest import mock
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
 def _parsed(built: dict):
@@ -166,7 +162,3 @@ class TestLocalFiles(unittest.TestCase):
             files, problem = self._files()
         self.assertEqual(files, [])
         self.assertTrue(problem)
-
-
-if __name__ == "__main__":
-    unittest.main()

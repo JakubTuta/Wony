@@ -1,17 +1,11 @@
 """Outlook mail through a fake Microsoft Graph: which request shape each job
 makes, the headers every call carries, and draft-then-send.
-
-Run directly: python tests/test_mail_microsoft.py
 """
-import os
-import sys
 import unittest
 from unittest import mock
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-from tests.graph_fake import GraphCase
 from tests import pc_only
+from tests.graph_fake import GraphCase
 
 
 def _recent(days_ago: int = 0) -> str:
@@ -224,7 +218,3 @@ class TestBatches(unittest.TestCase):
             replies = graph.batch("me", [{"method": "GET", "url": f"/me/messages/{i}"} for i in range(45)])
         self.assertEqual([len(chunk) for chunk in sent], [20, 20, 5])
         self.assertEqual(len(replies), 45)
-
-
-if __name__ == "__main__":
-    sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)

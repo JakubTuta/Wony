@@ -1,13 +1,11 @@
 """Indexed documents follow the files they came from, and a failed index says so.
 No model: embed() is replaced, and the database calls are mocks."""
 import os
-import sys
 import tempfile
 import unittest
 from unittest import mock
-from tests import pc_only
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from tests import pc_only
 
 
 class _Store:
@@ -163,5 +161,16 @@ class TestWatchedFolders(unittest.TestCase):
         self.assertEqual(self._indexed_names(), ["b.md", "c.txt", "d.txt"])
 
 
-if __name__ == "__main__":
-    unittest.main()
+class TestSemanticChunking(unittest.TestCase):
+    def test_long_document_becomes_many_chunks(self) -> None:
+        """A whole document in one embedding row is searchable by its opening
+        paragraph and nothing else — the model truncates the rest."""
+        from helpers.semantic import _CHUNK_CHARS, chunk_text
+
+        text = "\n\n".join(f"Paragraph {i}. " + "word " * 60 for i in range(40))
+        chunks = chunk_text(text)
+
+        self.assertGreater(len(chunks), 1)
+        self.assertTrue(all(len(c) <= _CHUNK_CHARS for c in chunks))
+        # The tail must survive: it is what "index a 50-page PDF" is asking for.
+        self.assertIn("Paragraph 39", chunks[-1])

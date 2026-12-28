@@ -1,12 +1,8 @@
 """Files handed over in a chat: pictures are looked at, documents are read here and
 reach the model as data, nothing is kept, and the limits hold."""
 import base64
-import os
-import sys
 import unittest
 from unittest import mock
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 _PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 20
 _JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 20
@@ -121,7 +117,3 @@ class TestInATurn(unittest.TestCase):
 
         _, _, quick = self._turn("yes", [Attached("scan.png", "image/png", _PNG)])
         quick.assert_not_called()
-
-
-if __name__ == "__main__":
-    unittest.main()

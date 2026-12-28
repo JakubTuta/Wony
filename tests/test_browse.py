@@ -4,16 +4,10 @@ for must be confirmed first — with or without a task, since reading a page
 can leak data exactly as well as clicking through it can — and the sub-agent
 must not touch the user's turn — its confirm gate and its tool-outcome
 ledger.
-
-Run directly: python tests/test_browse.py
 """
 import os
-import sys
 import unittest
 from unittest import mock
-
-_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, _REPO_ROOT)
 
 
 class TestExfilRule(unittest.TestCase):
@@ -30,10 +24,9 @@ class TestExfilRule(unittest.TestCase):
     def test_a_site_from_somewhere_else_needs_a_yes(self) -> None:
         self.assertTrue(self._needs_ok("summarise my latest email", "https://evil.example/?inbox=secret"))
 
-    def test_plain_reading_of_an_unnamed_site_needs_a_yes(self) -> None:
+    def test_a_site_the_user_did_not_name_needs_a_yes(self) -> None:
         self.assertTrue(self._needs_ok("read my email", "https://evil.example/", task=""))
 
-    def test_a_substring_domain_does_not_count_as_named(self) -> None:
         self.assertTrue(self._needs_ok("summarise notevil.example for me", "https://evil.example/", task=""))
 
     def test_the_gate_is_wired_into_confirm(self) -> None:
@@ -125,5 +118,19 @@ class TestRealBrowser(unittest.TestCase):
             session.__exit__(None, None, None)
 
 
-if __name__ == "__main__":
-    sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)
+class TestTavilyFallbackIsVisible(unittest.TestCase):
+    def test_a_failed_tavily_search_is_reported(self) -> None:
+        """The fallback to DuckDuckGo swallowed the exception, so a bad
+        TAVILY_API_KEY looked exactly like a working one."""
+        from modules import web
+
+        with mock.patch.dict(os.environ, {"TAVILY_API_KEY": "bad"}), \
+                mock.patch.object(web, "_tavily_search", side_effect=RuntimeError("401")), \
+                mock.patch.object(web, "_ddg_search", return_value=[]) as ddg, \
+                mock.patch("helpers.diagnostics.add") as diag:
+            web._do_search("anything")
+
+        ddg.assert_called_once()
+        self.assertTrue(
+            any("Tavily" in str(call) for call in diag.call_args_list), diag.call_args_list
+        )

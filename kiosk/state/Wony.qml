@@ -133,11 +133,6 @@ QtObject {
         Api.ackNotification(id)
     }
 
-    function ackAll() {
-        notifications = []
-        Api.ackAllNotifications()
-    }
-
     // Optimistic: the overlay comes off on the touch, not on the round trip,
     // because the panel is already lighting up and a screen that stays black for
     // another 200 ms reads as a device that did not hear you.

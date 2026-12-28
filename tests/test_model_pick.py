@@ -1,16 +1,10 @@
-"""Claude and Gemini always run their fastest model. "Latest" used to mean the
-newest model of any family (Anthropic) or the alphabetically last name
-(Gemini) — which could be the slowest model, a preview, or a TTS-only one.
-
-Run directly: python tests/test_model_pick.py
+"""Claude and Gemini always run their fastest model, never merely the newest or the
+alphabetically last, which could be slow, a preview or TTS-only.
 """
 import os
-import sys
 import types
 import unittest
-
-_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, _REPO_ROOT)
+from unittest import mock
 
 
 def _gemini(name: str, chat: bool = True):
@@ -55,12 +49,8 @@ class TestPickHaiku(unittest.TestCase):
 
 class TestGetModelAutoDetect(unittest.TestCase):
     def test_anthropic_wins_when_both_keys_are_set_and_no_provider_chosen(self) -> None:
-        """Claude isn't used to train Anthropic's models; Gemini's free tier
-        is reviewed and used to train Google's. Auto-detect with both keys
-        present and no explicit choice should prefer the one that does less
-        with the user's data, not whichever key happened to be checked first."""
-        from unittest import mock
-
+        """With both keys and no choice made, Anthropic wins: it does not train on API
+        data, and Gemini's free tier does."""
         from helpers.model import get_model
 
         with mock.patch("helpers.config.Config.get", return_value=None), \
@@ -68,5 +58,33 @@ class TestGetModelAutoDetect(unittest.TestCase):
             self.assertEqual(get_model(), ["anthropic", "a-key"])
 
 
-if __name__ == "__main__":
-    sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)
+class TestProviderDetails(unittest.TestCase):
+    def test_readiness_names_the_provider_that_is_used(self) -> None:
+        from helpers import model
+        from helpers.config import Config
+
+        keys = {"ANTHROPIC_API_KEY": "a", "GEMINI_API_KEY": "g"}
+        with mock.patch.dict(os.environ, keys), \
+                mock.patch.object(Config, "get", side_effect=lambda key, default=None: default):
+            self.assertEqual(model.get_model()[0], "anthropic")
+            self.assertIn("Anthropic", model.describe_readiness()[1])
+
+    def test_a_failed_model_list_is_not_asked_again_at_once(self) -> None:
+        from helpers import model
+
+        client = mock.Mock()
+        client.models.list.side_effect = OSError("offline")
+        with mock.patch.dict(model._resolved_model_cache, clear=True), \
+                mock.patch.dict(model._list_again_at, clear=True):
+            for _ in range(3):
+                self.assertEqual(model._get_anthropic_model(client), model._FALLBACK_ANTHROPIC_MODEL)
+        client.models.list.assert_called_once()
+
+    def test_a_failed_tool_call_is_marked_for_claude(self) -> None:
+        from helpers import model
+
+        sent = model._to_anthropic_messages([
+            {"role": "tool_call", "id": "1", "name": "x", "args": {}},
+            {"role": "tool_result", "id": "1", "name": "x", "content": "Error: no.", "is_error": True},
+        ])
+        self.assertTrue(sent[-1]["content"][0]["is_error"])

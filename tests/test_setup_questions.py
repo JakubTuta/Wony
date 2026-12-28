@@ -1,25 +1,17 @@
-"""setup.py used to skip most of config.example.yaml: personality, "speak up on
-its own" and "learn about me" were never asked, and ticking the wake word
-installed it but left it switched off. Nothing failed — the questions just were
-not there — so these pin what setup asks and where the answers land.
-
-Run directly: python tests/test_setup_questions.py
+"""Setup asks about everything config.example.yaml offers. A missing question fails
+nothing, so these pin what is asked and where the answers land.
 """
-import importlib.util
 import io
 import os
 import shutil
-import sys
 import tempfile
 import unittest
 from unittest import mock
 
-_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, _REPO_ROOT)
+from helpers import edition
+from tests import load_setup, panel_only, pc_only
 
-from helpers import edition  # noqa: E402
-from tests import pc_only  # noqa: E402
-from tests import panel_only  # noqa: E402
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 # Telegram's is set by pairing at startup; Spotify's can only be picked from the
 # devices Spotify lists once signed in, so it is chosen on the player or Settings.
@@ -29,18 +21,11 @@ if edition.is_panel():
     _NOT_ASKED.add("server.port")
 
 
-def _load_setup():
-    spec = importlib.util.spec_from_file_location("setup_under_test", os.path.join(_REPO_ROOT, "setup.py"))
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
 class TestSetupQuestions(unittest.TestCase):
     def setUp(self) -> None:
         import helpers.settings as settings
 
-        self.setup = _load_setup()
+        self.setup = load_setup()
         self.settings = settings
         self.dir = tempfile.mkdtemp()
         self.path = os.path.join(self.dir, "config.yaml")
@@ -180,7 +165,3 @@ class TestSetupQuestions(unittest.TestCase):
             self.setup.step_working_day()
         calendar = self._saved()["modules"]["calendar"]
         self.assertEqual((calendar["work_start_hour"], calendar["work_end_hour"]), (8, 17))
-
-
-if __name__ == "__main__":
-    unittest.main(verbosity=2)

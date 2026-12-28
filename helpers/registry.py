@@ -240,7 +240,6 @@ class ServiceRegistry:
                 continue
             paragraph.append(line)
         text = " ".join(paragraph)
-        # Strip [... JOB] / [... METHOD] style tags
         if text.startswith("[") and "]" in text:
             text = text[text.index("]") + 1:].strip()
         match = re.match(r".{1,240}?[.!?](?=\s|$)", text)
@@ -256,16 +255,7 @@ class ServiceRegistry:
         summary: str = "",
         confirms: typing.Any = False,
     ):
-        """
-        Decorator to register a standalone job function.
-
-        Usage:
-            @register_job
-            def my_job(): ...
-
-            @register_job(module_name="weather", requires=Requirement(...))
-            def weather(city): ...
-        """
+        """Decorator to register a standalone job function, bare or with arguments."""
 
         def decorator(func):
             job_name = name_or_func if isinstance(name_or_func, str) else func.__name__
@@ -294,7 +284,6 @@ class ServiceRegistry:
                     )
                     if requires and getattr(requires, "setup_hint", ""):
                         cls._module_hints[module_name] = requires.setup_hint
-                    # Store for later retry by health watcher
                     entry = cls._reinit_pending.setdefault(
                         module_name, {"kind": "jobs", "items": []}
                     )
@@ -325,16 +314,7 @@ class ServiceRegistry:
         module_name: typing.Optional[str] = None,
         requires: typing.Any = None,
     ):
-        """
-        Register a service class with optional module gating and requirement checks.
-
-        Usage:
-            @register_service
-            class MyService: ...
-
-            @register_service(module_name="spotify", requires=Requirement(...))
-            class Spotify: ...
-        """
+        """Register a service class with optional module gating and requirement checks."""
 
         def do_register(svc_class: type) -> type:
             svc_module_name = module_name or svc_class.__name__.lower()
@@ -354,7 +334,6 @@ class ServiceRegistry:
                 )
                 if requires and getattr(requires, "setup_hint", ""):
                     cls._module_hints[svc_module_name] = requires.setup_hint
-                # Store for later retry by health watcher
                 cls._reinit_pending[svc_module_name] = {
                     "kind": "service", "cls": svc_class, "requires": requires
                 }
@@ -405,14 +384,7 @@ class ServiceRegistry:
         summary: str = "",
         confirms: typing.Any = False,
     ):
-        """
-        Decorator to mark service methods as jobs.
-
-        Usage:
-            class MyService:
-                @method_job
-                def my_method(self): ...
-        """
+        """Mark a service method as a job."""
 
         def decorator(method):
             method_name = (

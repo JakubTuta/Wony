@@ -13,7 +13,6 @@ playback of common phrases (e.g. the "Yes?" wake-word acknowledgement).
 import os
 import sys
 
-# Allow running from project root or from scripts/
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)

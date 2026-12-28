@@ -2,7 +2,7 @@
 
 The [README](../README.md) (PC) and [panel.md](panel.md) (Raspberry Pi panel) are
 for someone who wants the assistant to work. This file is for someone changing
-it. Engineering rules live in [CLAUDE.md](../CLAUDE.md); read that first.
+it.
 
 ## Two editions
 
@@ -30,7 +30,7 @@ What differs is said in one of these places, not in copied files:
 
 Run the tests once for each: `WONY_EDITION=pc` and `WONY_EDITION=panel`. A test of
 something only one edition has is marked `pc_only` or `panel_only` (from
-`tests`).
+`tests`). CI also lints the Python with `ruff check` (`ruff.toml`).
 
 ## Layout
 
@@ -40,13 +40,13 @@ something only one edition has is marked `pc_only` or `panel_only` (from
 | `wony.sh`              | The panel's launcher: finds Python, then runs `wony.py` (`setup` runs `setup.py`) |
 | `tray_app.py`          | Tray icon host; owns restart                                          |
 | `setup.py`             | Installer and `configure`, the steps both editions share. Stdlib only until it has installed packages |
-| `installer/`           | The steps of one edition each (`pc.py`, `panel.py`), stdlib only too  |
+| `installer/`           | `pc.py`, `panel.py` steps and the shared `catalogue.py`; stdlib only  |
 | `kiosk/`               | The touch panel: Qt Quick (QML), run by `qml6`; see "The panel app"   |
 | `helpers/`             | Shared machinery: agent loop, registry, confirm gate, config, web API |
 | `modules/`             | One file per switchable feature; each registers jobs                  |
 | `web/`                 | React + Vite chat UI, built to `web/dist` (not in the repo)           |
 | `requirements/`        | One requirements file per feature                                     |
-| `tests/`               | `python -m pytest -q` from the venv                                   |
+| `tests/`               | `python -m unittest discover -s tests -t .` from the venv             |
 | `training/`            | Custom wake-word training (WSL script and Colab notebook)             |
 
 ## Running it
@@ -538,11 +538,11 @@ connect (`modules/mcp._start_sign_in`) opens a browser, in the background. The
 
 ## Adding a job
 
-See "Jobs are the model's API" in CLAUDE.md. Short version: one job with an
-`action` argument beats several near-identical ones; the first docstring
-paragraph and `Args:` are what the model sees; return a `str` and use
-`@capture_response`; declare `confirms=` for anything that changes something the
-user cares about and is hard to take back, `undo.push` for what is easy to;
+A job is the model's API: one job with an `action` argument beats several
+near-identical ones; the first docstring paragraph and `Args:` are what the model
+sees; return a `str` and use `@capture_response`; declare `confirms=` for anything
+that changes something the user cares about and is hard to take back, `undo.push`
+for what is easy to;
 give the module a `Requirement` whose `setup_hint` tells a non-developer what to
 click; add the module to `helpers.settings.MODULES` with a description the tool
 picker can match requests against.

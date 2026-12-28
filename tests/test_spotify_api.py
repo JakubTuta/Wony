@@ -1,12 +1,8 @@
 """What is sent to Spotify: the endpoints it still has, and searches that find
 the song the user named."""
-import os
-import sys
 import unittest
 import urllib.parse
 from unittest import mock
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
 def _spotify(*answers):
@@ -78,5 +74,30 @@ class TestSearch(unittest.TestCase):
         self.assertEqual(self._search(spotify, "", "Queen", "")["type"], "artists")
 
 
-if __name__ == "__main__":
-    unittest.main()
+class TestSpotifyTokenPersistence(unittest.TestCase):
+    def test_a_refreshed_token_is_written_back(self) -> None:
+        """A refreshed token's expiry is cached too, or every start refreshes again."""
+        import inspect
+
+        from modules import spotify
+
+        source = inspect.getsource(spotify.Spotify._refresh_access_token)
+        self.assertIn("_save_tokens", source)
+
+
+class TestSpotifyPrefersTheSong(unittest.TestCase):
+    def _search(self, content_type: str = ""):
+        from modules.spotify import Spotify
+
+        data = {
+            "tracks": {"items": [{"uri": "spotify:track:1", "name": "Thriller", "artists": [{"name": "MJ"}]}]},
+            "albums": {"items": [{"uri": "spotify:album:1", "name": "Thriller", "artists": [{"name": "MJ"}]}]},
+            "artists": {"items": []},
+        }
+        spotify = Spotify.__new__(Spotify)
+        spotify._make_spotify_request = lambda method, url: mock.Mock(json=lambda: data, url=url)
+        # retry_on_unauthorized wraps _search; call what is under it.
+        return Spotify._search.__wrapped__(spotify, "Thriller", "", content_type)
+
+    def test_play_a_title_starts_the_track_not_the_album_of_that_name(self) -> None:
+        self.assertEqual(self._search()["type"], "tracks")

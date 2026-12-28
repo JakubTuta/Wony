@@ -136,10 +136,8 @@ def _smarter_client(service: str) -> typing.Any:
 
 def ask_smarter(service: str, system: str, prompt: str) -> str:
     """One answer from `service`'s stronger model, with no tools and no history.
-
-    Raises when the provider does; the caller says so. Sonnet answers at medium
-    effort, not its default of high: it is asked because the question is hard, not
-    because it deserves the longest think.
+    Raises when the provider does. Sonnet answers at medium effort: it is asked
+    because the question is hard, not to think as long as it can.
     """
     client = _smarter_client(service)
     if service == "anthropic":
@@ -319,14 +317,8 @@ def _cache_last_message(messages: typing.List[typing.Any]) -> typing.List[typing
 
 
 def _should_think(has_tools: bool, think: bool = False, quick: bool = False) -> bool:
-    """Whether the model should think (reason) for this call.
-
-    Always on pure-generation calls (describing a screenshot) unless `quick`: a
-    background summary has nothing to reason about. In the tool loop only when
-    the caller asks: a spoken turn never does, because thinking delays the first
-    word. Claude's thinking blocks travel back with the tool calls
-    (`_anthropic_content`), as Anthropic requires.
-    """
+    """Whether the model should reason before this call: always for pure generation
+    unless `quick`, in the tool loop only when asked (a spoken turn never is)."""
     return not quick and (think or not has_tools)
 
 
@@ -601,8 +593,7 @@ def send_message(
     base64_image: typing.Optional[str] = None
     if image is not None:
         encoded = helpers_tools.numpy_image_to_base64_bytes(image)
-        # Every provider wants base64 as text, not bytes; decoding here rather
-        # than relying on each SDK's implicit bytes→str coercion.
+        # Every provider wants base64 as text.
         base64_image = encoded.decode("ascii") if encoded is not None else None
 
     if is_instance(client, "google.genai", "Client"):
@@ -689,9 +680,7 @@ def send_message(
 
         user_message: typing.Dict[str, typing.Any] = {"role": "user", "content": message}
         if base64_image is not None:
-            # Vision models (llava, llama3.2-vision, …) take base64 images on the
-            # message. Without this, "explain what's on screen" on Ollama answered
-            # from the prompt alone, having never seen the screenshot.
+            # Vision models take base64 images on the message.
             user_message["images"] = [base64_image]
         ollama_messages.append(user_message)
 
@@ -869,16 +858,11 @@ def send_agent_messages(
 ) -> typing.Union[
     genai_types.GenerateContentResponse, anthropic.types.Message, ollama.ChatResponse
 ]:
-    """Send a full agent message list (may include tool results) to the model.
+    """Send the agent's message list to the model.
 
-    `messages` is a provider-neutral list of dicts, each with at least:
-      {"role": "user"|"assistant"|"tool_result", "content": str}
-    Tool call dicts from a prior response may also appear with extra keys:
-      {"role": "tool_call", "id": str, "name": str, "args": dict}
-
-    This function converts that neutral list to the provider's native format.
-    think: reason before calling tools (see _should_think).
-    strong: use the provider's stronger model (Sonnet or Pro); Ollama keeps its own.
+    `messages` is provider-neutral: {"role": "user"|"assistant"|"tool_result",
+    "content": str}, and {"role": "tool_call", "id", "name", "args"} from an
+    earlier response. think and strong: see _should_think and stronger_model.
     """
     if client is None:
         raise Exception("AI client not initialized.")
@@ -1003,15 +987,12 @@ def stream_agent_step(
     tools_added: bool = False,
     strong: bool = False,
 ) -> typing.Tuple[str, typing.List[typing.Dict[str, typing.Any]]]:
-    """Run one agent step with streaming: text deltas are emitted through
-    on_text the moment they arrive, so TTS can start before the model finishes.
+    """One agent step with streaming: text deltas go to on_text as they arrive, so
+    TTS can start before the model finishes.
 
-    Returns (text, tool_calls). tool_calls entries have the same shape as
-    helpers.agent._extract_all_tool_calls: {"id", "name", "args"} plus, on the
-    first entry, the provider's raw reply for faithful history replay —
-    "_gemini_content" (thought signatures, which Gemini 3 requires) or
-    "_anthropic_content" (thinking blocks, which Claude requires back unchanged).
-    think, strong: as for send_agent_messages.
+    Returns (text, tool_calls), shaped like agent._extract_all_tool_calls; the
+    first call also carries the provider's raw reply ("_gemini_content" or
+    "_anthropic_content"), which must be sent back unchanged.
     """
     if client is None:
         raise Exception("AI client not initialized.")

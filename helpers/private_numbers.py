@@ -42,7 +42,6 @@ _TOKEN = re.compile(r"\[number (\d+)\]")
 _HIDDEN = "[a number]"
 
 
-
 def _turn() -> typing.Dict[str, str]:  # "[number 1]" -> "+48 600 700 800"
     return turn_vars().setdefault("numbers", {})
 

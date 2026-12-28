@@ -1,15 +1,7 @@
-"""
-One agent turn, from text in to text out.
-
-Every input path runs through run_turn(): the voice loop, POST /api/chat, the
-WebSocket chat. It owns the things that must not be duplicated per caller —
-the process-wide agent lock, the cancel signal, the per-turn tool-outcome
-ledger, the wall-clock backstop, and the translation of a failure into
-something a human can read.
-
-Callers keep only what is theirs: the voice path rigs TTS streaming, barge-in
-and the "one moment" cue into `on_text`; every caller records its own turn into
-Conversation, because the WebSocket path needs the turn id back.
+"""One agent turn, text in to text out, for every input path (voice, /api/chat,
+the WebSocket). Owns what must not be duplicated per caller: the agent lock, the
+cancel signal, the tool-outcome ledger, the time limit and wording a failure.
+Callers record their own turn into Conversation: the WebSocket needs its id.
 """
 
 import contextlib
@@ -26,11 +18,8 @@ MAX_AGENT_STEPS = 5
 # and a turn of five calls ran out of steps on a four-step routine.
 _ROUTINE_STEPS = 8
 
-# Wall-clock backstop for one turn (LLM + tool calls). Checked between agent
-# steps and before each tool call — not a hard preempt of a call already in
-# flight, which is what the AI client / helpers.net timeouts are for. Without
-# it a stuck tool loop holds agent_lock, and so every other turn, until the
-# process is restarted.
+# Time limit for one turn, checked between steps and before each tool call.
+# Without it a stuck tool loop holds agent_lock, and every other turn, forever.
 _TURN_TIMEOUT_SECONDS = 120.0
 
 
@@ -85,8 +74,7 @@ def run_turn(
     attachments are files the user handed over (helpers/attachments.py):
     pictures are seen, documents are read here and reach the model as data.
     """
-    from helpers import attachments as attached_files
-    from helpers import confirm, private_numbers, toolset
+    from helpers import attachments as attached_files, confirm, private_numbers, toolset
     from helpers.agent import _fallback_from_calls, run_agent
     from helpers.bootstrap import get_ai_client
     from helpers.conversation import Conversation
@@ -119,11 +107,8 @@ def run_turn(
     agent_err: typing.Optional[Exception] = None
 
     with _shown_as_thinking(), agent_lock:
-        # Inside the lock: a cancel raised against a previous turn must not
-        # abort this one, but clearing it before acquiring could cancel a turn
-        # that is still running. The ledger is reset here for the same reason —
-        # it is read back by the voice path to decide whether to speak, and a
-        # leftover entry from another turn would answer for this one.
+        # Inside the lock: clearing the cancel before acquiring could cancel the turn
+        # still running. The same goes for the outcome ledger the voice path reads.
         clear_cancel()
         # "Stop" pressed while this turn waited its turn means this one too.
         if cancels() != stops_before:
@@ -255,9 +240,8 @@ def _more_jobs(name: str, result: str) -> typing.Dict[str, typing.Callable]:
     return {resolved: jobs[resolved]} if resolved else {}
 
 
-# Answers that need no model: the previous turn asked "should I…?", or the user
-# wants the last change back. Saying the call again through the model costs a
-# round trip, and a model that re-sends it slightly differently asks again.
+# Answered without the model: "yes" or "no" to the previous turn's question, and
+# "undo". A model re-sending the call slightly differently would ask again.
 _YES = {
     "yes", "yeah", "yep", "yes please", "sure", "ok", "okay", "do it", "go ahead",
     "confirm", "confirmed", "yes do it", "please do", "go for it",

@@ -1,24 +1,18 @@
-"""Making the Pi a Wony panel at boot, and putting the desktop back.
-
-The risk here is a Pi that boots to a black screen: the desktop turned off and
-the panel not turned on. These tests pin the order of the steps, that a failure
-in the middle restores what it changed, and that uninstall undoes install.
-
-Run directly: python tests/test_autostart_panel.py
+"""Making the Pi a Wony panel at boot, and putting the desktop back. A wrong order
+leaves a black screen, so these pin the steps, the restore after a failure partway, and
+that uninstall undoes install.
 """
 import json
 import os
 import shlex
 import shutil
-import sys
 import tempfile
 import unittest
 from unittest import mock
 
-_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, _REPO_ROOT)
+from helpers import autostart_panel as autostart
 
-from helpers import autostart_panel as autostart  # noqa: E402
+_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
 @unittest.skipIf(os.name == "nt", "the unit is written for Linux paths")
@@ -230,7 +224,3 @@ class TestLegacyUnit(unittest.TestCase):
 
             self.assertFalse(os.path.exists(old))
             systemctl.assert_any_call("disable", "--now", autostart.LEGACY_BROWSER_UNIT_NAME)
-
-
-if __name__ == "__main__":
-    sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)

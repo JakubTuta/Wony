@@ -4,9 +4,9 @@ import numpy as np
 
 import helpers.model as helpers_model
 from helpers import edition
-from helpers.model import anthropic, genai, genai_types, ollama
 from helpers.conversation import Conversation
 from helpers.decorators import capture_response
+from helpers.model import anthropic, genai, genai_types, ollama
 from helpers.registry import register_job, simple_service
 
 # Below this cosine similarity a stored turn or document passage is not about
@@ -602,8 +602,7 @@ class AI:
             """
             import os
 
-            from helpers import doc_folders
-            from helpers import semantic as _sem
+            from helpers import doc_folders, semantic as _sem
 
             wanted = (action or "list").strip().lower()
 
@@ -670,8 +669,7 @@ class AI:
     def _refresh_documents() -> None:
         """Read again the indexed files that changed since, so a search answers
         from what they say now and not from the version first added."""
-        from helpers import doc_folders
-        from helpers import semantic as _sem
+        from helpers import doc_folders, semantic as _sem
         from helpers.text_extract import extract_file
 
         doc_folders.sync()
@@ -798,7 +796,7 @@ class AI:
             raise ValueError("Couldn't find the text in the screenshot.")
 
 
-# ------------------------------------------------------------------ harder questions
+# Harder questions
 
 _SMARTER_NAMES = {"anthropic": "Claude", "gemini": "Gemini"}
 _SMARTER_SYSTEM = (

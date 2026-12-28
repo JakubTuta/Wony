@@ -316,7 +316,3 @@ class TestMeetings(_Meetings):
         memory_db.wipe_all()
         self.assertEqual(memory_db.meeting_rows(), [])
         self.assertFalse(os.path.exists(folder))
-
-
-if __name__ == "__main__":
-    unittest.main()

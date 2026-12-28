@@ -1,15 +1,9 @@
 """With "Keep my email and calendar from the AI" on, mail and events reach the
 user and never the model. A leak here fails silently — the answer still looks
 right — so each path that hands text to the model is pinned.
-
-Run directly: python tests/test_private_data.py
 """
-import os
-import sys
 import unittest
 from unittest import mock
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 _MAIL = "From: Anna\n  Subject: The secret plan"
 _SECRET = "secret plan"
@@ -160,7 +154,3 @@ class TestOtherPaths(unittest.TestCase):
             self.assertTrue(private_data.withheld("find_outlook_events"))
             # A task list is not mail or calendar.
             self.assertFalse(private_data.withheld("manage_todo"))
-
-
-if __name__ == "__main__":
-    sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)

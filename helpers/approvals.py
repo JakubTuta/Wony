@@ -115,7 +115,7 @@ def needs_yes(job: str, args: typing.Dict[str, typing.Any]) -> bool:
     return not only_reads(job, args) or confirm.needed(job, args)
 
 
-# ------------------------------------------------------------------ the question
+# The question
 
 _VALUE_CHARS = 300
 

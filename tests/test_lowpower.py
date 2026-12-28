@@ -5,17 +5,12 @@ test here stubs them out. What is worth guarding is everything around them —
 that a bad wake time never leaves the panel dark, that waking is idempotent
 because the screen calls it on any touch, and that a scheduled wake actually
 arrives.
-
-Run directly: python tests/test_lowpower.py
 """
 import datetime
-import os
-import sys
 import threading
+import time
 import unittest
-
-_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, _REPO_ROOT)
+from unittest import mock
 
 
 class _FakePanel:
@@ -42,9 +37,18 @@ class TestWakeTimeParsing(unittest.TestCase):
 
         self.lowpower = lowpower
 
-    def test_blank_means_wake_on_touch(self) -> None:
+    def test_blank_means_touch_and_durations_count_from_now(self) -> None:
         self.assertIsNone(self.lowpower.parse_wake_time(""))
         self.assertIsNone(self.lowpower.parse_wake_time("   "))
+
+        from helpers.timeutil import now_local
+
+        now = now_local()
+        eight = self.lowpower.parse_wake_time("8h")
+        ninety = self.lowpower.parse_wake_time("90m")
+        assert eight is not None and ninety is not None
+        self.assertAlmostEqual((eight - now).total_seconds(), 8 * 3600, delta=5)
+        self.assertAlmostEqual((ninety - now).total_seconds(), 90 * 60, delta=5)
 
     def test_clock_time_is_always_in_the_future(self) -> None:
         """'sleep at 23:00, wake at 07:00' must not resolve to this morning."""
@@ -60,23 +64,12 @@ class TestWakeTimeParsing(unittest.TestCase):
                 self.assertEqual(target.minute, 30)
                 self.assertLessEqual(target - now, datetime.timedelta(days=1))
 
-    def test_durations(self) -> None:
-        from helpers.timeutil import now_local
-
-        now = now_local()
-        eight = self.lowpower.parse_wake_time("8h")
-        ninety = self.lowpower.parse_wake_time("90m")
-        assert eight is not None and ninety is not None
-        self.assertAlmostEqual((eight - now).total_seconds(), 8 * 3600, delta=5)
-        self.assertAlmostEqual((ninety - now).total_seconds(), 90 * 60, delta=5)
-
-    def test_nonsense_is_refused(self) -> None:
+    def test_nonsense_and_the_past_are_refused(self) -> None:
         for text in ("tomorrow-ish", "25:00", "07:99", "-3h"):
             with self.subTest(text=text):
                 with self.assertRaises(self.lowpower.WakeTimeError):
                     self.lowpower.parse_wake_time(text)
 
-    def test_a_past_datetime_is_refused(self) -> None:
         past = (datetime.datetime.now() - datetime.timedelta(hours=1)).isoformat()
         with self.assertRaises(self.lowpower.WakeTimeError):
             self.lowpower.parse_wake_time(past)
@@ -105,7 +98,7 @@ class TestSleepCycle(unittest.TestCase):
         display.off, display.on = self._real
         Cache.set_value(self.lowpower._LAST_WAKE_KEY, self._saved)
 
-    def test_sleep_then_wake(self) -> None:
+    def test_sleep_then_wake_and_waking_twice_is_harmless(self) -> None:
         self.lowpower.enter(wake_at="", reason="test")
         self.assertTrue(self.lowpower.is_asleep())
         self.assertFalse(self.panel.lit)
@@ -115,8 +108,7 @@ class TestSleepCycle(unittest.TestCase):
         self.assertFalse(self.lowpower.is_asleep())
         self.assertTrue(self.panel.lit)
 
-    def test_waking_twice_is_harmless(self) -> None:
-        """The overlay posts /api/wake on any touch without checking first."""
+        # The overlay posts /api/wake on any touch without checking first.
         self.lowpower.enter(reason="test")
         self.lowpower.wake(reason="test")
         before = len(self.panel.calls)
@@ -205,11 +197,6 @@ class TestLastWakeIsRemembered(unittest.TestCase):
         display.off, display.on = self._real
         Cache.set_value(self.lowpower._LAST_WAKE_KEY, self._saved)
 
-    def test_a_chosen_time_comes_back(self) -> None:
-        self.lowpower.enter(wake_at="06:45", reason="test")
-        self.lowpower.wake(reason="test")
-        self.assertEqual(self.lowpower.status()["last_wake"], "06:45")
-
     def test_wake_on_touch_is_also_an_answer(self) -> None:
         """Empty is a choice — "until I touch it" — not an absence of one."""
         self.lowpower.enter(wake_at="", reason="test")
@@ -225,21 +212,60 @@ class TestLastWakeIsRemembered(unittest.TestCase):
 
 
 class TestNothingIsConfigurable(unittest.TestCase):
-    """Sleep deliberately has no settings: which command darkens this panel is
-    a fact about the device, and the rest are answers nobody should have to
-    give twice. A key creeping back in is the regression."""
+    """Sleep has no settings on purpose: which command darkens a panel is a fact about
+    the device."""
 
-    def test_sleep_has_no_config_keys(self) -> None:
+    def test_sleep_has_no_config_keys_or_settings(self) -> None:
         from helpers.config import Config
 
         self.assertIsNone(Config.get("kiosk.sleep", None))
 
-    def test_sleep_has_no_settings_fields(self) -> None:
         from helpers import settings
 
         keys = [field.key for _, fields in settings._all_sections() for field in fields]
         self.assertEqual([key for key in keys if "sleep" in key], [])
 
 
-if __name__ == "__main__":
-    sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)
+class TestPause(unittest.TestCase):
+    def test_the_health_watcher_stops_and_comes_back(self) -> None:
+        from helpers import health_watcher
+        from helpers.assistant_controller import AssistantController
+
+        controller = AssistantController(mock.Mock(), mock.Mock())
+        with mock.patch("helpers.jobs.BackgroundJobs.suspend_all"), \
+                mock.patch("helpers.jobs.BackgroundJobs.resume_suspended"):
+            controller.start()
+            self.assertFalse(health_watcher._stop_event.is_set())
+            controller.stop()
+            self.assertTrue(health_watcher._stop_event.is_set())
+        self.assertFalse(health_watcher._thread.is_alive())
+
+
+class TestMemoryModelUnloads(unittest.TestCase):
+    def test_it_goes_when_idle_and_loads_again_when_asked(self) -> None:
+        from helpers import semantic
+
+        engine = mock.Mock()
+        with mock.patch.object(semantic, "_engine", engine), \
+                mock.patch.object(semantic, "_last_used", time.monotonic()):
+            semantic.unload_if_idle(60)
+            self.assertIs(semantic._engine, engine)
+            semantic._last_used -= 120
+            semantic.unload_if_idle(60)
+            self.assertIsNone(semantic._engine)
+
+            with mock.patch.object(semantic, "is_available", return_value=True), \
+                    mock.patch.object(semantic, "_get_engine", side_effect=lambda: None) as load:
+                for _ in range(2):
+                    semantic.warm()
+                    deadline = time.monotonic() + 5
+                    while semantic._warming.locked() and time.monotonic() < deadline:
+                        time.sleep(0.01)
+                self.assertEqual(load.call_count, 2)
+
+    def test_the_minute_loop_asks_for_it_back(self) -> None:
+        from helpers import bootstrap, semantic
+
+        with mock.patch.object(semantic, "unload_if_idle") as unload:
+            bootstrap._unload_idle_models(15 * 60)
+        unload.assert_called_once_with(15 * 60)

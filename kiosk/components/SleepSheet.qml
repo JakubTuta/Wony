@@ -3,10 +3,8 @@ import "../theme"
 import "../state"
 import "../lib/time.mjs" as Time
 
-// Choosing how the night goes. A sheet rather than a one-tap tile, because
-// sending the panel dark is the one thing on it that looks broken if it was
-// not meant, and the wake time is worth asking: "until I touch it" is not
-// always the right answer at 23:00 on a work night.
+// Choosing how the night goes. A sheet rather than a one-tap tile: a panel that
+// went dark by accident looks broken, and the wake time is worth asking.
 Scrim {
     id: root
 

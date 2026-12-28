@@ -1,16 +1,9 @@
-"""Logs are plain text files kept on disk indefinitely — a stray API key or
-query-string token written into one sits there until the user thinks to look.
-8 log files on a real install carried OpenWeatherMap's `appid=` before this.
-
-Run directly: python tests/test_logger_redaction.py
+"""Logs stay on disk indefinitely, so API keys and query-string tokens must never reach
+them.
 """
 import os
-import sys
 import unittest
 from unittest import mock
-
-_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, _REPO_ROOT)
 
 
 class TestRedact(unittest.TestCase):
@@ -60,5 +53,18 @@ class TestRedact(unittest.TestCase):
             self.assertEqual(_redact("calling homeassistant.local"), "calling homeassistant.local")
 
 
-if __name__ == "__main__":
-    sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)
+class TestLogRedaction(unittest.TestCase):
+    def test_a_key_the_user_typed_is_not_written(self) -> None:
+        from helpers.logger import logger
+
+        secret = "sk-ant-test-0123456789"
+        with mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": secret}), \
+                mock.patch.object(logger.logger, "info") as line, \
+                mock.patch.object(logger.csv_logger, "handle") as row:
+            logger.log_user_input(f"my key is {secret}")
+            logger.log_function_response("web_search", f"found {secret}", f"search {secret}")
+        written = [c.args[0] for c in line.call_args_list]
+        for call in row.call_args_list:
+            written += [call.args[0].user_input, call.args[0].function_response]
+        self.assertTrue(written)
+        self.assertNotIn(secret, " ".join(written))

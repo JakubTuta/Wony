@@ -1,11 +1,7 @@
-"""Email, whichever provider holds it.
-
-Everything a mail job does — searching, reading, rendering and fencing what
-other people wrote, replying, forwarding, the "save a draft while sending is
-off" rule, changing mail behind a gate — lives here once. A backend
-(helpers/mail_google.py, helpers/mail_microsoft.py) only speaks its provider's
-API: it takes a MailQuery or an Outgoing and returns Msg objects, so the two
-providers cannot drift apart in what they do, only in how they talk.
+"""Email logic shared by both providers: searching, reading, rendering and
+fencing what other people wrote, replying, forwarding, drafting while sending is
+off, and gated changes. A backend (mail_google.py, mail_microsoft.py) only
+translates: it takes a MailQuery or an Outgoing and returns Msg objects.
 """
 import dataclasses
 import re
@@ -171,7 +167,7 @@ class MailBackend(typing.Protocol):
     def delete_draft(self, account: str, draft_id: str) -> None: ...
 
 
-# ---------------------------------------------------------------- small helpers
+# Small helpers
 
 
 def strip_html(html_str: str) -> str:
@@ -261,7 +257,7 @@ class MailCore(ProviderCore):
     """All the mail logic, for one backend. `module` is the switch name
     (gmail, outlook): it picks the write gate, the privacy setting and the words."""
 
-    # ---------------------------------------------------------- formatting
+    # Formatting
 
     @staticmethod
     def _format_sender(sender: str) -> str:
@@ -318,7 +314,7 @@ class MailCore(ProviderCore):
         # Senders, subjects and bodies are all written by other people.
         return "\n".join(lines[:2]) + "\n" + wrap("\n".join(lines[2:]), "email")
 
-    # -------------------------------------------------------------- search
+    # Search
 
     @staticmethod
     def _sorted_desc(messages: typing.List[Msg]) -> typing.List[Msg]:
@@ -419,7 +415,7 @@ class MailCore(ProviderCore):
             "error": None,
         }
 
-    # ---------------------------------------------------------------- read
+    # Read
 
     def find(
         self, query: str = "", sender: str = "", subject: str = "", label: str = "", folder: str = "",
@@ -598,7 +594,7 @@ class MailCore(ProviderCore):
             lines.append(f"No custom {word}s.")
         return "\n".join(lines)
 
-    # ---------------------------------------------------------------- send
+    # Send
 
     def send(
         self, to: str = "", subject: str = "", body: str = "", reply_to_query: str = "",
@@ -709,7 +705,7 @@ class MailCore(ProviderCore):
             sent += f" {result.left_out} attachment(s) were too big to include."
         return sent
 
-    # -------------------------------------------------------------- change
+    # Change
 
     def modify(
         self, action: str = "read", query: str = "", sender: str = "", subject: str = "",
@@ -781,7 +777,7 @@ class MailCore(ProviderCore):
         trashed = sum(self.backend.modify(name, ids, "delete") for name, ids in per_account)
         return f"Moved {trashed} message(s) to trash."
 
-    # -------------------------------------------------------------- drafts
+    # Drafts
 
     def drafts(
         self, action: str = "list", draft_id: str = "", to: str = "", subject: str = "",
@@ -850,7 +846,7 @@ class MailCore(ProviderCore):
         return f"Unknown action '{action}'. Use list, create, edit, send or delete."
 
 
-# --------------------------------------------------- across every mail module
+# Across every mail module
 
 
 def services() -> typing.List[MailCore]:

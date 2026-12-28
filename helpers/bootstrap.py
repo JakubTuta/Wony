@@ -203,11 +203,8 @@ def bootstrap(
 
     ai_ok, ai_msg = describe_readiness()
     if not ai_ok:
-        # Degrade, don't disable: no AI key is how Wony looks the first time
-        # it's ever run. The tray and web page still have to come up so there
-        # is somewhere to paste one — modules.ai's own __init__ fails the same
-        # way and is caught by register_service, so every other module still
-        # loads; run_turn() gives a friendly answer until a key is added.
+        # No AI key is normal on first run: the tray and web page must still come up so
+        # one can be pasted in. modules.ai fails and is caught by register_service.
         import helpers.diagnostics
 
         helpers.diagnostics.add("warning", "AI", f"AI provider not ready: {ai_msg}")
@@ -324,13 +321,8 @@ def _announce_missing_ai() -> None:
 
 
 def _warn_if_web_exposed(Config: typing.Any) -> None:
-    """Flag a web server bound beyond localhost.
-
-    The HTTP API has no authentication: /api/invoke can run any registered job
-    — send an email, delete a calendar event, power off the device, wipe the
-    database, exit the app. On 127.0.0.1 that is fine; on any other address it
-    hands those to everyone who can reach the port.
-    """
+    """Flag a web server bound beyond localhost. The API has no authentication:
+    anyone who can reach it can run any job, so send mail or wipe the database."""
     host = str(Config.get("server.host", "127.0.0.1")).strip()
     if host in ("127.0.0.1", "localhost", "::1", ""):
         return

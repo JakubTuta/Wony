@@ -252,7 +252,7 @@ class Telegram:
             suspendable=edition.is_pc(),
         )
 
-    # --------------------------------------------------------- sending
+    # Sending
 
     @capture_response
     @method_job(confirms=_send_needs_confirm)
@@ -326,7 +326,7 @@ class Telegram:
             self._send(chat_id, caption)
         return f"Sent {os.path.basename(path)} to your phone."
 
-    # ------------------------------------------------------------ Bot API
+    # Bot API
 
     def _call(
         self,
@@ -398,7 +398,7 @@ class Telegram:
         except TelegramError as exc:
             logger.log_error(str(exc), "telegram.push")
 
-    # --------------------------------------------------------------- loop
+    # Loop
 
     def _run(self, stop: threading.Event) -> None:
         while not _loop_lock.acquire(timeout=1.0):
@@ -473,7 +473,7 @@ class Telegram:
             # redelivered forever.
             set_kv(_OFFSET_KEY, str(int(update["update_id"]) + 1))
 
-    # ----------------------------------------------------------- queue
+    # Queue
 
     def _dispatch(self, update: typing.Dict[str, typing.Any]) -> None:
         if self._is_stop(update) and self._stop_work():
@@ -543,7 +543,7 @@ class Telegram:
         self._warned.add(key)
         notify(text, kind="error", source="telegram")
 
-    # ------------------------------------------------------------ pairing
+    # Pairing
 
     def _offer_pairing(self) -> None:
         if _owner() or self._code is not None or self._wrong_codes >= _MAX_PAIR_ATTEMPTS:
@@ -609,11 +609,11 @@ class Telegram:
             ))
             return
         self._retire_code()
-        name =str(Config.get("assistant.name", "Wony") or "Wony")
+        name = str(Config.get("assistant.name", "Wony") or "Wony")
         ask = edition.pick("ask me anything you'd ask at the computer", "ask me anything, wherever you are")
         self._send(chat_id, f"Connected. This is {name}: {ask}.")
 
-    # ----------------------------------------------------------- messages
+    # Messages
 
     def _handle(self, update: typing.Dict[str, typing.Any]) -> None:
         message = update.get("message") or {}

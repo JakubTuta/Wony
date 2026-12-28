@@ -1,16 +1,10 @@
-"""Updating without a terminal, and a web page without Node.js.
-
-Run directly: python tests/test_updates.py
-"""
+"""Updating without a terminal, and a web page without Node.js."""
 import io
 import os
-import sys
 import tempfile
 import unittest
 import zipfile
 from unittest import mock
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
 def _zip(files, prefix="", comment=b""):
@@ -112,7 +106,3 @@ class TestApply(unittest.TestCase):
         self.assertFalse(worked)
         self.assertIn("local edits", message)
         setup.assert_not_called()
-
-
-if __name__ == "__main__":
-    sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)

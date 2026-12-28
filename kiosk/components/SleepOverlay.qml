@@ -2,14 +2,10 @@ import QtQuick
 import "../state"
 import "../lib/time.mjs" as Time
 
-// The black page that catches the tap that wakes the device.
-//
-// With the panel powered down there is nothing to see here, and that is the
-// point: the touchscreen is a separate input device and keeps reporting touches
-// whether the backlight is on or not, so something has to still be there to
-// receive one. It covers everything so the touch cannot land on a tile the
-// sleeper cannot see. It is also the whole feature on a machine where no display
-// backend worked: black page, same wake gesture, just a screen that stayed lit.
+// The black page that catches the tap that wakes the device. The touchscreen
+// keeps reporting with the backlight off, so this covers everything to stop the
+// tap landing on a tile nobody can see. Where no display backend works, this
+// page is the whole of sleep.
 Rectangle {
     id: root
 

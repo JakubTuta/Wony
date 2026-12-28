@@ -1,17 +1,9 @@
-"""Calendar dates used to fall back to today on anything that was not ISO or
-today/tomorrow/yesterday, so "create it on Friday" quietly booked today, and
-"14.30" crashed the time parser.
-
-Run directly: python tests/test_calendar_dates.py
+"""A date the calendar cannot read is refused, never taken as today, and times are read
+in their common spellings.
 """
-import os
-import sys
 import unittest
 from datetime import datetime
 from unittest import mock
-
-_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, _REPO_ROOT)
 
 # A Wednesday, so "friday" and "next monday" both have one obvious answer.
 _NOW = datetime(2026, 9, 30, 10, 0).astimezone()
@@ -45,7 +37,3 @@ class TestCalendarDates(unittest.TestCase):
                 self.assertEqual(self.cal.parse_time(spoken, base).strftime("%H:%M"), expected)
         with self.assertRaises(ValueError):
             self.cal.parse_time("lunchish", base)
-
-
-if __name__ == "__main__":
-    sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)

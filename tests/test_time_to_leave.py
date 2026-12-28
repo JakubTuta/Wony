@@ -93,7 +93,3 @@ class TestTravelTime(unittest.TestCase):
                 mock.patch("helpers.osm.route", return_value={"seconds": 900, "meters": 8000}):
             trip = maps.travel_time("Main Street 5")
         self.assertEqual((trip.seconds, trip.rough), (900.0, False))
-
-
-if __name__ == "__main__":
-    unittest.main()

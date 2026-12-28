@@ -1,9 +1,5 @@
-"""
-AssistantController: owns the runtime state of the always-on tray process.
-
-Manages the Employer brain, the in-process web server, and the wake-word
-listener. Start/Stop control listening + web server together.
-"""
+"""The runtime state of the tray process: the Employer, the web server and the
+wake-word listener, started and stopped together."""
 import threading
 import typing
 
@@ -23,8 +19,6 @@ class AssistantController:
         self._state = "stopped"
         self._lock = threading.Lock()
 
-    # ── Public interface ──────────────────────────────────────────────────────
-
     def start(self) -> None:
         """Start web server + wake-word listener + suspended pollers (idempotent)."""
         with self._lock:
@@ -42,11 +36,8 @@ class AssistantController:
             self._state = "running"
 
     def stop(self) -> None:
-        """Pause everything: wake word + web server + background jobs (idempotent).
-
-        Pollers are suspended rather than stopped, so resuming restores the ones
-        the user set up instead of quietly losing them.
-        """
+        """Pause the wake word, web server and background jobs (idempotent). Pollers
+        are suspended rather than stopped, so resuming restores them."""
         with self._lock:
             if self._wakeword is not None:
                 self._wakeword.stop()

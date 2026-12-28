@@ -1,40 +1,15 @@
-"""
-openWakeWord-based wake-word listener.
+"""openWakeWord listener.
 
-Detection flow: sounddevice captures audio from the resolved input device
-(see helpers.mic.resolve_input_device — trusts the OS default, no liveness
-probe at resolve time) at its native sample rate, resampled to 16 kHz mono
-int16 for openWakeWord. On trigger:
-  1. Acquire mic.voice_session (so tray "Listen now" / hotkey can't collide)
-  2. Release the mic (sounddevice stream stopped/closed)
-  3. Ack + warm the voice models (helpers.audio.acknowledge_wake — shared with
-     the push-to-talk path, so every way of opening a turn sounds the same)
-  4. STT via faster-whisper (Recognizer.recognize_speech_from_mic)
-  5. Pass transcript to employer.handle_utterance (acquires agent_lock internally)
-  6. Reopen the mic stream and reset the model buffer, release voice_session
+On a detection: take mic.voice_session (so tray "Listen now" and the hotkey
+cannot collide), close the stream (single input stream), acknowledge, record and
+transcribe, hand the text to employer.handle_utterance, reopen.
 
-The main loop never dies on a capture error: read/open failures are
-contained per-iteration, trigger cache invalidation + escalating backoff,
-and — after repeated failures — a guarded PortAudio re-enumeration (see
-helpers.mic.try_reinitialize_portaudio) so a device that came back (e.g. a
-wireless headset powered back on) can be rediscovered without a restart.
+The loop never dies on a capture error: failures back off, and after repeated
+ones PortAudio is re-enumerated so a returned device is found without a restart.
 
-Single-input-stream contract: the listener closes its stream before STT records.
-
-Config keys (voice.wake_word.*):
-  enabled          bool  - master switch
-  phrase           str   - a built-in phrase ("hey jarvis", "alexa", "hey mycroft",
-                          "hey rhasspy") or a custom one trained into
-                          models/<phrase_with_underscores>.onnx
-  threshold       float - detection score cutoff, 0..1 (default 0.5)
-
-False-trigger tuning lives in the constants below (_PATIENCE_FRAMES,
-_VAD_THRESHOLD, _COOLDOWN_SECONDS) rather than config.yaml — they are
-developer knobs, not settings a user should have to understand to get a
-working app.
-
-Required pip packages: openwakeword onnxruntime sounddevice soxr numpy
-No account or API key required.
+Config is voice.wake_word: enabled, phrase (built-in, or a custom one in
+models/<phrase_with_underscores>.onnx) and threshold (0..1). False-trigger
+tuning is in the constants below: developer knobs, not user settings.
 """
 
 import collections
@@ -157,7 +132,7 @@ class WakeWordListener:
         except Exception as e:
             diagnostics.add("error", "WakeWord", f"Disabled — init failed: {e}", hint="Check openwakeword install and config voice.wake_word.phrase.")
 
-    # ── Init ──────────────────────────────────────────────────────────────────
+    # Init
 
     def _init_engine(self) -> bool:
         from helpers.config import Config
@@ -300,7 +275,7 @@ class WakeWordListener:
         )
         return True
 
-    # ── Lifecycle ─────────────────────────────────────────────────────────────
+    # Lifecycle
 
     def start(self) -> None:
         if not self._enabled:
@@ -342,17 +317,11 @@ class WakeWordListener:
     def is_running(self) -> bool:
         return self._thread is not None and self._thread.is_alive()
 
-    # ── Stream lifecycle ──────────────────────────────────────────────────────
+    # Stream lifecycle
 
     def _open_stream(self) -> None:
-        """Subscribe to the shared capture stream (see helpers.mic._CaptureHub).
-
-        Backed by mic.FrameReader (callback-based) rather than a manual
-        blocking InputStream.read() — the latter has been observed to hang
-        indefinitely on some WASAPI endpoints. This does not necessarily touch
-        the device: the hub reuses an already-open stream, which is why
-        subscribing and unsubscribing around a voice turn is silent.
-        """
+        """Subscribe to the shared capture stream (mic.FrameReader). The hub reuses an
+        open stream, so doing this around a voice turn makes no sound."""
         from helpers import mic
 
         native_rate = mic.default_input_rate()
@@ -373,7 +342,7 @@ class WakeWordListener:
             self._reader = None
         self._mic_released.set()
 
-    # ── Main loop ─────────────────────────────────────────────────────────────
+    # Main loop
 
     def _run(self) -> None:
         try:
@@ -393,10 +362,8 @@ class WakeWordListener:
             nonlocal failures
             failures += 1
             mic._invalidate_input_device()
-            # Reopening the stream is cheap and is retried on every failure; the
-            # re-init is the heavy hammer (see mic._MIN_REINIT_INTERVAL for what
-            # it costs), so only reach for it once reopening has clearly stopped
-            # working. No-op if another stream is active or one ran recently.
+            # Reopening is cheap and tried on every failure; re-enumerating is not, so only
+            # once reopening has clearly stopped working.
             if failures >= 3:
                 mic.reinitialize_portaudio_throttled()
             backoff = min(_MAX_BACKOFF, 0.5 * (2 ** (min(failures, 5) - 1)))
@@ -441,10 +408,8 @@ class WakeWordListener:
                             _recover()
                             continue
 
-                    # Periodic upgrade check: once degraded (running on a
-                    # fallback device), re-probe every few minutes so a
-                    # returned preferred device (e.g. headset powered back on)
-                    # gets rediscovered without waiting for a read failure.
+                    # While on a fallback device, re-probe every few minutes so the preferred one is
+                    # picked up when it returns.
                     now = time.monotonic()
                     if mic.resolution_is_degraded() and now - last_degraded_check > _DEGRADED_RECHECK_INTERVAL:
                         last_degraded_check = now
@@ -470,11 +435,8 @@ class WakeWordListener:
                             diagnostics.add("info", "WakeWord", f"Mic capture recovered on [{mic.resolve_input_device()}].")
                             failures = 0
                     except queue.Empty:
-                        # A single late block is a hiccup, not a dead device, and
-                        # tearing the stream down costs more than it fixes: the
-                        # reopen toggles the mic off and on, which on a wireless
-                        # headset re-negotiates the link (audible in whatever
-                        # else is playing). Only give up after a real stall.
+                        # One late block is a hiccup: reopening toggles the mic, which is audible on a
+                        # wireless headset. Only give up after a real stall.
                         read_timeouts += 1
                         if read_timeouts < _MAX_READ_TIMEOUTS:
                             continue

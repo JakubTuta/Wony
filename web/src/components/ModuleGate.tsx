@@ -3,14 +3,9 @@ import { useWony } from '../lib/wonyContext';
 import { anyModuleHealth, moduleMessage } from '../lib/moduleHealth';
 import { CARD } from './ui';
 
-/** Blurs and dims whatever it wraps, with a reason overlaid on top, instead
- * of replacing it outright — the shape of the real widget (its own empty/
- * error layout included) stays visible so the page never looks broken.
- *
- * Shared by ModuleGate (config says the module is broken) and any widget
- * that also needs this look when config says "enabled" but the live check —
- * a fetch the config can't see, e.g. is Home Assistant answering right
- * now — says otherwise. */
+/** Blurs and dims what it wraps, with the reason on top, so the widget keeps
+ * its shape. Used by ModuleGate, and by widgets whose own live check fails
+ * although the module is switched on. */
 export function Gated({
   blocked,
   message,

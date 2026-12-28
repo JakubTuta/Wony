@@ -57,6 +57,7 @@ def main() -> None:
 
     try:
         import soundfile as sf
+
         from helpers import mic
     except ImportError as e:
         print(f"Missing dependency ({e}). This needs the Voice I/O feature installed —"

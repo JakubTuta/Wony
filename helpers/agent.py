@@ -1,20 +1,13 @@
-"""
-Agent loop: reason → call tool(s) → observe result → repeat → narrate.
-
-Usage:
-    result = run_agent(client, user_input, available_jobs, system_instructions, history)
-    # result.text: final assistant answer (or clarifying question)
-    # result.calls: list of {"name", "args", "result"} for logging
-"""
+"""Agent loop: ask the model, run the tools it calls, repeat until it answers."""
 import threading
 import typing
 import uuid
 
 import helpers.model as helpers_model
-from helpers.lazy import is_instance
 from helpers import private_data, private_numbers
 from helpers.decorators import record_tool_outcome
 from helpers.errors import explain_api_error, not_worth_retrying
+from helpers.lazy import is_instance
 from helpers.logger import logger
 from helpers.untrusted import unfence
 
@@ -43,12 +36,9 @@ def _resolve_job_name(
     name: str,
     available_jobs: typing.Dict[str, typing.Callable],
 ) -> typing.Optional[str]:
-    """Map a model-emitted tool name to a registered job.
-
-    Models sometimes mangle names (Gemini has emitted 'system:greeting' and
-    'greeting ' for a tool declared as 'greeting'), so fall back to the segment
-    after a namespace separator before giving up.
-    """
+    """Map a model-emitted tool name to a registered job. Models sometimes mangle
+    names ('system:greeting', 'greeting '), so fall back to the part after the
+    namespace separator."""
     name = name.strip()
     if name in available_jobs:
         return name
@@ -79,53 +69,43 @@ def run_agent(
     gate: typing.Optional[typing.Callable[[str, typing.Dict[str, typing.Any]], typing.Optional[str]]] = None,
     stop_after: typing.Optional[typing.Callable[[], bool]] = None,
 ) -> AgentResult:
-    """Run the agent loop for one user turn.
+    """Run the agent loop for one user turn and return the answer and the tool calls.
 
-    Returns AgentResult with the final narrated text and a list of tool calls made.
-    The caller is responsible for printing/speaking the result text.
+    on_text: stream text as it arrives (for live TTS). Text the model did not
+    stream (fallbacks, errors) is sent through it too, so it gets the whole answer.
 
-    on_text: when given, each step streams from the model and text deltas are
-    emitted through this callback as they arrive (for live TTS). Any text the
-    model did NOT stream (fallbacks, error messages) is also emitted, so the
-    callback always receives the full spoken answer.
+    cancel_event: checked before each step and tool call; once set, the turn
+    ends at once with no text.
 
-    cancel_event: checked before each step and before each tool execution; if
-    set, the turn aborts immediately with empty text rather than continuing to
-    call tools or narrate a result the user already walked away from.
+    isolated: a sub-agent with private tools (helpers/browser.py). It skips the
+    confirm gate and the turn's tool-outcome ledger, which belong to the user's
+    turn and must not be touched off agent_lock.
 
-    isolated: a sub-agent with its own private tools (helpers/browser.py). It
-    skips the confirm gate and the turn's tool-outcome ledger, both of which
-    belong to the user's turn and must not be touched off agent_lock.
-
-    keep_full_results: cut all but this many latest tool results short before
-    each step — for tools whose every result is a whole page. Not for Claude,
-    which must get back what it was sent; the tools cap their own results.
+    keep_full_results: cut short all but this many latest tool results before each
+    step, for tools whose every result is a whole page. Not for Claude, which must
+    get back what it was sent.
 
     think: let the model reason before it calls tools. Off for a spoken turn,
     where it would delay the first word.
 
     more_jobs(name, result): when only some tools were sent (helpers/toolset.py),
-    called with each tool name the model used and its result, and returns jobs
-    to add — the one it named but was not sent, or what a routine's steps need.
-
-    more_steps(name, result): the same call, returning how many more steps the
-    turn may take — a routine's steps are many calls, not the turn's usual few.
+    returns jobs to add after each call: the one the model named but was not sent,
+    or what a routine's steps need. more_steps(name, result) likewise returns how
+    many more steps the turn may take.
 
     images: pictures the user attached, [{"mime", "data" (base64)}], seen with
     this request only.
 
     strong: use the provider's stronger model (helpers/model.py).
 
-    gate(name, args): asked about each call in place of the user's-go-ahead check
-    (helpers/confirm.py): None runs it, a string is handed back to the model
-    instead. An errand asks its own way (helpers/approvals.py).
+    gate(name, args): replaces the confirm gate (helpers/confirm.py) for each
+    call: None runs it, a string goes back to the model instead. Errands ask their
+    own way (helpers/approvals.py).
 
-    stop_after(): asked once a step's calls have run; True ends the turn there,
-    with no more model calls and no text.
+    stop_after(): asked after a step's calls have run; True ends the turn there.
 
     A result helpers/private_data.py withholds reaches on_text and the answer as
-    it is, and the model a note in its place. A turn that found nothing else
-    ends there, without another step.
+    it is, and the model gets a note in its place.
     """
     record = (lambda *a: None) if isolated else record_tool_outcome
     available_jobs = dict(available_jobs)
@@ -142,7 +122,6 @@ def run_agent(
             available_functions = list(available_jobs.values())
             tools_added = True
 
-    # Build initial message list from history + current user input
     messages: typing.List[typing.Dict[str, typing.Any]] = []
     for msg in (history or []):
         messages.append({"role": msg["role"], "content": msg["content"]})
@@ -243,7 +222,6 @@ def run_agent(
             text = helpers_model.get_text_from_response(response) or ""
 
         if not tool_calls:
-            # No tool call — model produced a text response (final answer or clarifying question)
             if not text and calls_made and not shown:
                 text = _fallback_from_calls(calls_made)
                 _emit(text)
@@ -251,8 +229,6 @@ def run_agent(
                 _emit(text)
             return _reply(text)
 
-        # Execute each tool call and append results to messages
-        # First record the assistant's tool_call turn(s)
         for tc in tool_calls:
             msg: typing.Dict[str, typing.Any] = {
                 "role": "tool_call",
@@ -325,9 +301,8 @@ def run_agent(
             # the model could only say it again without seeing it.
             return _reply("")
 
-    # Reached max_steps without a text response — ask model to summarize.
-    # The tools still go along: the history holds tool calls, and Anthropic
-    # rejects those in a request that defines no tools. Any further call is ignored.
+    # Out of steps: ask for a summary. The tools still go along, because Anthropic
+    # rejects a history with tool calls in a request that defines none.
     try:
         messages.append({
             "role": "user",

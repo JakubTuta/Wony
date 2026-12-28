@@ -1,16 +1,8 @@
-"""Centralized HTTP client with baked-in timeouts.
+"""HTTP client with timeouts built in. Use these instead of `requests`: a call
+without a timeout blocks forever if the target hangs.
 
-Modules must call get/post/put/delete/request from here instead of `requests`
-directly. A bare `requests.get(...)` with no timeout blocks forever if the
-target hangs.
-
-(connect, read) timeouts, not a total-duration timeout — a slow-but-alive
-server keeps going as long as each individual read arrives within
-_READ_TIMEOUT. Override per-call with timeout=... if a specific endpoint
-needs something different.
-
-Each thread keeps its connections, so a second request to the same host skips
-the TLS handshake.
+Timeouts are (connect, read), not a total duration. Each thread keeps its
+connections, so a repeat request to a host skips the TLS handshake.
 """
 
 import http.cookiejar

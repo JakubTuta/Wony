@@ -41,13 +41,10 @@ def _require_actions(action: str) -> typing.Optional[str]:
 
 _SKIP_DIRS = {"node_modules", "__pycache__", "venv", ".git", ".venv"}
 
-# How much of the clipboard is read back. A tuning knob: past this, a spoken
-# read-out drags and the model is paying tokens for a wall of pasted text.
+# How much of the clipboard is read back.
 _CLIPBOARD_PREVIEW_CHARS = 500
 
-# One page of a text file. Same reasoning (and roughly the same size) as
-# web._MAX_CONTENT_CHARS: past this the model is paying for text nobody asked
-# to hear. `offset` reads the next page.
+# One page of a text file; `offset` reads the next.
 _MAX_FILE_CHARS = 6000
 
 # Entries listed for a folder before the listing is truncated.
@@ -96,18 +93,11 @@ def _find_shortcut(name: str) -> typing.Optional[str]:
 
 
 def _resolve_app_by_name(name: str) -> typing.Optional[str]:
-    """An installed program found by name — on PATH, in the App Paths
-    registry (how Windows resolves 'chrome', 'spotify', …) or as a shortcut an
-    installer made — never a literal path. "Open spotify" must not be able to
-    resolve to an arbitrary file the user happens to have lying around with
-    that name; that risk belongs to the file-path branch in `open`, which
-    confirms for dangerous extensions. That is why a name with a folder in it
-    resolves to nothing here: `shutil.which` would hand a full path straight
-    back, and so call a downloaded installer an "installed program".
-
-    Avoids handing a bare name to ShellExecute (os.startfile), which pops a
-    Windows error dialog on failure. Returns the full path, or None if
-    unresolved.
+    """An installed program by name (PATH, App Paths registry, installer shortcut),
+    or None. Never a literal path, so "open spotify" cannot resolve to a stray file
+    of that name: a name with a folder in it resolves to nothing, since
+    `shutil.which` would hand a full path straight back. Opening by path is the
+    file branch of `open`, which confirms dangerous types.
     """
     import shutil
 
@@ -163,16 +153,9 @@ def _box_center(box: typing.Dict[str, typing.Tuple[int, int]]) -> typing.Tuple[i
 
 
 def _known_dirs(include_home: bool = True) -> typing.List[str]:
-    """Common user folders to resolve bare filenames against.
-
-    Includes OneDrive-redirected variants (Win11 commonly moves Desktop/
-    Documents under %USERPROFILE%\\OneDrive). Order = search priority.
-
-    include_home=False drops the catch-all home folder itself. Bare-name
-    search wants it — the home folder is a reasonable last resort for
-    finding a file by name. The read-confirm gate (_file_needs_confirm) does
-    not: "within the home folder" is nearly every file a user has, not the
-    handful of places they would expect Wony to read without being asked.
+    """Common user folders to resolve bare filenames against, in search order, with
+    their OneDrive-redirected variants. The read-confirm gate passes
+    include_home=False: "inside the home folder" is nearly every file there is.
     """
     home = os.path.expanduser("~")
     onedrive = os.environ.get("OneDrive") or os.path.join(home, "OneDrive")
@@ -376,7 +359,7 @@ def _file_needs_confirm(args: typing.Dict[str, typing.Any]) -> bool:
 )
 class Desktop:
 
-    # ------------------------------------------------------------------ read-only (always allowed)
+    # Read-only, always allowed
 
     @method_job(confirms={"close"})
     @capture_response
@@ -662,7 +645,7 @@ class Desktop:
             return f"Added {len(content)} characters to {target}."
         return f"{'Overwrote' if existed else 'Wrote'} {target} ({len(content)} characters)."
 
-    # ------------------------------------------------------------------ action-gated
+    # Gated by allow_actions
 
     @method_job(confirms=_open_needs_confirm)
     @capture_response

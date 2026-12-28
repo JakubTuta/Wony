@@ -1,15 +1,8 @@
 """Silence is kept from the wake-word models, and nothing they need is lost:
 what led up to speech is replayed, and the frames after it still run.
-
-Run directly: python tests/test_wakeword_gate.py
 """
-import os
-import sys
 import unittest
 from unittest import mock
-
-_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, _REPO_ROOT)
 
 
 class _Speech:
@@ -64,7 +57,3 @@ class TestSpeechGate(unittest.TestCase):
         detected, score, streak = listener._score_frames([1, 2, 3, 4], 0)
 
         self.assertEqual((detected, score, streak), (True, 0.8, 0))
-
-
-if __name__ == "__main__":
-    unittest.main()

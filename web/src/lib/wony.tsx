@@ -92,7 +92,7 @@ function withoutAnswered(messages: ChatMessage[], answered: HistoryTurn[]): Chat
 }
 
 export function WonyProvider({ children }: { children: ReactNode }) {
-  // ---------------------------------------------------------------- catalog
+  // Catalog
   const [jobs, setJobs] = useState<Job[]>([]);
   const [jobsLoading, setJobsLoading] = useState(true);
   const [health, setHealth] = useState<HealthResponse | null>(null);
@@ -144,7 +144,7 @@ export function WonyProvider({ children }: { children: ReactNode }) {
     reloadRoutinesCount();
   }, [reloadHealth, reloadSettings, reloadPanels, reloadCapabilities, reloadRoutinesCount]);
 
-  // ---------------------------------------------------------------- pins
+  // Pins
   const [pins, setPinsState] = useState<Pin[] | null>(null);
   const setPins = useCallback((next: Pin[]) => {
     setPinsState(next);
@@ -168,7 +168,7 @@ export function WonyProvider({ children }: { children: ReactNode }) {
       .catch(() => setPinsState([]));
   }, [jobsLoading, jobsByName, setPins]);
 
-  // ---------------------------------------------------------------- notifications + diagnostics
+  // Notifications + diagnostics
   const [notifications, setNotifications] = useState<Notification[]>([]);
 
   const reloadNotifications = useCallback(() => {
@@ -200,7 +200,7 @@ export function WonyProvider({ children }: { children: ReactNode }) {
     [notifications, diagnostics],
   );
 
-  // ---------------------------------------------------------------- confirm modal (outside chat)
+  // Confirm modal (outside chat)
   const [confirmRequest, setConfirmRequest] = useState<ConfirmRequest | null>(null);
   const requestConfirm = useCallback(
     (req: ConfirmRequest) =>
@@ -220,7 +220,7 @@ export function WonyProvider({ children }: { children: ReactNode }) {
     setConfirmRequest(null);
   }, [confirmRequest]);
 
-  // ---------------------------------------------------------------- chat
+  // Chat
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [loading, setLoading] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(true);
@@ -449,7 +449,7 @@ export function WonyProvider({ children }: { children: ReactNode }) {
     [],
   );
 
-  // ---------------------------------------------------------------- generic job runner
+  // Generic job runner
   const [jobRanAt, setJobRanAt] = useState(0);
   const runJob = useCallback(
     (name: string, args: Record<string, unknown>, opts: { from: string; title?: string }): Promise<RunResult> => {

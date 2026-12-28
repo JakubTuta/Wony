@@ -25,7 +25,3 @@ class TestStartupCrash(unittest.TestCase):
             self.assertTrue(box.call_args.kwargs["error"])
             with open(log, encoding="utf-8") as fh:
                 self.assertIn("ValueError", fh.read())
-
-
-if __name__ == "__main__":
-    unittest.main()

@@ -2,18 +2,14 @@
 
 Counted from the declarations, not the registry: the registry only holds the
 modules this machine has switched on, which would hide a job in any other.
-
-Run directly: python tests/test_retired_jobs.py
 """
 import glob
 import importlib
 import inspect
 import os
-import sys
 import unittest
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, _REPO_ROOT)
 
 
 def _is_job(obj) -> bool:
@@ -57,7 +53,3 @@ class TestRetiredJobs(unittest.TestCase):
                      "click_at", "click_text", "close_computer", "fetch_url", "find_contact",
                      "manage_google_accounts"):
             self.assertNotIn(name, jobs)
-
-
-if __name__ == "__main__":
-    sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)

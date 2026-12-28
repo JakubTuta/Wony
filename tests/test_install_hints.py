@@ -24,7 +24,3 @@ class TestInstallHints(unittest.TestCase):
                 ok = any(label.startswith(named) or named.startswith(_short(label)) for label in labels)
                 self.assertTrue(ok, f"{path.name}: 'tick {named}' is not a feature in setup.py")
         self.assertGreater(seen, 5)
-
-
-if __name__ == "__main__":
-    unittest.main()

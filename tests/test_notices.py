@@ -1,40 +1,21 @@
-"""What Wony says without being asked is part of the conversation.
-
-The calendar watcher told the user about a new train on Telegram; asked "what
-time is the event?", the model had never seen that message. notify() reached
-the bell, the speaker and the phone, but not the history the next turn reads.
-
-Run directly: python tests/test_notices.py
+"""What Wony says without being asked is part of the conversation: a notice must reach
+the history the next turn reads, not only the bell, speaker and phone.
 """
-import os
-import sys
-import tempfile
 import threading
 import unittest
 from unittest import mock
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from tests import fresh_database
 
 
 class _NoticeTest(unittest.TestCase):
     """A throwaway database, no speaker, no log files, and every event caught."""
 
     def setUp(self) -> None:
-        import helpers.memory_db as db
         from helpers import events
         from helpers.conversation import Conversation
 
-        tmpdir = tempfile.TemporaryDirectory()
-        real_db_file = db._DB_FILE
-        db.close()
-        db._DB_FILE = os.path.join(tmpdir.name, "test.db")
-
-        def restore() -> None:
-            db.close()
-            db._DB_FILE = real_db_file
-            tmpdir.cleanup()
-
-        self.addCleanup(restore)
+        fresh_database(self.addCleanup)
         for patcher in (
             mock.patch("helpers.audio.Audio"),
             mock.patch("helpers.logger.logger"),
@@ -202,5 +183,83 @@ class TestNoticeContext(_NoticeTest):
         self.assertNotIn("job lights off", str(self.events))
 
 
-if __name__ == "__main__":
-    sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)
+class TestNotifications(unittest.TestCase):
+    def test_wipe_erases_everything_but_the_web_port(self) -> None:
+        """'Erase everything you know about me' covers reminders that already fired, but
+        not web.port, which is not user data."""
+        from helpers import memory_db
+
+        fresh_database(self.addCleanup)
+        memory_db.set_kv("web.port", "54321")
+        memory_db.set_kv("some.other.flag", "on")
+        memory_db.save_routine("test routine", "do a thing")
+        memory_db.insert_turn("hello", "hi")
+        memory_db.insert_notification("your timer is done")
+
+        memory_db.wipe_all()
+
+        self.assertEqual(memory_db.get_kv("web.port", ""), "54321")
+        self.assertEqual(memory_db.get_kv("some.other.flag", ""), "")
+        self.assertEqual(memory_db.all_routines(), [])
+        self.assertEqual(memory_db.recent_turns(10), [])
+        self.assertEqual(memory_db.all_notifications(), [])
+
+    def test_notify_survives_a_dead_database(self) -> None:
+        """A poller must not die because the DB is locked — the message still
+        has to reach a connected client."""
+        from helpers import events, notify as notify_mod
+
+        seen = []
+        events.subscribe(seen.append)
+        try:
+            with mock.patch(
+                "helpers.memory_db.insert_notification",
+                side_effect=OSError("database is locked"),
+            ), mock.patch("helpers.conversation.Conversation.record_notice",
+                          side_effect=OSError("database is locked")):
+                notify_mod.notify("Timer done", kind="reminder", source="scheduler")
+        finally:
+            events.unsubscribe(seen.append)
+
+        self.assertEqual(len(seen), 1, seen)
+        self.assertEqual(seen[0]["type"], "notification")
+        self.assertEqual(seen[0]["text"], "Timer done")
+
+    def test_several_messages_arrive_as_one(self) -> None:
+        """The pollers hand over a list; passing it straight through would put
+        the word 'list' on the screen."""
+        from helpers import notify as notify_mod
+
+        with mock.patch("helpers.memory_db.insert_notification") as insert, \
+                mock.patch("helpers.conversation.Conversation.record_notice"):
+            insert.side_effect = lambda text, kind, source: {
+                "id": 1, "ts": "", "kind": kind, "source": source,
+                "text": text, "acknowledged": False,
+            }
+            notify_mod.notify(["You have 2 new email(s).", "From: Ada"],
+                              kind="alert", source="gmail")
+            self.assertEqual(
+                insert.call_args.args[0], "You have 2 new email(s). From: Ada"
+            )
+
+    def test_odd_messages_do_not_raise(self) -> None:
+        # kind reaches the UI as a style name; an unknown one must not throw inside a background
+        # thread.
+        from helpers import notify as notify_mod
+
+        with mock.patch("helpers.memory_db.insert_notification") as insert, \
+                mock.patch("helpers.conversation.Conversation.record_notice"):
+            insert.side_effect = lambda text, kind, source: {
+                "id": 1, "ts": "", "kind": kind, "source": source,
+                "text": text, "acknowledged": False,
+            }
+            notify_mod.notify("hello", kind="klaxon", source="test")
+            self.assertEqual(insert.call_args.kwargs["kind"], "info")
+
+        # An empty list from a poller that found nothing must not become a blank row in the
+        # notifications screen.
+
+        with mock.patch("helpers.memory_db.insert_notification") as insert:
+            notify_mod.notify([])
+            notify_mod.notify("   ")
+            insert.assert_not_called()

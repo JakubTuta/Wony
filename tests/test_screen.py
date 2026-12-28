@@ -7,8 +7,6 @@ Needs PySide6 (requirements/dev-screen.txt) and the fastapi/uvicorn the server
 already uses; without PySide6 the Qt tests skip.
 
 Also covers how the panel is found and launched (helpers/screen.py).
-
-Run directly: python tests/test_screen.py
 """
 import importlib.util
 import os
@@ -18,7 +16,6 @@ import unittest
 from unittest import mock
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, _REPO_ROOT)
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 # The same renderer on every machine, so what is drawn does not depend on a GPU.
@@ -450,7 +447,6 @@ class TestPanel(unittest.TestCase):
         self.assertEqual(len(self.state["tiles"]), 7)
         self.assertEqual(self.state["tiles"][0], "device:light.lamp")
 
-
     def test_a_watcher_tile_turns_its_watcher_on_through_the_api(self) -> None:
         self.state["tiles"] = ["watch:new_email", "timer:10"]
         self.tap(NAV["smarthome"], 700)
@@ -483,7 +479,7 @@ class TestPanel(unittest.TestCase):
         finally:
             panels.update(gone)
 
-    # ── Smart home ───────────────────────────────────────────────────────
+    # Smart home
 
     def smart_home(self, placements=None, tab: str = "") -> None:
         """Open the Smart home tab with a map that already has this picture and
@@ -637,7 +633,3 @@ class TestFindingThePanel(unittest.TestCase):
         self.assertTrue(command.startswith("sudo apt-get install -y "))
         for package in ("qml-qt6", "qt6-wayland", "labwc", "wlopm", "wvkbd", "chromium"):
             self.assertIn(package, command)
-
-
-if __name__ == "__main__":
-    sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)

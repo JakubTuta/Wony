@@ -9,6 +9,7 @@ from helpers.logger import logger
 from helpers.registry import register_job
 from helpers.requirements import Requirement
 
+
 @register_job(
     module_name="shazam",
     requires=Requirement(

@@ -65,27 +65,17 @@ class _Case(unittest.TestCase):
 
 
 class TestTheSwitch(_Case):
-    def test_nothing_gets_out_while_it_is_on(self) -> None:
-        from helpers.notify import notify
-
-        dnd.switch(True)
-        notify("New mail.", kind="alert")
-        notify("Reminder: bins", kind="reminder", source="scheduler")
-
-        self.spoken.assert_not_called()
-        self.assertEqual(self.of_type("notification"), [])
-        self.assertEqual(self.of_type("turn"), [])
-        self.assertEqual(self.bell(), [])
-        self.assertEqual(dnd.waiting(), 2)
-
-    def test_switching_it_off_tells_everything_once(self) -> None:
+    def test_everything_is_held_while_on_and_told_once_when_off(self) -> None:
         from helpers.notify import notify
 
         dnd.switch(True)
         notify("New mail.", kind="alert", source="trigger:new_email")
         notify("Reminder: bins", kind="reminder", source="scheduler")
-        dnd.switch(False)
+        self.spoken.assert_not_called()
+        self.assertEqual((self.of_type("notification"), self.of_type("turn"), self.bell()), ([], [], []))
+        self.assertEqual(dnd.waiting(), 2)
 
+        dnd.switch(False)
         self.assertEqual(self.bell(), ["New mail.", "Reminder: bins"])
         self.spoken.assert_called_once_with(["While you were busy:", "New mail.", "Reminder: bins"])
         self.assertTrue(all(n["held"] for n in self.of_type("notification")))
@@ -149,7 +139,7 @@ class TestTheSwitch(_Case):
         from helpers.notify import notify
 
         Conversation.clear()
-        errand =memory_db.add_approval(1, {"job": "a", "args": {}, "step": 0})
+        errand = memory_db.add_approval(1, {"job": "a", "args": {}, "step": 0})
         answered = memory_db.add_approval(2, {"job": "b", "args": {}, "step": 0})
         dnd.switch(True)
         notify("May I send it?", kind="alert", source=f"errand-question:{errand}")
@@ -165,18 +155,14 @@ class TestTheSwitch(_Case):
 
 @pc_only
 class TestDuringMeetings(_Case):
-    def test_off_unless_switched_on(self) -> None:
+    def test_only_a_meeting_that_is_on_counts_and_only_when_switched_on(self) -> None:
         self.events[:] = [_event("Standup", -5, 25)]
-
         self.assertFalse(dnd.active())
 
-    def test_a_meeting_that_is_on_counts(self) -> None:
         self.during_meetings(_event("Standup", -5, 25))
-
         self.assertTrue(dnd.active())
         self.assertEqual(dnd.snapshot()["meeting"]["title"], "Standup")
 
-    def test_what_is_not_a_meeting(self) -> None:
         self.during_meetings(
             _event("Earlier", -60, -1),
             _event("Later", 1, 30),
@@ -185,7 +171,6 @@ class TestDuringMeetings(_Case):
             _event("Holiday", -5, 25, all_day=True),
             _event("Not going", -5, 25, declined=True),
         )
-
         self.assertFalse(dnd.active())
 
     def test_what_waited_is_told_when_the_meeting_ends(self) -> None:
@@ -271,7 +256,3 @@ class TestTheWebPage(_Case):
 
         client.post("/api/dnd", json={"during_meetings": True})
         applied.assert_called_once_with({"assistant.dnd.during_meetings": True})
-
-
-if __name__ == "__main__":
-    unittest.main()

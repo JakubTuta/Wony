@@ -1,40 +1,19 @@
-"""Switching the panel off and on without touching anything behind it.
+"""Switching the panel's screen off and on without touching anything behind it.
 
-There is no sleep to fall back on here. No Raspberry Pi suspends to RAM —
-`systemctl suspend` answers `Sleep verb "suspend" not supported` on every model
-including the 5 — so the only power state between "on" and "off" is the one we
-build: the display dark, every process still resident, and a tap on the glass
-to bring it back.
+A Raspberry Pi cannot suspend to RAM, so "off" means the display dark with every
+process still running. Which command does that depends on what draws the screen
+(`xset`, `xrandr` and often `vcgencmd` silently do nothing on Wayland), so the
+backends are tried in order:
 
-Which command does that depends on what is drawing the screen, and Raspberry Pi
-OS has changed that twice. Bookworm defaults to Wayland (labwc, or wayfire on
-older images), where `xset`, `xrandr` and — on most images — `vcgencmd
-display_power` all silently do nothing. So there is no single right command,
-only a list to try in order:
+  wlopm      Wayland output power: layout and touch mapping survive.
+  backlight  /sys/class/backlight/*/bl_power of the DSI panel; needs write access.
+  vcgencmd   firmware call, works on some HDMI + KMS setups.
+  xset       DPMS on X11.
+  wlr-randr  last: --off disables the output, which can re-arrange views and
+             take the touchscreen mapping (and the tap that wakes it) with it.
 
-  wlopm       Wayland output power management. The output stays configured and
-              only its power goes down, so window layout and the touchscreen's
-              input mapping survive. First choice when it is installed.
-  backlight   /sys/class/backlight/*/bl_power, the official DSI panel's own
-              backlight. Nothing above the kernel is involved, so it cannot
-              disturb the compositor at all. Needs write access to sysfs.
-  vcgencmd    The old firmware call. Still works on some HDMI + KMS setups.
-  xset        DPMS, for anyone still running X11.
-  wlr-randr   Last, because --off disables the output rather than powering it
-              down: labwc's own docs warn that this re-arranges views, and an
-              output that is gone may take the touchscreen's input mapping with
-              it — which would cost us the tap that wakes it up.
-
-Whichever backend turned the screen off is the one asked to turn it back on, so
-a half-applied pair can never leave the panel dark with nothing able to reach
-it. And when none of them work — a dev machine, an SSH session with no session
-bus — off() says so rather than pretending, and the UI still blacks its own
-page out.
-
-None of this is a setting. Which command works is a fact about the device, not
-a preference, and asking someone to know the difference between wlopm and
-wlr-randr before they can turn their screen off at night is the wrong
-question — so the list is tried in order and the answer is discovered.
+The backend that turned the screen off is asked first to turn it on again. When
+none works, off() says so and the UI blacks its own page out.
 """
 
 import glob
@@ -65,9 +44,6 @@ def _run(command: typing.List[str], env: typing.Optional[typing.Dict[str, str]] 
     except (OSError, subprocess.SubprocessError):
         return False
     return result.returncode == 0
-
-
-# ── backends ────────────────────────────────────────────────────────────────
 
 
 def _wlopm_available() -> bool:

@@ -1,11 +1,7 @@
 """Google Tasks: what is shown, what needs the write switch, and that a vague
 request never changes the wrong task. The Google service is a mock."""
-import os
-import sys
 import unittest
 from unittest import mock
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 _LISTS = [{"id": "L1", "title": "My Tasks"}, {"id": "L2", "title": "Work"}]
 _TASKS = {
@@ -123,7 +119,3 @@ class TestChanging(_Tasks):
         self.assertEqual(label, "adding 'Call Anna' to your tasks")
         revert()
         self.assertEqual(self.service.tasks().delete.call_args.kwargs, {"tasklist": "@default", "task": "new1"})
-
-
-if __name__ == "__main__":
-    unittest.main()

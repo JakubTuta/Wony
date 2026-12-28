@@ -2,20 +2,12 @@
 keep comments and key order. A value with a stray quote or a raw control
 character could otherwise break out of its quotes and plant an extra line —
 a new KEY=value in .env, or a sibling key in config.yaml.
-
-Run directly: python tests/test_config_writers.py
 """
+import json
 import os
-import sys
 import tempfile
 import unittest
 from unittest import mock
-
-_REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, _REPO_ROOT)
-
-
-import json
 
 
 class TestEnvWriter(unittest.TestCase):
@@ -99,13 +91,10 @@ ai:
 
 
 class TestBlockScalars(unittest.TestCase):
-    """A personality written as a `>-` block is how people hand-edit it. Setup
-    replaced only the `personality: >-` line and left the text under it behind,
-    which is no longer YAML: the next start failed on `**Role**`."""
+    """A hand-written `>-` block must be replaced whole: text left under the new line is
+    no longer YAML."""
 
     def _path(self, text: str) -> str:
-        import tempfile
-
         handle = tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False, encoding="utf-8", newline="\n")
         handle.write(text)
         handle.close()
@@ -147,7 +136,3 @@ class TestBlockScalars(unittest.TestCase):
 
         with open(path, encoding="utf-8") as fh:
             self.assertEqual(fh.read(), _FOLDED)
-
-
-if __name__ == "__main__":
-    sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)

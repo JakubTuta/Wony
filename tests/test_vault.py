@@ -2,14 +2,12 @@
 only changes anything once the user has allowed it."""
 import json
 import os
-import sys
 import tempfile
 import unittest
 from datetime import datetime
 from unittest import mock
-from tests import pc_only
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from tests import pc_only
 
 
 class _Vault(unittest.TestCase):
@@ -94,7 +92,3 @@ class TestReadingAndFinding(_Vault):
         self.root = ""
         with mock.patch("modules.vault.Config.get", return_value=""):
             self.assertIn("No notes folder", self._job("find", "x"))
-
-
-if __name__ == "__main__":
-    unittest.main()

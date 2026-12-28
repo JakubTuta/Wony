@@ -1,26 +1,19 @@
 """Which packages the installer installs, and which features it ticks for you."""
-import importlib.util
 import os
 import re
 import unittest
 from unittest import mock
-from tests import pc_only
+
+from tests import load_setup, pc_only
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-
-
-def _load_setup():
-    spec = importlib.util.spec_from_file_location("wony_setup", os.path.join(_REPO_ROOT, "setup.py"))
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 @pc_only
 class TestInstall(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.setup = _load_setup()
+        cls.setup = load_setup()
 
     def run_setup(self, enabled, packages, chosen):
         """(features ticked, requirement files installed) on a made-up machine."""
@@ -65,7 +58,3 @@ class TestInstall(unittest.TestCase):
 
     def test_google_tasks_brings_its_own_packages(self) -> None:
         self.assertEqual(self.run_setup(set(), set(), {"tasks"})[1], ["google.txt"])
-
-
-if __name__ == "__main__":
-    unittest.main()

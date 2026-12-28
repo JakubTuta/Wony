@@ -5,11 +5,10 @@ from urllib.parse import urlsplit
 from helpers import edition
 from helpers.decorators import capture_response
 from helpers.logger import logger
-from helpers.registry import register_job
 from helpers.net import is_public_url
+from helpers.registry import register_job
 from helpers.requirements import Requirement
 from helpers.untrusted import wrap
-
 
 # How much of a fetched page reaches the model. A tuning knob, not a setting:
 # the tradeoff is answer quality against tokens per request, and a user has no
@@ -19,8 +18,7 @@ _MAX_CONTENT_CHARS = 6000
 
 def _web_requirement() -> Requirement:
     return Requirement(
-        # `ddgs` is the current name of the package formerly published as
-        # duckduckgo-search, which is no longer maintained under the old name.
+        # `ddgs` is the package formerly published as duckduckgo-search.
         pip_modules=["ddgs"],
         setup_hint=edition.pick(
             "Run install.bat again and tick Web search and page reading. "
@@ -229,9 +227,6 @@ def _run_task(browser: typing.Any, url: str, task: str, stop: typing.Any, speech
     return answer
 
 
-# ------------------------------------------------------------------ internals
-
-
 def _do_search(query: str, max_results: int = 5) -> typing.List[typing.Dict]:
     import os
 
@@ -240,8 +235,7 @@ def _do_search(query: str, max_results: int = 5) -> typing.List[typing.Dict]:
         try:
             return _tavily_search(query, tavily_key, max_results)
         except Exception as e:
-            # Falling back to DuckDuckGo is right, but doing it silently meant a
-            # bad TAVILY_API_KEY looked exactly like a working one.
+            # Say so: a bad TAVILY_API_KEY would otherwise look like a working one.
             import helpers.diagnostics
             helpers.diagnostics.add(
                 "warning", "Web", f"Tavily search failed, using DuckDuckGo: {e}"
@@ -253,8 +247,7 @@ def _do_search(query: str, max_results: int = 5) -> typing.List[typing.Dict]:
 def _tavily_search(query: str, api_key: str, max_results: int) -> typing.List[typing.Dict]:
     import httpx
 
-    # Bearer header, not an api_key field in the body — the body form is the
-    # legacy contract and is no longer what Tavily documents.
+    # Tavily takes the key as a Bearer header, not an api_key field.
     resp = httpx.post(
         "https://api.tavily.com/search",
         json={"query": query, "max_results": max_results},
@@ -346,5 +339,4 @@ def _strip_html(html: str) -> str:
             tag.decompose()
         return soup.get_text(separator=" ", strip=True)
     except ImportError:
-        import re
         return re.sub(r"<[^>]+>", " ", html)

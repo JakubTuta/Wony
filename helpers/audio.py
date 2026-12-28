@@ -23,18 +23,16 @@ def _abs_path(path: str) -> str:
     """Resolve a config-supplied relative path against the repo root, not the process CWD."""
     return path if os.path.isabs(path) else os.path.join(_REPO_ROOT, path)
 
+
 _tts_warned = False
 _tts_lock = threading.Lock()  # Kokoro is not re-entrant; serialize calls
 
-# How much synthesized audio to buffer before the first sample plays, so a slow
-# first synthesis doesn't leave the stream starved out of the gate (the audible
-# "pause every couple of words" stutter). Skipped on CUDA — see _playback().
-# Developer knob: raise it only if CPU synthesis still stutters on slow hardware.
+# Audio synthesized before the first sample plays, so a slow first synthesis on
+# CPU does not stutter. Skipped on CUDA (see _playback).
 _PREBUFFER_MS = 600
 
-# Consecutive VAD speech frames (30 ms each) required before barge-in fires.
-# ~450 ms — long enough that speaker bleed and a cough don't stop playback,
-# short enough that talking over Wony feels immediate.
+# Consecutive 30 ms speech frames before barge-in fires: long enough to ignore
+# speaker bleed and a cough, short enough to feel immediate.
 _BARGEIN_SUSTAIN_FRAMES = 15
 # Frames kept from before the trigger as well, so the first word of an
 # interruption still has its onset when it is transcribed.
@@ -43,33 +41,26 @@ _BARGEIN_LEAD_FRAMES = 10
 # capture. 2 is the balance point: 3 clips quiet speakers, 1 trips on noise.
 _VAD_AGGRESSIVENESS = 2
 
-# Hard cap on one spoken command. Past this a capture is almost always a stuck
-# VAD rather than someone still talking.
+# Past this a capture is almost always a stuck VAD, not someone still talking.
 _MAX_CAPTURE_SECONDS = 12.0
 
 # How long the mic waits for the first word before giving up. Also the follow-up
 # window after Wony asks a question (modules/employer.py).
 START_TIMEOUT_SECONDS = 4.0
 
-# Play a short tone when a listening turn opens while Wony is muted — otherwise
-# a muted assistant is indistinguishable from a broken one.
+# Tone when a listening turn opens while muted, so it does not look broken.
 _EARCON_WHEN_MUTED = True
 
-# Where Kokoro runs. "auto" takes the GPU when onnxruntime actually has a
-# working CUDA provider and falls back to CPU otherwise, including after a
-# recorded CUDA failure (see _setup_onnx_provider). There is no case where a
-# user is better off pinning this by hand.
+# "auto" uses the GPU when onnxruntime has a working CUDA provider, else the
+# CPU, including after a recorded CUDA failure (see _setup_onnx_provider).
 _TTS_DEVICE = "auto"
 _tts_singleton: typing.Optional["TTS_Engine"] = None
 
-# Only one speech session (streamed reply, cached clip, or notification) plays
-# at a time. RLock because play_cached()'s live-TTS fallback calls
-# stream_text_to_speech() on the same thread while already holding the lane.
+# One speech session plays at a time. RLock: play_cached()'s live-TTS fallback
+# re-enters on the same thread.
 _playback_lane = threading.RLock()
 
-# Track the active TTS interrupt event so external callers can stop speech.
-# Registration only ever happens while _playback_lane is held, so there is
-# provably only one speech session — a single slot is correct.
+# The interrupt event of the current speech, set only while _playback_lane is held.
 _active_tts_interrupt: typing.Optional[threading.Event] = None
 _active_tts_interrupt_lock = threading.Lock()
 
@@ -81,6 +72,7 @@ def interrupt_current_speech() -> None:
     if ev is not None:
         ev.set()
 
+
 CACHED_CLIPS: dict[str, str] = {
     "Yes?": "voice/bot/yes.wav",
     "I'm ready!": "voice/bot/ready.wav",
@@ -90,6 +82,7 @@ CACHED_CLIPS: dict[str, str] = {
     "Sorry, I couldn't process that.": "voice/bot/couldnt_process.wav",
     "One moment.": "voice/bot/one_moment.wav",
 }
+
 
 def _resolve_kokoro_lang(voice: str) -> str:
     """Kokoro voice names are "{lang}{gender}_{name}" — "b" is British English,
@@ -165,10 +158,8 @@ def _setup_onnx_provider() -> None:
     device = _TTS_DEVICE
     provider = select_onnx_provider(device)
     if provider and device != "cuda":
-        # A prior genuine CUDA failure was recorded for this onnxruntime build —
-        # skip straight to CPU instead of paying the failed-attempt cost again
-        # every time the engine is (re)built. An explicit voice.tts_device: cuda
-        # always overrides this and tries CUDA anyway.
+        # A recorded CUDA failure for this onnxruntime build skips straight to CPU.
+        # An explicit voice.tts_device: cuda tries CUDA anyway.
         from helpers.cache import Cache
         failed = Cache.get_value("tts_cuda_failed")
         if failed and failed.get("ort_version") == _ort_version():
@@ -193,9 +184,7 @@ def _get_tts_singleton() -> "TTS_Engine":
     global _tts_singleton, _tts_last_used
     if _tts_singleton is None:
         _tts_singleton = TTS_Engine()
-        # Count load time as "used" — otherwise a freshly loaded but not-yet-
-        # synthesized engine looks infinitely idle (_tts_last_used defaults to
-        # 0) and the idle sweeper unloads it before it's ever used.
+        # Loading counts as use, or the idle sweeper unloads a fresh engine.
         _tts_last_used = time.monotonic()
     return _tts_singleton
 
@@ -287,10 +276,8 @@ class TTS_Engine:
                 text, voice=self._voice, speed=self._speed, lang=self._lang
             )
         except Exception as e:
-            # Only a genuine CUDA/cuDNN/cuBLAS failure warrants a CPU rebuild —
-            # any other synthesis error (e.g. an unphonemizable fragment) would
-            # just fail identically again on CPU, so don't misdiagnose it as a
-            # GPU problem and churn the engine.
+            # Only a CUDA failure warrants a CPU rebuild; other synthesis errors would fail
+            # the same way on CPU.
             msg = str(e).lower()
             if os.environ.get("ONNX_PROVIDER", "") and any(tok in msg for tok in ("cuda", "cudnn", "cublas")):
                 self._rebuild_on_cpu(type(e).__name__)
@@ -347,10 +334,7 @@ def _notify_dispatcher_loop() -> None:
             except queue.Empty:
                 break
 
-        # Defer until any active conversation/push-to-talk session and any
-        # in-progress speech finish — talking over the user is strictly worse
-        # than a short delay. No max-defer timeout: conversations self-end on
-        # the follow-up silence timeout, so the wait is bounded in practice.
+        # Wait for any conversation and speech to finish rather than talk over them.
         while mic.voice_session.locked() or _lane_busy():
             time.sleep(0.5)
 
@@ -465,18 +449,9 @@ def _split_sentences(text: str) -> typing.List[str]:
 
 
 class BargeinListener:
-    """
-    Lightweight VAD listener that monitors the mic during TTS playback.
-    When sustained speech is detected, sets `interrupt_event` so the caller
-    can stop TTS immediately.
-
-    Respects the single-input-stream contract: the vad_frame_stream generator
-    closes its stream before _listen returns, so the caller can open a fresh
-    stream for STT. What it heard meanwhile is kept (heard()) and goes to STT
-    as the start of the interruption.
-
-    Echo guard: requires _BARGEIN_SUSTAIN_FRAMES consecutive speech frames to
-    avoid false triggers from speaker bleed.
+    """VAD listener on the mic during playback: sustained speech sets
+    `interrupt_event` to stop TTS. Its stream is closed before the caller opens one
+    for STT, and what it heard (heard()) becomes the start of that capture.
     """
 
     def __init__(self, interrupt_event: threading.Event) -> None:
@@ -550,25 +525,12 @@ def stream_text_to_speech(
     text_gen: typing.Union[typing.Generator[str, None, None], typing.Iterable[str]],
     interrupt_event: typing.Optional[threading.Event] = None,
 ) -> typing.Tuple[str, typing.List[str]]:
-    """
-    Stream model text deltas to TTS sentence-by-sentence, pipelined.
+    """Speak streamed model text sentence by sentence, synthesizing the next one
+    while the current one plays. interrupt_event is checked every 50 ms, so speech
+    stops mid-sentence.
 
-    Accumulates chunks until a sentence boundary is detected, then synthesizes
-    that sentence and hands it to a playback thread. Synthesis of the next
-    sentence overlaps playback of the current one, so the only wait the user
-    hears is the synthesis of the very first sentence. A single persistent
-    OutputStream is reused across sentences — no gaps or device re-init.
-
-    Checks interrupt_event every 50ms during playback so the assistant can be
-    stopped mid-sentence, not just between sentences.
-
-    Runs inside the single playback lane — only one speech session (streamed
-    reply, cached clip, or deferred notification) plays at a time.
-
-    Returns:
-        (spoken_text, remaining_sentences)
-        spoken_text: everything that was actually spoken aloud
-        remaining_sentences: unspoken sentences buffered when interrupted
+    Returns (spoken_text, remaining_sentences): what was said aloud, and what was
+    still buffered when interrupted.
     """
     from helpers import mic
 
@@ -576,9 +538,7 @@ def stream_text_to_speech(
         interrupt_event = threading.Event()
 
     with _playback_lane:
-        # Follow the OS default output device across sessions (mirrors input's
-        # runtime rediscovery). Cheap: one sub-ms COM call, done once per
-        # session rather than per chunk.
+        # Follow the OS default output device from one session to the next.
         if mic.output_endpoint_stale():
             if not mic.try_reinitialize_portaudio():
                 mic.request_portaudio_reinit()
@@ -592,18 +552,12 @@ def stream_text_to_speech(
         pending_synth: typing.List[str] = []     # never reached playback
         buffer = ""
 
-        # Bounded so synthesis stays at most a few sentences ahead of playback
-        # (keeps barge-in responsive and memory flat on long answers).
+        # Bounded so synthesis stays only a few sentences ahead of playback.
         audio_q: "queue.Queue" = queue.Queue(maxsize=3)
 
         def _playback() -> None:
             interrupted = False
 
-            # Prebuffer a short run of sentences before the first sample plays,
-            # so a slow first synthesis doesn't leave the stream starved right
-            # out of the gate (the audible "pause every couple words" stutter).
-            # Skipped on CUDA — GPU synthesis is fast enough that buffering only
-            # adds onset latency without preventing any real underrun.
             prebuffer_ms = _PREBUFFER_MS
             if os.environ.get("ONNX_PROVIDER", "") == "CUDAExecutionProvider":
                 prebuffer_ms = 0
@@ -618,17 +572,14 @@ def stream_text_to_speech(
                     pending_playback.append(sentence)
                     return
                 try:
-                    # The session adapts 24 kHz Kokoro output to the endpoint's
-                    # native mix format and ramps the session's edges — no
-                    # per-sentence stream handling here any more.
                     if out.play(samples, sr, interrupt_event):
                         spoken_parts.append(sentence)
                     else:
                         interrupted = True
                         pending_playback.append(sentence)
                 except Exception as e:
-                    # Output device failure — surface it, ask the wake loop to
-                    # reinit PortAudio, and keep draining so the producer never blocks.
+                    # Report it, ask for a PortAudio reinit, and keep draining so the producer
+                    # never blocks.
                     helpers.diagnostics.add("error", "Audio", f"Output device failed: {e}")
                     mic.request_portaudio_reinit()
                     interrupted = True
@@ -657,19 +608,13 @@ def stream_text_to_speech(
 
                     _emit(out, item)
 
-            # One session for the whole reply, so sentences play back-to-back
-            # with no gap and no device transition. An empty queue between
-            # sentences is harmless: the hub's callback emits silence rather
-            # than underrunning, which is what the old "write zeros to keep the
-            # stream primed" loop existed to do by hand.
+            # One session for the whole reply: no gap or device switch between sentences.
             try:
                 with mic.playback_session() as out:
                     _consume(out)
             except Exception as e:
-                # The producer blocks on a bounded audio_q, so this thread dying
-                # quietly would deadlock the whole reply. Report, ask for a
-                # PortAudio reinit, then keep draining to the end marker so the
-                # text is still returned as unspoken rather than lost.
+                # The producer blocks on a bounded audio_q, so if this thread died the reply
+                # would deadlock. Keep draining to the end marker.
                 helpers.diagnostics.add("error", "Audio", f"Playback unavailable: {e}")
                 mic.request_portaudio_reinit()
                 for sentence, _samples, _sr in iter(audio_q.get, None):
@@ -695,9 +640,7 @@ def stream_text_to_speech(
                     samples, sr = engine.synthesize(sentence)
                     _tts_last_used = time.monotonic()
             except Exception as e:
-                # A single fragment failing to synthesize doesn't mean the engine
-                # is broken — skip it and keep the (working) engine for the rest
-                # of the reply instead of forcing a full rebuild.
+                # One bad fragment does not mean a broken engine: skip it and carry on.
                 helpers.diagnostics.add("warning", "TTS", f"Skipping fragment ({e}).")
                 return
 
@@ -758,22 +701,11 @@ def play_earcon() -> None:
 
 
 def acknowledge_wake() -> None:
-    """Confirm out loud that a listening turn just opened, then warm the models.
+    """Say aloud that a listening turn opened, then warm the models. Every path that
+    opens one comes here; the caller holds a pause_media() block.
 
-    Every path that opens one goes through here — wake word, the push-to-talk
-    hotkey, tray "Listen now" — because a turn that pauses the user's media and
-    then says nothing is indistinguishable from the app misbehaving. That is
-    exactly how a stray hotkey press used to present: media ducked out, no
-    reason given.
-
-    Ack plays FIRST, warm-up starts after: loading faster-whisper/Kokoro is a
-    single blocking call into a C extension that does not release the GIL for
-    its duration, so kicking it off before the ack clip stalled the ack itself
-    on a cold cache (measured ~10s on the first trigger of a session). Starting
-    it after costs nothing — the user's drawing breath + speaking is still free
-    time to cover the load, it just no longer blocks what they hear first.
-
-    Caller is expected to already hold a `pause_media()` block.
+    The ack plays before the warm-up: loading faster-whisper or Kokoro holds the
+    GIL, and stalled the ack by about 10 s on a cold cache.
     """
     from helpers.cache import Cache
     from helpers.recognizer import warm_async
@@ -781,8 +713,7 @@ def acknowledge_wake() -> None:
     if Cache.get_audio():
         Audio.play_cached("Yes?")
     elif _EARCON_WHEN_MUTED:
-        # Muted: no spoken ack, but a short tone still confirms the turn landed
-        # instead of leaving the user guessing.
+        # Muted: no spoken ack, but a tone still shows the turn landed.
         play_earcon()
 
     warm_async()

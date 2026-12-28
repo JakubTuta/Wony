@@ -91,7 +91,7 @@ class FilesCore(ProviderCore):
     """All the cloud-file logic, for one backend. `module` is the switch name
     (drive, onedrive)."""
 
-    # ------------------------------------------------------------------ read
+    # Read
 
     def find(self, query: str = "", kind: str = "", view: str = "list", file: str = "", offset: int = 0, account: str = "") -> str:
         account = self._account(account)
@@ -148,7 +148,7 @@ class FilesCore(ProviderCore):
         more = f"\n[Characters {offset}–{end} of {len(text)}. Read on with offset={end}.]" if end < len(text) else ""
         return f"'{name}':\n{wrap(page, 'drive')}{more}"
 
-    # ------------------------------------------------------------------ write
+    # Write
 
     def edit(
         self, action: str, file: str = "", title: str = "", text: str = "", find: str = "",

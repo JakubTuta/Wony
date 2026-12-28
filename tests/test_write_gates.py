@@ -2,15 +2,11 @@
 and every provider module of a kind has one: a new provider added without its
 gate would write unasked, and test_config_keys cannot see keys built from a
 module name.
-
-Run directly: python tests/test_write_gates.py
 """
 import os
-import sys
 import unittest
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, _REPO_ROOT)
 
 
 class TestWriteGates(unittest.TestCase):
@@ -55,5 +51,20 @@ class TestWriteGates(unittest.TestCase):
                 self.assertTrue(extra)
 
 
-if __name__ == "__main__":
-    sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)
+class TestGmailWriteGate(unittest.TestCase):
+    def test_every_mailbox_write_checks_the_gate(self) -> None:
+        """Every change of mail state, marking read and deleting a draft included,
+        passes modules.gmail.allow_write."""
+        import inspect
+
+        from helpers.mail_core import MailCore
+
+        # Every provider's mail jobs run through this one core. Sending (a new
+        # message, a reply, a forward) all end in _deliver.
+        for name in ("modify", "_deliver", "drafts"):
+            with self.subTest(job=name):
+                source = inspect.getsource(getattr(MailCore, name))
+                self.assertIn("_write_allowed", source)
+        for name in ("send", "_reply", "_forward"):
+            with self.subTest(sends_through_deliver=name):
+                self.assertIn("_deliver", inspect.getsource(getattr(MailCore, name)))

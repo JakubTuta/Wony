@@ -183,7 +183,7 @@ class GraphFiles:
     def edit_text(self, account: str, info: FileInfo, action: str, text: str, find: str) -> str:
         return self.not_editable("doc", info.name)
 
-    # ---------------------------------------------------------------- Excel
+    # Excel
 
     @staticmethod
     def _sheet_path(info: FileInfo, sheet: str) -> str:

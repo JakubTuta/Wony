@@ -1,14 +1,8 @@
 """Memory beyond the last few turns: a running summary of what was trimmed, and
 everything on one person gathered in one place.
-
-Run directly: python tests/test_conversation_memory.py
 """
-import os
-import sys
 import unittest
 from unittest import mock
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
 def _in_memory_kv(case: unittest.TestCase) -> dict:
@@ -225,5 +219,48 @@ class TestAlertsDoNotPushTheChatOut(unittest.TestCase):
         self.assertEqual(Conversation.recent_job_names(), ["find_emails"])
 
 
-if __name__ == "__main__":
-    sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)
+class TestClearChatPersists(unittest.TestCase):
+    def test_cleared_turns_stay_hidden_but_recall_still_finds_them(self) -> None:
+        """Clear only emptied an in-memory list, so a page reload put the whole
+        conversation back."""
+        import sqlite3
+
+        from helpers import memory_db
+
+        conn = sqlite3.connect(":memory:", check_same_thread=False)
+        conn.row_factory = sqlite3.Row
+        memory_db._init_schema(conn)
+        with mock.patch.object(memory_db, "_conn", conn):
+            memory_db.insert_turn("old question", "old answer")
+            memory_db.mark_chat_cleared()
+            memory_db.insert_turn("new question", "new answer")
+
+            shown = [t["user_text"] for t in memory_db.visible_turns(10)]
+            everything = [t["user_text"] for t in memory_db.recent_turns(10)]
+
+        self.assertEqual(shown, ["new question"])
+        self.assertEqual(everything, ["old question", "new question"])
+
+
+class TestSanitizeCalls(unittest.TestCase):
+    def test_needs_confirm_survives_sanitization(self) -> None:
+        from helpers.conversation import sanitize_calls
+
+        calls = [
+            {"name": "note", "args": {"action": "clear"}, "result": "ask", "needs_confirm": True},
+            {"name": "note", "args": {"action": "add"}, "result": "done"},
+        ]
+        safe = sanitize_calls(calls)
+        self.assertTrue(safe[0]["needs_confirm"])
+        self.assertNotIn("needs_confirm", safe[1])
+
+    def test_an_unserializable_argument_does_not_drop_the_turn(self) -> None:
+        """An argument json cannot encode must not lose the whole turn."""
+        import json
+
+        from helpers.conversation import sanitize_calls
+
+        safe = sanitize_calls([{"name": "note", "args": {"when": {1, 2}, "text": "milk"}, "result": object()}])
+        json.dumps(safe)
+        self.assertEqual(safe[0]["args"]["text"], "milk")
+        self.assertIsInstance(safe[0]["args"]["when"], str)

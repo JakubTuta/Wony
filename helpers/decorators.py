@@ -38,9 +38,8 @@ def is_error_response(text: typing.Optional[str]) -> bool:
     return bool(text) and str(text).startswith(_ERROR_PREFIX)
 
 
-# ── Per-turn tool outcome ledger ────────────────────────────────────────────
-# Whether the final narration is spoken: skipped when every call this turn was a
-# quiet-on-success job that worked. One list a turn; list.append is atomic.
+# Per-turn tool outcomes: the final answer is not spoken when every call of the
+# turn was a quiet-on-success job that worked. list.append is atomic.
 
 
 def _outcomes() -> typing.List[typing.Tuple[str, bool, bool, bool]]:  # (name, quiet, one_message, ok)
@@ -154,7 +153,6 @@ def capture_response(
 
                 if is_agent_active():
                     record_tool_outcome(function_name, mute, False, one_message)
-                # Always vocalize errors so user knows the action failed.
                 elif Cache and Audio and Cache.get_audio():
                     Audio.text_to_speech(error_msg)
 
@@ -183,17 +181,12 @@ def capture_response(
         return wrapper
 
     if func is not None:
-        # Used as @capture_response (no parentheses)
         return decorator(func)
-    # Used as @capture_response(...) (with parentheses)
     return decorator
 
 
 def retry_on_unauthorized(refresh_method_name: str):
-    """
-    Decorator that retries the function if a 401 or 403 error occurs.
-    Calls the refresh token method before retrying.
-    """
+    """Refresh the token and retry once when the call fails with 401 or 403."""
 
     def decorator(func):
         @functools.wraps(func)
@@ -206,13 +199,11 @@ def retry_on_unauthorized(refresh_method_name: str):
                 if hasattr(e, "response") and getattr(
                     e.response, "status_code", None
                 ) in [401, 403]:
-                    # Try to refresh token
                     refresh_method = getattr(self, refresh_method_name, None)
                     if refresh_method:
                         refresh_method(getattr(self, "refresh_token", None))
                         return func(self, *args, **kwargs)
 
-                # Re-raise if not authorization error or refresh failed
                 raise
 
         return wrapper

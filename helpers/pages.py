@@ -3,9 +3,8 @@
 No browser and no scripts: what a plain request gets, with the markup taken out.
 """
 import html.parser
-import re
 import typing
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urljoin
 
 from helpers import net
 
@@ -15,22 +14,6 @@ _MAX_REDIRECTS = 5
 # A page is read into memory on a small board: more than this is not a page.
 _MAX_BYTES = 3_000_000
 _SKIPPED = {"script", "style", "noscript", "template", "svg", "nav", "header", "footer"}
-
-
-def named_by_user(url: str) -> bool:
-    """Whether the user's own words name the site. An email or a page can carry a
-    link built to leak data ("watch evil.example/?inbox=..."), and visiting it is
-    what carries the data out."""
-    from helpers.conversation import Conversation
-    from helpers.turn_context import user_text
-    from helpers.untrusted import without_fenced
-
-    host = (urlsplit(url).hostname or "").lower().removeprefix("www.")
-    said = [user_text()] + [m["content"] for m in Conversation.get_messages() if m["role"] == "user"]
-    # A whole domain, so "evil-example.com" does not name "example.com". A
-    # forwarded message is fenced beside the user's words and does not count.
-    pattern = r"(?<![\w.-])" + re.escape(host) + r"(?![\w.-])"
-    return bool(host) and any(re.search(pattern, without_fenced(str(text)), re.IGNORECASE) for text in said)
 
 
 def static_text(url: str) -> str:

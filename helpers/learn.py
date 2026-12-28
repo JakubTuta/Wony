@@ -1,21 +1,12 @@
 """What Wony works out about the user without being told to remember it.
 
-`remember` only ever fires when the user says "remember that". Everything else
-they mention — the dog's name, that they cycle to work, that they hate being
-called by their full name — is said once and gone. This is the background pass
-that keeps it: every so often it reads the conversations since it last looked,
-asks the model for the handful of facts that will still be true next month, and
-stores them like any other fact. It also samples the user's own sent mail so a
-drafted reply sounds like them rather than like a form letter.
+A background pass reads the conversations since it last looked and stores the
+few facts that will still be true next month; it also samples the user's sent
+mail so a drafted reply sounds like them.
 
-Two things make this safe to have at all:
-
-- It is off until `assistant.memory.learn_from_my_data` is set. Storing things
-  nobody asked to store is a decision the user makes, not a default.
-- Everything it writes is marked `source="auto"`, so `recall` can show which
-  facts were guessed rather than stated, and `remember(action="forget")` throws
-  one out. A wrong fact that rides along in every prompt is the failure mode
-  that matters, and it has to be findable.
+It is off until `assistant.memory.learn_from_my_data` is set, and everything it
+writes is marked `source="auto"`, so `recall` can show what was guessed and
+`remember(action="forget")` can throw a wrong fact out.
 """
 
 import json
@@ -27,9 +18,8 @@ from helpers.logger import logger
 
 _JOB_NAME = "learn"
 
-# How often the pass wakes. Facts do not go stale in an hour, and each pass is a
-# model call the user did not ask for — this is the whole reason it is not run
-# after every turn.
+# How often the pass wakes. Each pass is a model call nobody asked for, so it
+# does not run after every turn.
 _TICK_SECONDS = 1800.0
 
 # Below this many new exchanges there is nothing worth a model call; above it,
@@ -105,9 +95,6 @@ def tick() -> None:
         except Exception as e:
             # A failed pass is a missed fact, not a reason to end the thread.
             logger.log_error(str(e), f"learn.{step.__name__}")
-
-
-# ------------------------------------------------------------------ facts
 
 
 def learn_facts() -> int:
@@ -186,9 +173,6 @@ def _ask_for_facts(transcript: str) -> typing.List[typing.Dict[str, str]]:
     return [item for item in parsed if isinstance(item, dict)]
 
 
-# ------------------------------------------------------------------ writing style
-
-
 def learn_style() -> bool:
     """Summarise how the user writes, from their own sent mail. True when updated."""
     import time
@@ -222,9 +206,6 @@ def learn_style() -> bool:
     Profile.set(_STYLE_KEY, description[:_MAX_FACT_CHARS], source="auto")
     logger.log_system_event("learned", f"{_STYLE_KEY}: {description[:80]}")
     return True
-
-
-# ------------------------------------------------------------------ model plumbing
 
 
 def _ask(prompt: str) -> str:

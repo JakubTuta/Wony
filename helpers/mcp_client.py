@@ -18,7 +18,7 @@ import typing
 
 from helpers.logger import logger
 
-# ------------------------------------------------------------------ background loop
+# Background loop
 
 _loop: typing.Optional[asyncio.AbstractEventLoop] = None
 _loop_lock = threading.Lock()
@@ -41,7 +41,7 @@ def _run_sync(coro: typing.Coroutine, timeout: float = 30.0) -> typing.Any:
     return future.result(timeout=timeout)
 
 
-# ------------------------------------------------------------------ server session
+# Server session
 
 class MCPServerSession:
     """Holds a live MCP ClientSession open in the background loop."""
@@ -59,7 +59,7 @@ class MCPServerSession:
         # Set once _run() has fully unwound (child process/connection closed).
         self._closed = threading.Event()
 
-    # ---------------------------------------------------------------- public sync API
+    # Public sync API
 
     def connect(self, timeout: float = 20.0) -> None:
         """Start session in background loop. Blocks until ready or raises."""
@@ -95,7 +95,7 @@ class MCPServerSession:
         result = _run_sync(self._call_tool_async(tool_name, arguments))
         return wrap(result, f"mcp:{self.name}")
 
-    # ---------------------------------------------------------------- async internals
+    # Async internals
 
     async def _run(self) -> None:
         transport = self.record.get("transport", "stdio")
@@ -116,7 +116,7 @@ class MCPServerSession:
 
     async def _run_stdio(self) -> None:
         from mcp import ClientSession
-        from mcp.client.stdio import stdio_client, StdioServerParameters
+        from mcp.client.stdio import StdioServerParameters, stdio_client
 
         cmd = self.record.get("command") or ""
         args: typing.List[str] = json.loads(self.record.get("args") or "[]")
@@ -196,7 +196,7 @@ class MCPServerSession:
         return f"The tool reported an error: {text}" if result.is_error else text
 
 
-# ------------------------------------------------------------------ manager
+# Manager
 
 _sessions: typing.Dict[str, MCPServerSession] = {}
 _sessions_lock = threading.Lock()
@@ -381,7 +381,7 @@ def retry_failed() -> typing.List[str]:
     return recovered
 
 
-# ------------------------------------------------------------------ registry helpers
+# Registry helpers
 
 _SAFE_TOOL_NAME = re.compile(r"[^A-Za-z0-9_-]")
 

@@ -4,15 +4,11 @@ All of it is pure logic over a device index, so it runs without a Home
 Assistant to talk to. The lock gate is the reason this file exists: nothing
 else would notice if a refactor let 'turn off the hallway' start unlocking the
 front door.
-
-Run directly: python tests/test_home_assistant.py
 """
 import os
-import sys
 import unittest
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, _REPO_ROOT)
 
 
 def _index(ha):
@@ -79,13 +75,13 @@ class TestHomeAssistant(unittest.TestCase):
     def _ids(self, **kwargs) -> list:
         return sorted(e.entity_id for e in self.ha._filtered(self.index, **kwargs))
 
-    # ── resolution ───────────────────────────────────────────────────────
+    # Resolution
 
-    # ── service mapping ──────────────────────────────────────────────────
+    # Service mapping
 
     def test_toggle_undoes_what_a_lock_or_alarm_is_doing(self) -> None:
-        """A locked door is "off" but the verb that locks is "on", so toggling it
-        used to lock it again, and a disarmed alarm was disarmed again."""
+        """A locked door reads "off" while the verb that locks is "on": toggling must
+        unlock it, and must disarm an armed alarm."""
         for entity_id, state, service in [
             ("lock.x", "locked", "unlock"),
             ("lock.x", "unlocked", "lock"),
@@ -116,7 +112,7 @@ class TestHomeAssistant(unittest.TestCase):
                 entity = self.ha._Entity(entity_id, "X", "", "on", "")
                 self.assertEqual(self.ha._plan(entity, "on", change), (service, data))
 
-    # ── control ──────────────────────────────────────────────────────────
+    # Control
 
     def test_a_bare_number_picks_the_likeliest_domain(self) -> None:
         """'Set the kitchen to 30' is the lights, not the thermostat."""
@@ -143,7 +139,7 @@ class TestHomeAssistant(unittest.TestCase):
         self.ha.control_home_device(target="kitchen motion", action="on")
         self.assertEqual(self.calls, [])
 
-    # ── safety gate ──────────────────────────────────────────────────────
+    # Safety gate
 
     def test_locks_refused_by_default(self) -> None:
         for target in ("front door", "garage"):
@@ -229,7 +225,7 @@ class TestHomeAssistant(unittest.TestCase):
         self.assertEqual(self.calls, [])
         self.assertIn("too many", result)
 
-    # ── listing ──────────────────────────────────────────────────────────
+    # Listing
 
     def test_hidden_entities_never_reach_the_index(self) -> None:
         """Hiding an entity in Home Assistant means 'do not show me this'."""
@@ -243,7 +239,7 @@ class TestHomeAssistant(unittest.TestCase):
         self.assertEqual(parsed[0].device, "Lamp")
         self.assertEqual(parsed[0].unit, "%")
 
-    # ── panel ────────────────────────────────────────────────────────────
+    # Panel
 
     def _cards(self) -> dict:
         panel = self.ha.snapshot()
@@ -274,5 +270,13 @@ class TestHomeAssistant(unittest.TestCase):
         self.assertIsNone(control["current"])
 
 
-if __name__ == "__main__":
-    sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)
+class TestHomeAssistantIndexCache(unittest.TestCase):
+    def test_a_service_call_drops_the_cached_states(self) -> None:
+        """The device index carries live values, so it must not be read from before a
+        change."""
+        from modules import home_assistant
+
+        home_assistant._index.entities = ["stale"]
+        home_assistant._index.stamp = 10 ** 9
+        home_assistant._invalidate_index()
+        self.assertEqual(home_assistant._index.entities, [])

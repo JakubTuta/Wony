@@ -1,18 +1,10 @@
-"""Microsoft To Do and OneDrive through a fake Microsoft Graph.
-
-Run directly: python tests/test_tasks_files_microsoft.py
-"""
+"""Microsoft To Do and OneDrive through a fake Microsoft Graph."""
 import io
-import os
-import sys
-import unittest
 import zipfile
 from unittest import mock
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-from tests.graph_fake import GraphCase
 from tests import pc_only
+from tests.graph_fake import GraphCase
 
 _LISTS = {"value": [
     {"id": "L2", "displayName": "Work", "wellknownListName": "none"},
@@ -55,8 +47,9 @@ class TestTodo(TodoCase):
         self.assertEqual(sent["body"]["content"], "dinner")
 
     def test_a_day_written_comes_back_as_the_same_day(self) -> None:
-        from helpers.tasks_microsoft import _due, _due_entry
         from datetime import date
+
+        from helpers.tasks_microsoft import _due, _due_entry
 
         self.assertEqual(_due({"dueDateTime": _due_entry(date(2026, 12, 24))}), date(2026, 12, 24))
 
@@ -169,7 +162,3 @@ class TestEditing(FilesCase):
         patch = self.graph.to("PATCH", "/range(address=")[0]
         self.assertIn("range(address='A6:B6')", patch.url)
         self.assertEqual(patch.json, {"values": [["Rent", "1200"]]})
-
-
-if __name__ == "__main__":
-    sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)

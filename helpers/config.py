@@ -9,11 +9,8 @@ from helpers import edition
 
 _MISSING = object()
 
-# Modules that are not a user choice: without them there is no conversation, no
-# way to see what is broken, and no agent loop at all. They are never listed in
-# enabled_modules and never appear on the settings page — before this they only
-# stayed on because their jobs passed module_name=None, which left them with a
-# blank badge in the UI and in `what can you do`.
+# Not a user choice: without these there is no conversation and no way to see
+# what is broken. Never listed in enabled_modules or on the settings page.
 ALWAYS_ON = ("ai", "status", "employer", "accounts", "basics", "errands")
 
 
@@ -341,12 +338,8 @@ def dead_keys(node: dict, model: type = None, prefix: str = "") -> typing.List[s
 
 
 def _resolve_yaml_path(path: str) -> typing.Optional[str]:
-    """Locate the config file, anchoring relative names to the repo root.
-
-    Resolving against the process CWD instead meant `wony.py text` started from
-    another directory — and the tray, which Task Scheduler starts from wherever
-    it likes — silently fell through to config.example.yaml and ran on defaults.
-    """
+    """Locate the config file. Relative names resolve against the repo root, not
+    the CWD: the tray is started from wherever Task Scheduler likes."""
     from helpers.paths import resolve as _repo_resolve
 
     for candidate in [path, edition.EXAMPLE_CONFIG]:

@@ -5,14 +5,12 @@ so no test needs the network or a sign-in.
 """
 import json as jsonlib
 import os
-import sys
 import tempfile
 import typing
 import unittest
 from unittest import mock
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, _REPO_ROOT)
 
 
 class FakeResponse:

@@ -1,18 +1,12 @@
-"""Calendar, whichever provider holds it.
-
-Finding events, rendering and fencing what other people wrote in an invite,
-reading dates the way people say them, picking exactly one event to change,
-the write gate and its preview, and working out free time live here once. A
-backend (helpers/calendar_google.py, helpers/calendar_microsoft.py) only
-speaks its provider's API: it turns its events into Event objects and takes
-NewEvent / EventChange to write, so the two cannot drift apart in what they
-do, only in how they talk.
+"""Calendar logic shared by both providers: finding and rendering events, fencing
+what other people wrote, reading dates, picking one event to change, the write
+gate and its preview, and free time. A backend (calendar_google.py,
+calendar_microsoft.py) only translates to and from its provider's API.
 """
 import dataclasses
 import functools
 import typing
-from datetime import date as date_type
-from datetime import datetime, timedelta
+from datetime import date as date_type, datetime, timedelta
 
 from helpers import edition, private_data
 from helpers.accounts import Accounts
@@ -26,9 +20,7 @@ from helpers.untrusted import wrap
 # calendar" loops over the enabled ones through services().
 MODULES = ("calendar", "outlook_calendar")
 
-# Tuning knobs, not settings — nobody asking "what's on today" should have to
-# pick a result cap or a search window, and the right values don't vary by user.
-# Events returned when the caller doesn't cap it.
+# Tuning, not user settings. Events returned when the caller sets no cap:
 _DEFAULT_MAX_RESULTS = 10
 # How far ahead "what's coming up" looks by default.
 _DEFAULT_LOOKAHEAD_HOURS = 24
@@ -159,7 +151,7 @@ class CalendarBackend(typing.Protocol):
     def delete(self, account: str, event: Event) -> None: ...
 
 
-# ---------------------------------------------------------------- small helpers
+# Small helpers
 
 
 def reports_bad_dates(func: typing.Callable) -> typing.Callable:
@@ -177,10 +169,8 @@ def reports_bad_dates(func: typing.Callable) -> typing.Callable:
 
 def parse_date(date_str: str) -> datetime:
     """Midnight of the day `date_str` names ("friday", "next monday",
-    "2025-03-15"); empty means today.
-
-    Raises ValueError on anything unreadable. This used to fall back to
-    today, so "create it on Fryday" silently booked the event today.
+    "2025-03-15"); empty means today. Raises ValueError on anything unreadable
+    rather than booking it for today.
     """
     if not date_str.strip():
         return now_local().replace(hour=0, minute=0, second=0, microsecond=0)
@@ -255,7 +245,7 @@ class CalendarCore(ProviderCore):
     def format_time(self, value: str) -> str:
         return format_time(value)
 
-    # -------------------------------------------------------------- fetching
+    # Fetching
 
     def _range(
         self, account: str, start: datetime, end: datetime, text: str = "",
@@ -347,7 +337,7 @@ class CalendarCore(ProviderCore):
                 blocks.append((starts, ends))
         return blocks
 
-    # ------------------------------------------------------------ formatting
+    # Formatting
 
     def _format_event(self, event: Event, verbose: bool = False) -> str:
         parts = [event.title, f"Start: {format_time(event.start)}"]
@@ -394,7 +384,7 @@ class CalendarCore(ProviderCore):
         # Invites carry titles, descriptions and names other people wrote.
         return lines[0] + "\n" + wrap("\n".join(lines[1:]), "calendar")
 
-    # ------------------------------------------------------------- calendars
+    # Calendars
 
     def _calendar_id(self, account: str, name: str) -> typing.Optional[str]:
         for cal in self.backend.calendars(account):
@@ -429,7 +419,7 @@ class CalendarCore(ProviderCore):
             lines.append(f"  {wrap(cal.name or 'Unnamed', 'calendar')}{primary}  ({cal.access})  id: {cal.id}")
         return "\n".join(lines)
 
-    # ------------------------------------------------------------------ find
+    # Find
 
     @reports_bad_dates
     def find(
@@ -493,7 +483,7 @@ class CalendarCore(ProviderCore):
         where = f" in '{calendar_name}'" if calendar_name else ""
         return self._render(events, header, audio, f"Found {{count}} event(s){where}.")
 
-    # ----------------------------------------------------------------- write
+    # Write
 
     @staticmethod
     def _guests(names: str, account: str, provider: str) -> typing.Tuple[typing.List[str], str]:
@@ -619,11 +609,7 @@ class CalendarCore(ProviderCore):
     def _resolve_one(
         self, query: str, date: str, account: str, calendar_id: str = "",
     ) -> typing.Tuple[typing.Optional[Event], str]:
-        """Find exactly one event to change. Returns (event, problem message).
-
-        Edits once silently took the first result, so "move the standup" quietly
-        rewrote whichever standup the API happened to return first.
-        """
+        """Find exactly one event to change. Returns (event, problem message)."""
         if date:
             events = self._day(parse_date(date), account, calendar_id)
         else:
@@ -766,7 +752,7 @@ class CalendarCore(ProviderCore):
         return f"Event deleted: '{event.title}'."
 
 
-# --------------------------------------------------- across every calendar module
+# Across every calendar module
 
 
 def services() -> typing.List[CalendarCore]:

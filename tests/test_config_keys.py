@@ -1,21 +1,13 @@
-"""Every Config.get("a.b.c") key must resolve against the settings schema.
-
-A key that does not resolve silently returns the caller's default forever, so
-the setting looks supported, is documented nowhere, and cannot be changed. Four
-of these had accumulated before this test existed — including
-`calendar.work_end_hour`, which should have been `modules.calendar.*` and quietly
-ignored the user's configured working hours.
-
-Run directly: python tests/test_config_keys.py
+"""Every Config.get("a.b.c") key must resolve against the settings schema. One that does
+not returns the caller's default forever: the setting looks supported and cannot be
+changed.
 """
 import glob
 import os
 import re
-import sys
 import unittest
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, _REPO_ROOT)
 
 _KEY_CALL = re.compile(r"""Config\.get\(\s*["']([A-Za-z0-9_.]+)["']""")
 _SEARCH_DIRS = ("helpers", "modules", ".")
@@ -66,9 +58,7 @@ class TestConfigKeys(unittest.TestCase):
         self._assert_no_dead_keys("config.example.yaml")
 
     def test_example_values_are_the_schema_defaults(self) -> None:
-        """Deleting a line from config.yaml must not change behaviour. When
-        barge_in defaulted to off in the schema but on in the example, a user
-        who removed the line silently lost interruptions."""
+        """Deleting a line from config.yaml must not change behaviour."""
         import yaml
 
         from helpers.config import AppSettings
@@ -106,7 +96,3 @@ class TestConfigKeys(unittest.TestCase):
             f"{filename} sets keys the schema ignores — they look like working "
             f"settings but do nothing:\n  " + "\n  ".join(dead),
         )
-
-
-if __name__ == "__main__":
-    sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)

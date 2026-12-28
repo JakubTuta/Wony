@@ -54,13 +54,11 @@ class AuthHandler(http.server.SimpleHTTPRequestHandler):
     def do_GET(self):
         global auth_code
 
-        # Parse the query parameters
         query_components = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
 
         if "code" in query_components:
             auth_code = query_components["code"][0]
 
-            # Send a simple response back to the browser
             self.send_response(200)
             self.send_header("Content-type", "text/html")
             self.end_headers()
@@ -213,15 +211,7 @@ class Spotify:
         by = f" by {search_response['artist']}" if search_response.get("artist") else ""
         return f"Added {search_response['name']}{by} to the queue."
 
-
-
-
-
-
-
-    # ------------------------------------------------------------------
-    # Transport / volume / like primitives
-    # ------------------------------------------------------------------
+    # Transport, volume and like
 
     @retry_on_unauthorized("_refresh_access_token")
     def _transport(self, verb: str, path: str, sep: str = "?") -> None:
@@ -744,7 +734,6 @@ class Spotify:
         self._library("delete", f"spotify:playlist:{playlist['id']}")
         return f"Deleted playlist '{playlist['name']}'."
 
-
     def _library(self, method: str, uri: str) -> None:
         """Save something to the user's library (put) or take it out (delete):
         a liked song, a playlist on their list."""
@@ -778,11 +767,9 @@ class Spotify:
         return playlists
 
     def _get_auth_headers(self) -> typing.Dict[str, str]:
-        """Get authorization headers for API requests"""
         return {"Authorization": f"Bearer {self.access_token}"}
 
     def _get_basic_auth_header(self) -> str:
-        """Get basic auth header for token requests"""
         return base64.b64encode(
             f"{self.client_id}:{self.client_secret}".encode()
         ).decode()
@@ -809,7 +796,6 @@ class Spotify:
     def _make_spotify_request(
         self, method: str, url: str, **kwargs
     ) -> requests.Response:
-        """Make a Spotify API request with standard headers and error handling"""
         headers = kwargs.pop("headers", self._get_auth_headers())
         try:
             response = getattr(net, method.lower())(url, headers=headers, **kwargs)
@@ -938,9 +924,7 @@ class Spotify:
         if response.status_code == 200:
             token_info = response.json()
             self.access_token = token_info["access_token"]
-            # Spotify may hand back a rotated refresh token; keep the old one
-            # when it does not. Without this write-back the cached token stayed
-            # permanently expired, so every process start burned a refresh call.
+            # Spotify may rotate the refresh token; keep the old one when it does not.
             self.refresh_token = token_info.get("refresh_token") or refresh_token
             self._save_tokens(
                 self.access_token,

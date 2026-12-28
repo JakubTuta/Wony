@@ -20,7 +20,7 @@ WONY_MODELS="/mnt/d/Projekty/Wony/models"
 FRESH=0
 if [ "${1:-}" = "--fresh" ]; then FRESH=1; fi
 
-# ── What to train ─────────────────────────────────────────────────────────────
+# What to train
 # The phrase you say out loud. Two syllables or more works best — very short
 # words trigger on everything.
 export WAKE_PHRASE="hey wony"
@@ -50,7 +50,7 @@ warn() { echo -e "${YELLOW}⚠ $1${NC}"; }
 MODEL_NAME=$(echo "$WAKE_PHRASE" | tr '[:upper:]' '[:lower:]' | tr -cs 'a-z0-9' '_' | sed 's/^_//; s/_$//')
 export MODEL_NAME
 
-# ── 0. Preflight ──────────────────────────────────────────────────────────────
+# 0. Preflight
 step "Preflight checks"
 nvidia-smi --query-gpu=name,memory.total --format=csv,noheader 2>/dev/null \
   && echo "GPU detected." \
@@ -71,7 +71,7 @@ if [ "$FRESH" = "1" ]; then
   rm -rf "$WORKDIR/$MODEL_NAME"
 fi
 
-# ── Create venv (solves externally-managed-environment on Ubuntu 23.04+) ──────
+# Create venv (solves externally-managed-environment on Ubuntu 23.04+)
 # piper-phonemize has no Python 3.12 wheel — use 3.11
 PY311=$(which python3.11 2>/dev/null || true)
 if [ -z "$PY311" ]; then
@@ -97,7 +97,7 @@ PIP="$VENV/bin/pip"
 
 $PIP install -q --upgrade pip
 
-# ── 1. Install dependencies ───────────────────────────────────────────────────
+# 1. Install dependencies
 step "Installing dependencies"
 
 # CUDA-enabled PyTorch (RTX 4060 / cu121) — install first so other deps pick it up
@@ -153,7 +153,7 @@ $PIP install -q \
 
 echo "Dependencies installed."
 
-# ── 2. Download Room Impulse Responses ───────────────────────────────────────
+# 2. Download Room Impulse Responses
 step "Downloading MIT Room Impulse Responses"
 mkdir -p mit_rirs
 
@@ -185,7 +185,7 @@ else:
     print(f"RIRs saved: {len(os.listdir(output_dir))} files")
 PYEOF
 
-# ── 3. Download background noise ─────────────────────────────────────────────
+# 3. Download background noise
 step "Downloading background noise (ESC-50 + MUSAN)"
 
 # Download archives first
@@ -241,7 +241,7 @@ else:
     print(f"Background noise total: {len(os.listdir('background_noise'))} files")
 PYEOF
 
-# ── 4. Download pre-computed features ────────────────────────────────────────
+# 4. Download pre-computed features
 step "Downloading pre-computed features"
 
 if [ ! -f "openwakeword_features_ACAV100M_2000_hrs_16bit.npy" ]; then
@@ -258,7 +258,7 @@ else
   echo "Validation features already present, skipping."
 fi
 
-# ── 5. Write training config ──────────────────────────────────────────────────
+# 5. Write training config
 step "Writing training config"
 
 $PY - <<'PYEOF'
@@ -277,7 +277,7 @@ config["model_name"]                  = os.environ["MODEL_NAME"]
 config["output_dir"]                  = os.path.abspath("./" + os.environ["MODEL_NAME"])
 config["piper_sample_generator_path"] = os.path.abspath("./piper-sample-generator")
 
-# ── Robustness on REAL voice ──────────────────────────────────────────────
+# Robustness on REAL voice
 # A model trained only on synthetic speech can end up firing on TTS clips but
 # not on a human — the fix is more acoustic variety in the positives, plus a
 # checkpoint chosen for recall rather than minimum false positives.
@@ -311,7 +311,7 @@ PYEOF
 
 CONFIG="$MODEL_NAME.yaml"
 
-# ── 6. Generate synthetic clips ───────────────────────────────────────────────
+# 6. Generate synthetic clips
 step "Phase 1/3 — Generating synthetic clips (TTS)"
 $PY openwakeword/openwakeword/train.py \
   --training_config "$CONFIG" \
@@ -319,7 +319,7 @@ $PY openwakeword/openwakeword/train.py \
 
 POS_DIR="$WORKDIR/$MODEL_NAME/$MODEL_NAME/positive_train"
 
-# ── 6b. Optional: mix in your own recordings ─────────────────────────────────
+# 6b. Optional: mix in your own recordings
 # train.py's augmentation step simply globs positive_train/*.wav, so dropping
 # real recordings in here is all it takes to include them in training.
 step "Checking for your own recordings (optional)"
@@ -387,7 +387,7 @@ else
   echo "Mixed in: $(find "$POS_DIR" -name 'mine_*.wav' | wc -l) clips from your recordings."
 fi
 
-# ── 6c. Pronunciation check ──────────────────────────────────────────────────
+# 6c. Pronunciation check
 step "Pronunciation check — listen before the long part starts"
 
 SAMPLE_DIR="$WORKDIR/sample_clips"
@@ -403,7 +403,7 @@ echo "sound wrong produces a model that never fires on your voice."
 echo "Continuing in 60s..."
 sleep 60
 
-# ── 7. Augment clips ──────────────────────────────────────────────────────────
+# 7. Augment clips
 step "Phase 2/3 — Augmenting clips with room acoustics + noise"
 # --overwrite is REQUIRED: without it train.py skips this whole step whenever
 # feature .npy files from an earlier run exist, and then trains on that stale
@@ -413,7 +413,7 @@ $PY openwakeword/openwakeword/train.py \
   --augment_clips \
   --overwrite
 
-# ── 8. Train model ────────────────────────────────────────────────────────────
+# 8. Train model
 step "Phase 3/3 — Training model (this takes a while)"
 # || true: train.py exits non-zero after saving .onnx if onnx_tf isn't installed (tflite step).
 # The .onnx is saved before that failure, so we catch it below.
@@ -431,7 +431,7 @@ if [ -z "$ONNX" ]; then
 fi
 echo "Model saved: $ONNX"
 
-# ── 9. Copy output to Wony repo ───────────────────────────────────────────────
+# 9. Copy output to Wony repo
 step "Copying model to Wony repo"
 
 cp "$ONNX" "$WONY_MODELS/$MODEL_NAME.onnx"

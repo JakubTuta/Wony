@@ -1,22 +1,13 @@
-"""Claude's replies travel back into the tool loop unchanged. Rebuilding them
-from the tool calls alone dropped the thinking blocks Anthropic requires back,
-which is why thinking was off for every turn.
-
-Run directly: python tests/test_model_messages.py
+"""Claude's replies go back into the tool loop unchanged: Anthropic requires the
+thinking blocks, which rebuilding from the tool calls would drop.
 """
-import os
-import sys
 import unittest
 from unittest import mock
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-import anthropic  # noqa: E402
+import anthropic
 
 
 def _reply():
-    import anthropic
-
     return anthropic.types.Message.model_validate({
         "id": "msg_1",
         "type": "message",
@@ -51,8 +42,6 @@ class TestRawRepliesReplay(unittest.TestCase):
 
 
 def _message(stop_reason: str, *blocks: dict):
-    import anthropic
-
     return anthropic.types.Message.model_validate({
         "id": "msg_2",
         "type": "message",
@@ -75,8 +64,8 @@ class TestThinkingChoice(unittest.TestCase):
         self.assertEqual(model._anthropic_options(True, think=True), {"thinking": {"type": "adaptive"}})
 
     def test_a_rate_limit_does_not_turn_thinking_on_for_good(self) -> None:
-        """Any Gemini error used to mark the model as unable to turn thinking
-        off, so one 429 made every later spoken turn think."""
+        """A passing error such as a 429 must not mark the model as unable to turn
+        thinking off."""
         from helpers import model
 
         class Rejected(Exception):
@@ -146,7 +135,3 @@ class TestOllamaContext(unittest.TestCase):
             self.assertEqual(model._ollama_options(small), {"num_ctx": 8192})
             self.assertEqual(model._ollama_options(long), {"num_ctx": 16384})
             self.assertEqual(model._ollama_options(small), {"num_ctx": 16384})
-
-
-if __name__ == "__main__":
-    sys.exit(0 if unittest.main(exit=False).result.wasSuccessful() else 1)
