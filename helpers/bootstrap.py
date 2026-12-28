@@ -255,6 +255,10 @@ def bootstrap(
     else:
         _start_panel(ai_ok)
     _start_health_watcher(quiet)
+    if edition.is_pc():
+        from helpers import dnd
+
+        dnd.start()
     _start_triggers(quiet)
     _start_learning(quiet)
     _start_telegram(quiet)

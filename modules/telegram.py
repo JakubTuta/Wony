@@ -194,8 +194,10 @@ def _forward(payload: typing.Dict[str, typing.Any]) -> None:
 
     Runs on whichever thread raised it, so the send gets its own thread.
     """
-    if payload.get("type") != "notification" or payload.get("source") == "telegram":
+    if payload.get("type") not in ("notification", "digest") or payload.get("source") == "telegram":
         return
+    if payload.get("held"):
+        return  # told after Do not disturb: the summary covers it
     bot = ServiceRegistry.get_service_instance("telegram")
     text = str(payload.get("text") or "")
     if bot is None or not text:

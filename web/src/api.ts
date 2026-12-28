@@ -509,6 +509,30 @@ export const stopMeeting = () => meetingRequest('stop');
 export const addMeetingActions = (id: number) => meetingRequest(`${id}/actions`);
 export const redoMeeting = (id: number) => meetingRequest(`${id}/redo`);
 
+export interface DoNotDisturb {
+  /** Alerts are waiting instead of reaching you, by the switch or by a meeting. */
+  active: boolean;
+  during_meetings: boolean;
+  /** The meeting it is on for; `until` is "" while notes are being taken. */
+  meeting: { title: string; until: string } | null;
+  waiting: number;
+}
+
+async function dndRequest(change?: { on?: boolean; during_meetings?: boolean }): Promise<DoNotDisturb | null> {
+  try {
+    const res = await fetch(
+      `${BASE}/dnd`,
+      change && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(change) },
+    );
+    return res.ok ? await res.json() : null;
+  } catch {
+    return null;
+  }
+}
+
+export const fetchDnd = () => dndRequest();
+export const changeDnd = (change: { on?: boolean; during_meetings?: boolean }) => dndRequest(change);
+
 export async function answerErrand(approvalId: number, approve: boolean): Promise<void> {
   await fetch(`${BASE}/approvals/${approvalId}`, {
     method: 'POST',

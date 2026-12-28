@@ -35,6 +35,12 @@ class QuietSettings(BaseModel):
     during_focus: bool = False
 
 
+class DndSettings(BaseModel):
+    # Do not disturb turns itself on during calendar meetings, and while meeting
+    # notes are being taken (helpers/dnd.py).
+    during_meetings: bool = False
+
+
 class KioskSettings(BaseModel):
     """The panel's screen itself, as opposed to what is on it."""
 
@@ -68,6 +74,7 @@ class AssistantSettings(BaseModel):
     proactive: ProactiveSettings = Field(default_factory=ProactiveSettings)
     memory: MemorySettings = Field(default_factory=MemorySettings)
     quiet: QuietSettings = Field(default_factory=QuietSettings)
+    dnd: DndSettings = Field(default_factory=DndSettings)
 
 
 class SttSettings(BaseModel):

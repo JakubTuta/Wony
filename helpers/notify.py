@@ -22,11 +22,13 @@ def notify(
     private: bool = False,
     untrusted: bool = False,
     context: str = "",
+    asked: bool = False,
 ) -> None:
     """Record a proactive message, push it to the UI, and speak it.
 
-    During quiet hours (helpers/quiet.py) it is not spoken and reaches the phone
-    without a sound, unless it is a reminder or timer the user set.
+    While Do not disturb is on (helpers/dnd.py) none of that happens until it
+    ends. During quiet hours (helpers/quiet.py) it is not spoken and reaches the
+    phone without a sound, unless it is a reminder or timer the user set.
 
     text: one message, or several that belong together (joined into one).
     kind: one of KINDS.
@@ -36,6 +38,8 @@ def notify(
     untrusted: it retells words someone else wrote (an email subject, a web
         page), so the history keeps it fenced (helpers/untrusted.py).
     context: what the AI needs to act on a reply, never shown or spoken.
+    asked: part of the answer to what the user asked just now, so Do not
+        disturb does not hold it.
 
     Never raises: a poller must not die because the UI or the speaker is gone.
     """
@@ -50,13 +54,15 @@ def notify(
     if kind not in KINDS:
         kind = "info"
 
-    try:
-        from helpers.memory_db import insert_notification
+    if not asked:
+        try:
+            from helpers import dnd
 
-        record = insert_notification(combined, kind=kind, source=source)
-    except Exception:
-        # DB unavailable (locked, disk full). Still show and say it.
-        record = {"id": None, "kind": kind, "source": source, "text": combined}
+            if dnd.keep(combined, kind, source, private, untrusted, context):
+                _log(f"[{source or kind}] (held) {combined}")
+                return
+        except Exception:
+            pass  # better said now than lost
 
     silent = False
     try:
@@ -65,6 +71,46 @@ def notify(
         silent = kind != "reminder" and quiet.now()
     except Exception:
         pass
+
+    deliver(combined, kind, source, private, untrusted, context, silent=silent)
+
+    try:
+        from helpers.audio import Audio
+
+        if not silent:
+            Audio.notify(combined)
+    except Exception:
+        pass
+
+    _log(f"[{source or kind}] {combined}")
+
+
+def deliver(
+    combined: str,
+    kind: str,
+    source: str,
+    private: bool,
+    untrusted: bool,
+    context: str,
+    silent: bool = False,
+    ts: str = "",
+    held: bool = False,
+) -> None:
+    """Keep a notice and push it to whoever is connected, without saying it.
+
+    ts: when it was raised, if not now.
+    held: told after Do not disturb, so the phone and the toast get one summary
+        instead of this (helpers/dnd.py).
+    """
+    try:
+        from helpers.memory_db import insert_notification
+
+        record = insert_notification(combined, kind=kind, source=source, ts=ts)
+    except Exception:
+        # DB unavailable (locked, disk full). Still show and say it.
+        record = {"id": None, "kind": kind, "source": source, "text": combined}
+    if held:
+        record = {**record, "held": True}
     if silent:
         record = {**record, "silent": True}
 
@@ -88,17 +134,11 @@ def notify(
     except Exception:
         pass
 
-    try:
-        from helpers.audio import Audio
 
-        if not silent:
-            Audio.notify(combined)
-    except Exception:
-        pass
-
+def _log(line: str) -> None:
     try:
         from helpers.logger import logger
 
-        logger.log_system_event("notification", f"[{source or kind}] {combined}")
+        logger.log_system_event("notification", line)
     except Exception:
         pass

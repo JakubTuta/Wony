@@ -791,6 +791,7 @@ def step_assistant():
     if edition.is_pc():
         ask_setting("assistant.quiet.hours")
         ask_setting("assistant.quiet.during_focus")
+        ask_setting("assistant.dnd.during_meetings")
     ask_setting("assistant.memory.learn_from_my_data")
 
 

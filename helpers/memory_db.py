@@ -672,10 +672,10 @@ def all_reminders() -> typing.List[typing.Dict]:
 
 # ------------------------------------------------------------------ notifications
 
-def insert_notification(text: str, kind: str = "info", source: str = "") -> typing.Dict:
+def insert_notification(text: str, kind: str = "info", source: str = "", ts: str = "") -> typing.Dict:
     """Store a proactive message and return the stored row."""
     conn = _get_conn()
-    ts = datetime.now().isoformat(timespec="seconds")
+    ts = ts or datetime.now().isoformat(timespec="seconds")
     with _lock:
         cur = conn.execute(
             "INSERT INTO notifications (ts, kind, source, text) VALUES (?, ?, ?, ?)",

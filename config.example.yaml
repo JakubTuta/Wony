@@ -20,6 +20,11 @@ assistant:
     hours: ""
     # Also stay silent while Windows is hiding notification pop-ups (Focus).
     during_focus: false
+  dnd:
+    # Turn "Do not disturb" on by itself during a calendar event with guests or a
+    # video call link, or while Wony is taking meeting notes. Alerts, reminders
+    # and timers wait until it ends.
+    during_meetings: false
   memory:
     # Let Wony work out facts about you from your conversations (and, with Gmail or
     # Outlook on, how you write from your sent mail) without being asked. While off it

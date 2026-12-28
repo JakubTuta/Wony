@@ -426,8 +426,10 @@ def _run_tray() -> None:
             if _icon_ref[0] is not None:
                 _icon_ref[0].icon = _make_icon_image(_current_state[0], _recording[0])
                 _icon_ref[0].title = f"{assistant_name} — taking notes" if _recording[0] else assistant_name
-        elif kind == "notification" and not payload.get("silent"):
-            _toast(payload.get("text", ""), payload.get("source", ""))
+        elif kind in ("notification", "digest") and not payload.get("silent"):
+            # One held by Do not disturb is covered by the digest.
+            if not payload.get("held"):
+                _toast(payload.get("text", ""), payload.get("source", ""))
 
     def _toast(text: str, source: str) -> None:
         icon_obj = _icon_ref[0]

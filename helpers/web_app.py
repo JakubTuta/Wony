@@ -81,6 +81,11 @@ class AutomationRequest(BaseModel):
     enabled: bool
 
 
+class DndRequest(BaseModel):
+    on: typing.Optional[bool] = None
+    during_meetings: typing.Optional[bool] = None
+
+
 class ChatRequest(BaseModel):
     message: str
     # Pictures and documents handed over with it: {"name", "mime", "data": base64}.
@@ -610,6 +615,25 @@ def build_app() -> FastAPI:
         from helpers.memory_db import acknowledge_all_notifications
 
         return {"cleared": acknowledge_all_notifications()}
+
+    @_on_pc(app.get("/api/dnd"))
+    def get_do_not_disturb() -> typing.Dict[str, typing.Any]:
+        from helpers import dnd
+
+        return dnd.snapshot()
+
+    @_on_pc(app.post("/api/dnd"))
+    def set_do_not_disturb(req: DndRequest) -> typing.Dict[str, typing.Any]:
+        """The two switches: Do not disturb itself, and on during meetings."""
+        from helpers import dnd, settings
+
+        if req.during_meetings is not None:
+            settings.apply({"assistant.dnd.during_meetings": req.during_meetings})
+        if req.on is not None:
+            dnd.switch(req.on)
+        else:
+            dnd.sync()
+        return dnd.snapshot()
 
     @app.get("/api/errands")
     def list_errands() -> typing.Dict[str, typing.Any]:

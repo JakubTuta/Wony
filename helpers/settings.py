@@ -212,6 +212,10 @@ _ALL_FIELDS: typing.List[typing.Tuple[str, typing.List[Field]]] = [
               module="telegram", editions=_PANEL_ONLY),
         Field("assistant.quiet.during_focus", "Quiet during Focus", "toggle",
               "Also stay silent while Windows is hiding notification pop-ups.", editions=_PC_ONLY),
+        Field("assistant.dnd.during_meetings", "Do not disturb during meetings", "toggle",
+              "During a calendar event with guests or a video call link, or while "
+              "meeting notes are being taken, alerts, reminders and timers wait and "
+              "reach you afterwards.", editions=_PC_ONLY),
     ]),
     ("Voice", [
         Field("voice.tts_voice", "Voice", "choice",

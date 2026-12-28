@@ -464,6 +464,14 @@ else wrote it, and left out while mail or calendar is kept from the AI.
 `notify` is where quiet hours apply (`helpers/quiet.py`): anything that is not
 `kind="reminder"` is saved and shown but makes no sound.
 
+It is also where **Do not disturb** holds things back (`helpers/dnd.py`, PC only):
+while on, `notify` only adds to a queue in `kv`, so nothing is saved to the bell,
+the history, or sent anywhere until it ends. Pass `asked=True` for something that
+is part of the answer the user is waiting for right now. When it ends, each held
+notice is delivered with its own time (marked `held`), and the phone and the tray
+get one `digest` event instead of one each. Anything new that reaches the user on
+its own must go through `notify`.
+
 ## Errands
 
 `helpers/errands.py` runs long work on the `BackgroundJobs` worker `errands`,

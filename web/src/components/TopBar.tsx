@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Bell } from 'lucide-react';
 import { useWony } from '../lib/wonyContext';
 import { NotificationsMenu } from './NotificationsMenu';
+import { DndMenu } from './DndMenu';
 
 export type View = 'dashboard' | 'home' | 'modules' | 'macros' | 'errands' | 'meetings' | 'memory' | 'settings';
 
@@ -89,6 +90,7 @@ export function TopBar({
             Recording
           </button>
         )}
+        <DndMenu />
         <button
           onClick={() => setNotifOpen((v) => !v)}
           className="relative w-10 h-10 shrink-0 rounded-full border-0 flex items-center justify-center"

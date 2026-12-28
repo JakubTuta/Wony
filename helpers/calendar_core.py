@@ -233,6 +233,13 @@ def other_people(event: Event) -> typing.List[str]:
     ]
 
 
+def is_meeting(event: Event) -> bool:
+    """Whether it is with other people, not time set aside on one's own ("Work",
+    "Gym"): it has a guest list or a call to join. An invitation counts even when
+    the list holds only the user (Outlook leaves the organizer out)."""
+    return bool(event.meeting_link) or any(not a.resource for a in event.attendees)
+
+
 def _clock(value: datetime) -> str:
     return value.astimezone(local_tz()).strftime("%H:%M")
 
@@ -319,6 +326,8 @@ class CalendarCore(ProviderCore):
                     "account": e.account,
                     "attendees": other_people(e),
                     "declined": any(a.is_self and a.response == "declined" for a in e.attendees),
+                    "busy": e.busy,
+                    "meeting": is_meeting(e),
                 }
                 for e in events
             ],

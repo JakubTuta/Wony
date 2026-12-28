@@ -163,6 +163,14 @@ def _last_question(history: typing.Sequence[typing.Dict[str, str]]) -> typing.Op
     return approval["id"] if approval and approval["status"] == "pending" else None
 
 
+def question_state(source: str) -> str:
+    """For a notice's source: "open" or "closed" if it asked a question, else ""."""
+    if not source.startswith(_QUESTION_SOURCE):
+        return ""
+    approval = memory_db.get_approval(int(source[len(_QUESTION_SOURCE):]))
+    return "open" if approval and approval["status"] == "pending" else "closed"
+
+
 def stop(errand_id: int) -> str:
     errand = memory_db.get_errand(errand_id)
     if errand is None:

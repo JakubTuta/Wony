@@ -276,6 +276,26 @@ stays silent then: messages still reach the bell and your phone, without a sound
 Timers and reminders you set still speak. **Quiet during Focus** does the same
 while Windows is hiding notification pop-ups.
 
+### Do not disturb
+
+Press the moon button at the top of the web page and nothing reaches you: no voice,
+no pop-up, no bell entry, no phone message. Alerts, watches, finished errands,
+reminders and timers all wait, and arrive together when you switch it off, read out
+and marked with when they happened. Answers to what you ask still come straight
+away, but anything that reports back later, such as reading through a web page,
+waits too.
+
+Switch on **On during meetings** in the same menu to have it turn itself on during
+a meeting, and off afterwards. A meeting is a Google or Outlook calendar event
+with guests or a video call link, or one you are taking notes of. Time you block
+for yourself, such as "Work 9–17" or "Gym", is not one, and neither are events
+marked free, all-day ones and those you declined. Switching Do not disturb off during a meeting keeps it off until the next
+one. A meeting added to the calendar a moment ago can take up to five minutes to
+count.
+
+Saying _"focus on"_ to Wony turns on Windows' own Focus, not this: this one is the
+button.
+
 ---
 
 ## What Wony may do on its own
