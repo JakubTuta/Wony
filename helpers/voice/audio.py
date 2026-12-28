@@ -322,7 +322,7 @@ def _ensure_notify_dispatcher() -> None:
 
 
 def _notify_dispatcher_loop() -> None:
-    from helpers.voice import mic
+    from helpers.voice import capture
 
     while True:
         text = _notify_q.get()
@@ -334,7 +334,7 @@ def _notify_dispatcher_loop() -> None:
                 break
 
         # Wait for any conversation and speech to finish rather than talk over them.
-        while mic.voice_session.locked() or _lane_busy():
+        while capture.voice_session.locked() or _lane_busy():
             time.sleep(0.5)
 
         combined = " ".join(t for t in batch if t)
@@ -347,7 +347,7 @@ def _play_cached_wav(path: str) -> None:
     TTS, so tray "Stop speaking" / web `stop` can interrupt cached clips too."""
     import soundfile as sf
 
-    from helpers.voice import mic
+    from helpers.voice import playback
 
     samples, sr = sf.read(path, dtype="float32", always_2d=False)
 
@@ -356,7 +356,7 @@ def _play_cached_wav(path: str) -> None:
         global _active_tts_interrupt
         _active_tts_interrupt = interrupt_event
     try:
-        with mic.playback_session() as out:
+        with playback.playback_session() as out:
             out.play(samples, sr, interrupt_event)
     finally:
         with _active_tts_interrupt_lock:
@@ -532,16 +532,16 @@ def stream_text_to_speech(
     Returns (spoken_text, remaining_sentences): what was said aloud, and what was
     still buffered when interrupted.
     """
-    from helpers.voice import mic
+    from helpers.voice import playback, portaudio
 
     if interrupt_event is None:
         interrupt_event = threading.Event()
 
     with _playback_lane:
         # Follow the OS default output device from one session to the next.
-        if mic.output_endpoint_stale():
-            if not mic.try_reinitialize_portaudio():
-                mic.request_portaudio_reinit()
+        if portaudio.output_endpoint_stale():
+            if not portaudio.try_reinitialize_portaudio():
+                portaudio.request_portaudio_reinit()
 
         with _active_tts_interrupt_lock:
             global _active_tts_interrupt
@@ -581,7 +581,7 @@ def stream_text_to_speech(
                     # Report it, ask for a PortAudio reinit, and keep draining so the producer
                     # never blocks.
                     helpers.core.diagnostics.add("error", "Audio", f"Output device failed: {e}")
-                    mic.request_portaudio_reinit()
+                    portaudio.request_portaudio_reinit()
                     interrupted = True
                     pending_playback.append(sentence)
 
@@ -610,13 +610,13 @@ def stream_text_to_speech(
 
             # One session for the whole reply: no gap or device switch between sentences.
             try:
-                with mic.playback_session() as out:
+                with playback.playback_session() as out:
                     _consume(out)
             except Exception as e:
                 # The producer blocks on a bounded audio_q, so if this thread died the reply
                 # would deadlock. Keep draining to the end marker.
                 helpers.core.diagnostics.add("error", "Audio", f"Playback unavailable: {e}")
-                mic.request_portaudio_reinit()
+                portaudio.request_portaudio_reinit()
                 for sentence, _samples, _sr in iter(audio_q.get, None):
                     pending_playback.append(sentence)
 
@@ -684,7 +684,7 @@ def play_earcon() -> None:
     """Short non-verbal acknowledgement tone (~120ms). Used when the wake word
     lands while audio is muted — confirms the assistant heard the user without
     a spoken "Yes?" that the mute toggle is meant to suppress."""
-    from helpers.voice import mic
+    from helpers.voice import playback
 
     sr = 24000
     duration = 0.12
@@ -695,7 +695,7 @@ def play_earcon() -> None:
         tone[:fade] *= np.linspace(0, 1, fade, dtype=np.float32)
         tone[-fade:] *= np.linspace(1, 0, fade, dtype=np.float32)
     try:
-        mic.play_array(tone, sr, blocking=True)
+        playback.play_array(tone, sr, blocking=True)
     except Exception:
         pass
 

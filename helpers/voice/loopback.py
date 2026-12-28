@@ -91,9 +91,9 @@ class Stream:
     def _open(self) -> None:
         import pyaudiowpatch as pyaudio
 
-        from helpers.voice import mic
+        from helpers.voice import portaudio
 
-        self._output = mic._get_default_render_endpoint_id()
+        self._output = portaudio.default_render_endpoint_id()
         # A new one each time: PortAudio lists the devices once, at its start.
         self._audio = pyaudio.PyAudio()
         try:
@@ -110,9 +110,9 @@ class Stream:
             raise
 
     def follow(self) -> None:
-        from helpers.voice import mic
+        from helpers.voice import portaudio
 
-        current = mic._get_default_render_endpoint_id()
+        current = portaudio.default_render_endpoint_id()
         if self._stream is not None and (current is None or current == self._output):
             return
         self.close()

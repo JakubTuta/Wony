@@ -116,9 +116,9 @@ class Recording:
     def _reopen_microphone(self) -> None:
         """A microphone that stopped delivering: unplugged, or the PC slept."""
         try:
-            from helpers.voice import mic
+            from helpers.voice import capture
 
-            mic._capture_hub.mark_stale()
+            capture.capture_hub.mark_stale()
             self._reader.close()
             self._reader = _microphone()
         except Exception as e:
@@ -143,9 +143,9 @@ class Recording:
 
 def _microphone() -> typing.Any:
     """A reader of the shared capture stream, so the wake word keeps hearing."""
-    from helpers.voice import mic
+    from helpers.voice import capture
 
-    return mic.FrameReader(RATE, _BLOCK)
+    return capture.FrameReader(RATE, _BLOCK)
 
 
 def read_track(path: str) -> np.ndarray:

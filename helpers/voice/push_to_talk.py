@@ -13,11 +13,11 @@ def do_speak(
     if an "exit" command raised SystemExit."""
     from helpers.core.events import clear_cancel
     from helpers.core.logger import logger
-    from helpers.voice import mic
+    from helpers.voice import capture
     from helpers.voice.audio import acknowledge_wake
     from helpers.voice.media_pause import pause_media
 
-    if not mic.voice_session.acquire(blocking=False):
+    if not capture.voice_session.acquire(blocking=False):
         import helpers.core.diagnostics
         helpers.core.diagnostics.add("info", "PushToTalk", f"{log_label} skipped — mic already in use.")
         return
@@ -38,7 +38,7 @@ def do_speak(
             if wakeword_listener is not None:
                 wakeword_listener.resume()
     finally:
-        mic.voice_session.release()
+        capture.voice_session.release()
 
 
 def hotkey_binding() -> str:

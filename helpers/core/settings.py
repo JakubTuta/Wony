@@ -516,7 +516,7 @@ _NULL_CHOICE = {
 def _device_choices(kind: str) -> typing.Callable[[], typing.List[str]]:
     def names() -> typing.List[str]:
         try:
-            from helpers.voice.mic import device_names
+            from helpers.voice.devices import device_names
 
             return device_names(kind)
         except Exception:

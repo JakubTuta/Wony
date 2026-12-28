@@ -1,6 +1,6 @@
 """openWakeWord listener.
 
-On a detection: take mic.voice_session (so tray "Listen now" and the hotkey
+On a detection: take capture.voice_session (so tray "Listen now" and the hotkey
 cannot collide), close the stream (single input stream), acknowledge, record and
 transcribe, hand the text to employer.handle_utterance, reopen.
 
@@ -320,16 +320,16 @@ class WakeWordListener:
     # Stream lifecycle
 
     def _open_stream(self) -> None:
-        """Subscribe to the shared capture stream (mic.FrameReader). The hub reuses an
+        """Subscribe to the shared capture stream (capture.FrameReader). The hub reuses an
         open stream, so doing this around a voice turn makes no sound."""
-        from helpers.voice import mic
+        from helpers.voice import capture, devices
 
-        native_rate = mic.default_input_rate()
+        native_rate = devices.default_input_rate()
         native_block = int(round(native_rate * _FRAME_SIZE / 16000))
 
         # Short read timeout so a paused/stalled loop reliably notices within
         # pause()'s 2s wait window — normal frame cadence (~80ms) never hits it.
-        self._reader = mic.FrameReader(native_rate, native_block, timeout=0.5)
+        self._reader = capture.FrameReader(native_rate, native_block, timeout=0.5)
         self._native_rate = self._reader.rate  # shared stream's actual rate
         self._mic_released.clear()
 
@@ -348,7 +348,7 @@ class WakeWordListener:
         try:
             import numpy as np
 
-            from helpers.voice import mic
+            from helpers.voice import capture, devices, mic, portaudio
         except ImportError:
             return
 
@@ -361,11 +361,11 @@ class WakeWordListener:
         def _recover() -> None:
             nonlocal failures
             failures += 1
-            mic._invalidate_input_device()
+            devices.invalidate_input_device()
             # Reopening is cheap and tried on every failure; re-enumerating is not, so only
             # once reopening has clearly stopped working.
             if failures >= 3:
-                mic.reinitialize_portaudio_throttled()
+                portaudio.reinitialize_portaudio_throttled()
             backoff = min(_MAX_BACKOFF, 0.5 * (2 ** (min(failures, 5) - 1)))
             time.sleep(backoff)
 
@@ -373,12 +373,12 @@ class WakeWordListener:
             """Run a reinit the output side asked for, keeping the request
             alive if a stream was still open — dropping it would leave output
             bound to a dead device until something else failed."""
-            if not mic.consume_reinit_request():
+            if not portaudio.consume_reinit_request():
                 return
-            if mic.try_reinitialize_portaudio():
+            if portaudio.try_reinitialize_portaudio():
                 diagnostics.add("info", "WakeWord", "PortAudio reinitialized for output device change.")
             else:
-                mic.request_portaudio_reinit()
+                portaudio.request_portaudio_reinit()
 
         try:
             while not self._stop_event.is_set():
@@ -411,16 +411,16 @@ class WakeWordListener:
                     # While on a fallback device, re-probe every few minutes so the preferred one is
                     # picked up when it returns.
                     now = time.monotonic()
-                    if mic.resolution_is_degraded() and now - last_degraded_check > _DEGRADED_RECHECK_INTERVAL:
+                    if devices.resolution_is_degraded() and now - last_degraded_check > _DEGRADED_RECHECK_INTERVAL:
                         last_degraded_check = now
                         self._close_stream()
-                        if mic.try_reinitialize_portaudio():
+                        if portaudio.try_reinitialize_portaudio():
                             diagnostics.add("info", "WakeWord", "PortAudio reinitialized — re-checking for a better input device.")
                         continue
 
                     # Output side asked for a PortAudio reinit. This loop holds the only
                     # long-lived input stream, so only it can close and re-enumerate safely.
-                    if mic.reinit_pending():
+                    if portaudio.reinit_pending():
                         self._close_stream()
                         _service_reinit_request()
                         continue
@@ -432,7 +432,7 @@ class WakeWordListener:
                             # Recovery is audio arriving, not a stream opening: a stale endpoint
                             # reopens fine and delivers nothing, and resetting on open would
                             # keep _recover()'s re-enumeration out of reach.
-                            diagnostics.add("info", "WakeWord", f"Mic capture recovered on [{mic.resolve_input_device()}].")
+                            diagnostics.add("info", "WakeWord", f"Mic capture recovered on [{devices.resolve_input_device()}].")
                             failures = 0
                     except queue.Empty:
                         # One late block is a hiccup: reopening toggles the mic, which is audible on a
@@ -480,14 +480,14 @@ class WakeWordListener:
                             dedupe=False,
                         )
 
-                        if not mic.voice_session.acquire(blocking=False):
+                        if not capture.voice_session.acquire(blocking=False):
                             continue  # mic busy elsewhere (tray Listen now / hotkey)
 
                         self._close_stream()
                         try:
                             self._handle_detection()
                         finally:
-                            mic.voice_session.release()
+                            capture.voice_session.release()
                             if not self._stop_event.is_set() and not self._paused.is_set():
                                 gate.reset()
                                 try:

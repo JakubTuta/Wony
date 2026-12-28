@@ -221,19 +221,19 @@ def _audio_selftest() -> list:
         import numpy as np
         import sounddevice as sd
 
-        from helpers.voice import mic
+        from helpers.voice import devices, mic, playback, portaudio
     except Exception as e:
         lines.append(f"  ✗ Audio self-test unavailable: {e}")
         return lines
 
     try:
-        in_idx, out_idx = mic.default_devices()
+        in_idx, out_idx = devices.default_devices()
         in_info = sd.query_devices(in_idx, "input")
         out_info = sd.query_devices(out_idx, "output")
         lines.append(
             f"    Default input : [{in_idx}] {in_info['name']}  ({int(in_info['default_samplerate'])} Hz)"
         )
-        resolved_idx = mic.resolve_input_device()
+        resolved_idx = devices.resolve_input_device()
         if resolved_idx != in_idx:
             resolved_info = sd.query_devices(resolved_idx, "input")
             lines.append(
@@ -257,12 +257,12 @@ def _audio_selftest() -> list:
                 else "?"
             )
             marker = "→ " if idx == resolved_idx else "  "
-            if mic.device_is_excluded(dev["name"], all_devs):
+            if devices.device_is_excluded(dev["name"], all_devs):
                 lines.append(
                     f"    {marker}[{idx:2d}] EXCLUDED  ({ha_name}) {dev['name']}"
                 )
                 continue
-            ok, detail = mic.probe_input_device(idx, seconds=0.25, deadline=1.0)
+            ok, detail = devices.probe_input_device(idx, seconds=0.25, deadline=1.0)
             status = "OK      " if ok else "DEAD    "
             lines.append(
                 f"    {marker}[{idx:2d}] {status}({ha_name}) {dev['name']}  — {detail}"
@@ -274,7 +274,7 @@ def _audio_selftest() -> list:
         from helpers.voice.media_pause import pause_media
 
         with pause_media():
-            mic.play_wav("voice/bot/ready.wav", blocking=True)
+            playback.play_wav("voice/bot/ready.wav", blocking=True)
         lines.append("\n    ✓ Output test — did you hear the ready sound?")
     except Exception as e:
         lines.append(f"    ✗ Output test failed: {e}")
@@ -282,13 +282,13 @@ def _audio_selftest() -> list:
     try:
         from helpers.voice import audio as _audio
 
-        out_idx = mic.resolve_output_device()
+        out_idx = devices.resolve_output_device()
         out_name = (
             "(OS default)"
             if out_idx is None
             else sd.query_devices(out_idx, "output")["name"]
         )
-        endpoint_id = mic._get_default_render_endpoint_id()
+        endpoint_id = portaudio.default_render_endpoint_id()
         lane_free = _audio._playback_lane.acquire(blocking=False)
         if lane_free:
             _audio._playback_lane.release()
