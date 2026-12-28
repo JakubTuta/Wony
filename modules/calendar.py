@@ -1,12 +1,12 @@
 import typing
 
-from helpers import calendar_core
-from helpers.accounts import CREDENTIALS_FILE, GOOGLE_SETUP_HINT
-from helpers.calendar_core import CalendarCore
-from helpers.calendar_google import GoogleCalendar
-from helpers.decorators import capture_response
-from helpers.registry import method_job, register_service
-from helpers.requirements import Requirement
+from helpers.core.decorators import capture_response
+from helpers.core.registry import method_job, register_service
+from helpers.core.requirements import Requirement
+from helpers.providers import calendar_core
+from helpers.providers.accounts import CREDENTIALS_FILE, GOOGLE_SETUP_HINT
+from helpers.providers.calendar_core import CalendarCore
+from helpers.providers.calendar_google import GoogleCalendar
 
 
 @register_service(
@@ -18,8 +18,8 @@ from helpers.requirements import Requirement
     ),
 )
 class Calendar:
-    """Google Calendar: the jobs only. The logic is helpers/calendar_core.py, shared
-    with Outlook; what talks to Google is helpers/calendar_google.py."""
+    """Google Calendar: the jobs only. The logic is helpers/providers/calendar_core.py, shared
+    with Outlook; what talks to Google is helpers/providers/calendar_google.py."""
 
     def __init__(self):
         self.core = CalendarCore(GoogleCalendar(), "calendar")

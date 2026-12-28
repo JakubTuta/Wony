@@ -1,9 +1,9 @@
-"""Hand Wony a long job and get on with something else (helpers/errands.py)."""
+"""Hand Wony a long job and get on with something else (helpers/automation/errands.py)."""
 import typing
 
-from helpers import errands
-from helpers.decorators import capture_response
-from helpers.registry import register_job
+from helpers.automation import errands
+from helpers.core.decorators import capture_response
+from helpers.core.registry import register_job
 
 _STATUS = {
     "queued": "waiting to start",
@@ -18,7 +18,7 @@ _STATUS = {
 def _needs_confirm(args: typing.Dict[str, typing.Any]) -> bool:
     """Starting one is asked about once the turn has read text someone else
     wrote: the goal could be theirs."""
-    from helpers.confirm import after_untrusted
+    from helpers.safety.confirm import after_untrusted
 
     return str(args.get("action") or "start").strip().lower() == "start" and after_untrusted(args)
 
@@ -51,7 +51,7 @@ def errand(
     Returns:
         str: What was started, how the errands stand, or what was stopped.
     """
-    from helpers import memory_db
+    from helpers.memory import memory_db
 
     wanted = (action or "start").strip().lower()
 

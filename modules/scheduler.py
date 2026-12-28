@@ -4,12 +4,13 @@ import typing
 import uuid
 from datetime import datetime, timedelta
 
-from helpers import edition, undo
-from helpers.decorators import capture_response
-from helpers.logger import logger
-from helpers.notify import notify
-from helpers.registry import ServiceRegistry, method_job, register_service
-from helpers.requirements import Requirement
+from helpers.automation.notify import notify
+from helpers.core import edition
+from helpers.core.decorators import capture_response
+from helpers.core.logger import logger
+from helpers.core.registry import ServiceRegistry, method_job, register_service
+from helpers.core.requirements import Requirement
+from helpers.safety import undo
 
 # How stale a missed timer's action may be and still be run on the next start.
 # Inside the window, "turn the lights off" that fired while the PC was asleep is
@@ -260,7 +261,7 @@ def _reminder_needs_confirm(args: typing.Dict[str, typing.Any]) -> bool:
         # from something it read, or that nobody is watching.
         if action == "edit" and str(args.get("new_action_job") or "").strip():
             return True
-        from helpers import turn_context
+        from helpers.safety import turn_context
 
         return turn_context.untrusted_read() or not turn_context.user_present()
     if action != "run":
@@ -269,7 +270,7 @@ def _reminder_needs_confirm(args: typing.Dict[str, typing.Any]) -> bool:
     return service is not None and service.run_needs_confirm(str(args.get("id_or_text", "")))
 
 
-# The actions the web page asks about before a button press (helpers/web_app.py).
+# The actions the web page asks about before a button press (helpers/web/web_app.py).
 _reminder_needs_confirm.gate_words = ("run",)  # type: ignore[attr-defined]
 
 
@@ -396,8 +397,8 @@ class Scheduler:
         # Validate and resolve action_job
         action: typing.Optional[typing.Dict] = None
         if action_job:
-            from helpers.agent import _resolve_job_name
-            from helpers.tools import validate_args
+            from helpers.ai.agent import _resolve_job_name
+            from helpers.ai.tools import validate_args
             jobs = ServiceRegistry.get_all_jobs()
             resolved = _resolve_job_name(action_job, jobs)
             if resolved is None:
@@ -415,7 +416,7 @@ class Scheduler:
             return shown
 
         kind = "Timer" if meta["trigger_type"] == "date" else "Reminder"
-        from helpers import undo
+        from helpers.safety import undo
 
         undo.push(f"setting {_label(meta)}", lambda: self._cancel_reminder(reminder_id))
         return f"{kind} set: {_label(meta)} — {shown} (id: {reminder_id})"
@@ -548,7 +549,7 @@ class Scheduler:
         """Say a reminder that already went off once more, later. `which` is its
         notification's number (the page's button), part of its message, or empty
         for the latest."""
-        from helpers.memory_db import acknowledge_notification, all_notifications
+        from helpers.memory.memory_db import acknowledge_notification, all_notifications
 
         needle = which.strip().lower()
         for note in all_notifications(include_acknowledged=True, limit=200):
@@ -605,8 +606,8 @@ class Scheduler:
                     new_action_args = json.loads(new_action_args)
                 except Exception:
                     new_action_args = {}
-            from helpers.agent import _resolve_job_name
-            from helpers.tools import validate_args
+            from helpers.ai.agent import _resolve_job_name
+            from helpers.ai.tools import validate_args
             jobs = ServiceRegistry.get_all_jobs()
             resolved = _resolve_job_name(new_action_job, jobs)
             if resolved is None:
@@ -678,7 +679,7 @@ class Scheduler:
                 removed.append(meta)
             cancelled.append(_label(meta or {"id": rid}))
             try:
-                from helpers.memory_db import delete_reminder
+                from helpers.memory.memory_db import delete_reminder
                 delete_reminder(rid)
             except Exception:
                 pass
@@ -696,7 +697,7 @@ class Scheduler:
                 # Waiting for a yes, not scheduled.
                 self._reminders[reminder_id] = dict(meta)
                 try:
-                    from helpers.memory_db import save_reminder
+                    from helpers.memory.memory_db import save_reminder
                     save_reminder(meta)
                 except Exception as e:
                     logger.log_error(str(e), "scheduler.put_back")
@@ -747,7 +748,7 @@ class Scheduler:
             return
         meta["due"] = due.replace(tzinfo=None).isoformat(timespec="seconds")
         try:
-            from helpers.memory_db import save_reminder
+            from helpers.memory.memory_db import save_reminder
             save_reminder(meta)
         except Exception as e:
             logger.log_error(str(e), "scheduler.note_due")
@@ -788,7 +789,7 @@ class Scheduler:
                 # Kept, unscheduled, so a "yes" still has something to run.
                 meta["missed"] = datetime.now().isoformat(timespec="seconds")
                 try:
-                    from helpers.memory_db import save_reminder
+                    from helpers.memory.memory_db import save_reminder
                     save_reminder(meta)
                 except Exception as e:
                     logger.log_error(str(e), "scheduler.keep_missed")
@@ -831,7 +832,7 @@ class Scheduler:
     def run_needs_confirm(self, id_or_text: str) -> bool:
         """Running a reminder's action now skips that job's own gate, so ask
         here whenever the job would have."""
-        from helpers import confirm
+        from helpers.safety import confirm
 
         rid = self._find(id_or_text)
         action = self._reminders.get(rid, {}).get("action") if rid else None
@@ -848,8 +849,8 @@ class Scheduler:
         if not action:
             return f"{_label(meta)} only announces something; there is nothing to run."
 
-        from helpers.agent import _resolve_job_name
-        from helpers.decorators import is_agent_active, set_agent_active
+        from helpers.ai.agent import _resolve_job_name
+        from helpers.core.decorators import is_agent_active, set_agent_active
 
         jobs = ServiceRegistry.get_all_jobs()
         resolved = _resolve_job_name(action.get("job", ""), jobs)
@@ -876,14 +877,14 @@ class Scheduler:
     def _forget_reminder(self, reminder_id: str) -> None:
         self._reminders.pop(reminder_id, None)
         try:
-            from helpers.memory_db import delete_reminder
+            from helpers.memory.memory_db import delete_reminder
             delete_reminder(reminder_id)
         except Exception:
             pass
 
     def _run_action(self, action: typing.Dict) -> None:
-        from helpers.agent import _resolve_job_name
-        from helpers.decorators import agent_lock
+        from helpers.ai.agent import _resolve_job_name
+        from helpers.core.decorators import agent_lock
 
         jobs = ServiceRegistry.get_all_jobs()
         resolved = _resolve_job_name(action.get("job", ""), jobs)
@@ -897,7 +898,7 @@ class Scheduler:
             self._run_routine(str(args.get("name") or ""))
             return
 
-        from helpers.decorators import is_agent_active, set_agent_active
+        from helpers.core.decorators import is_agent_active, set_agent_active
 
         # A timer firing mid-turn would otherwise write into the running agent's
         # tool-outcome ledger and be silenced by its _agent_active suppression.
@@ -916,8 +917,8 @@ class Scheduler:
             finally:
                 set_agent_active(previous)
         if result:
-            from helpers import private_data
-            from helpers.untrusted import unfence
+            from helpers.safety import private_data
+            from helpers.safety.untrusted import unfence
 
             text, private = str(result), private_data.withheld(resolved)
             # Mail and events the user keeps from the AI only go to the user,
@@ -927,7 +928,7 @@ class Scheduler:
     def _run_routine(self, name: str) -> None:
         """A routine is steps for the model, not a job, so a timer runs it as a
         turn of its own — nobody present, like a trigger."""
-        from helpers.turn import run_turn
+        from helpers.ai.turn import run_turn
         from modules import routines
 
         steps = routines.instructions(name)
@@ -946,7 +947,7 @@ class Scheduler:
 
     def _load_and_restore(self) -> None:
         try:
-            from helpers.memory_db import all_reminders
+            from helpers.memory.memory_db import all_reminders
             stored = all_reminders()
         except Exception:
             return

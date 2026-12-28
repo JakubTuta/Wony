@@ -24,7 +24,7 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-from helpers import edition  # noqa: E402  (standard library only)
+from helpers.core import edition  # noqa: E402  (standard library only)
 
 # How setup is run here, for every sentence that says to run it.
 SETUP = edition.pick("python setup.py", "./wony.sh setup")
@@ -78,7 +78,7 @@ CREDENTIALS = os.path.join(ROOT, "credentials")
 GOOGLE_CREDENTIALS = os.path.join(CREDENTIALS, "google_credentials.json")
 
 # What the feature list shows as part of every install. The app keeps these on by
-# itself (helpers/config.ALWAYS_ON), so they are not written into enabled_modules.
+# itself (helpers/core/config.ALWAYS_ON), so they are not written into enabled_modules.
 ALWAYS_ON = ["weather and everyday basics", "background errands"]
 
 
@@ -488,7 +488,7 @@ def repo_on_path():
 def write_config(updates):
     """Set dotted keys in config.yaml, keeping its comments."""
     repo_on_path()
-    from helpers.config_writer import update as _update
+    from helpers.core.config_writer import update as _update
 
     return _update(CONFIG, updates)
 
@@ -498,7 +498,7 @@ def config_value(dotted_key, default=None):
     Falls back to `default` before the install has put PyYAML there."""
     try:
         repo_on_path()
-        from helpers.config import Config
+        from helpers.core.config import Config
 
         Config.load()
         return Config.get(dotted_key, default)
@@ -509,7 +509,7 @@ def config_value(dotted_key, default=None):
 def env_values():
     """Every KEY=value pair in .env."""
     repo_on_path()
-    from helpers.env_writer import read as _read
+    from helpers.core.env_writer import read as _read
 
     return _read(ENV_FILE)
 
@@ -517,7 +517,7 @@ def env_values():
 def env_set(updates):
     """Write keys into .env, keeping the rest of the file as the user left it."""
     repo_on_path()
-    from helpers.env_writer import update as _update
+    from helpers.core.env_writer import update as _update
 
     _update(ENV_FILE, updates)
     for key, value in updates.items():
@@ -650,12 +650,12 @@ def ask_setting(key, default=None):
     words, and save the answer through the same validation. Enter keeps the
     current value; `default` replaces it for a yes/no. Returns the answer.
 
-    The label, help and limits come from helpers/settings.py, so the two
+    The label, help and limits come from helpers/core/settings.py, so the two
     cannot describe one setting differently.
     """
     repo_on_path()
-    from helpers import settings
-    from helpers.config import Config
+    from helpers.core import settings
+    from helpers.core.config import Config
 
     Config.load()  # an earlier step may have written the file behind its back
     field = settings.describe_field(key)
@@ -801,7 +801,7 @@ def _offer_smarter_answers():
     """Only when it can be done: with a cloud key saved there is a smarter AI to
     ask; without one, a line saying how to get there and nothing to answer."""
     repo_on_path()
-    from helpers.model import smarter_services
+    from helpers.ai.model import smarter_services
 
     if smarter_services():
         ask_setting("ai.smarter_answers")
@@ -1180,9 +1180,9 @@ def _microsoft_sign_in(pending):
     'authorize' job and the Sign in again button make."""
     repo_on_path()
     try:
-        from helpers import microsoft_auth
-        from helpers.accounts import Accounts
-        from helpers.config import Config
+        from helpers.core.config import Config
+        from helpers.providers import microsoft_auth
+        from helpers.providers.accounts import Accounts
 
         Config.load()  # the switches just answered decide what is asked for
         problem = microsoft_auth.unavailable()
@@ -1202,9 +1202,9 @@ def _google_sign_in(pending):
     'authorize' job and the Sign in again button make."""
     repo_on_path()
     try:
-        from helpers import google_auth
-        from helpers.accounts import Accounts
-        from helpers.config import Config
+        from helpers.core.config import Config
+        from helpers.providers import google_auth
+        from helpers.providers.accounts import Accounts
 
         Config.load()  # the switches just answered decide what is asked for
         name = Accounts.primary("google") or Accounts.add_account("primary", "google")
@@ -1453,7 +1453,7 @@ def cmd_configure():
         pending.append("Web UI: not in place — run install.bat again once you are online.")
     if edition.is_panel() and "kiosk" in detected:
         repo_on_path()
-        from helpers import screen
+        from helpers.panel import screen
 
         missing = screen.missing_packages()
         if missing:

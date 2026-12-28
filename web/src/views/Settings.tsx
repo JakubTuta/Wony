@@ -124,7 +124,7 @@ export function Settings() {
   );
 }
 
-/** The name the server stores for a label (helpers/accounts._safe): names are
+/** The name the server stores for a label (helpers/providers/accounts._safe): names are
  * unique across Google and Microsoft, so the form checks this before asking. */
 const accountKey = (label: string) => label.trim().replace(/ /g, '_').toLowerCase();
 

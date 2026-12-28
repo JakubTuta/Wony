@@ -2,7 +2,7 @@ import type { Job } from '../api';
 
 type Gate = Pick<Job, 'confirms' | 'confirm_words'>;
 
-/** Mirrors helpers/confirm.py's `_applies`: a gated job with no word list asks
+/** Mirrors helpers/safety/confirm.py's `_applies`: a gated job with no word list asks
  * on every call, otherwise only on the listed values of its `action` argument.
  * Kept in sync with the backend on purpose — this must never invent its own rule. */
 export function needsConfirm(job: Gate, args: Record<string, unknown>): boolean {

@@ -1,4 +1,4 @@
-"""Every HTTP call in modules/ and helpers/ goes through helpers.net, which bounds it.
+"""Every HTTP call in modules/ and helpers/ goes through helpers.core.net, which bounds it.
 Covers requests and httpx.
 """
 
@@ -9,11 +9,11 @@ import threading
 import unittest
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-# helpers/net.py is the one place allowed to call requests directly.
+# helpers/core/net.py is the one place allowed to call requests directly.
 _SCANNED = [
     path
     for folder in ("modules", "helpers")
-    for path in sorted(glob.glob(os.path.join(_REPO_ROOT, folder, "*.py")))
+    for path in sorted(glob.glob(os.path.join(_REPO_ROOT, folder, "**", "*.py"), recursive=True))
     if os.path.basename(path) != "net.py"
 ]
 
@@ -56,7 +56,7 @@ class TestNoBareHttp(unittest.TestCase):
     def test_modules_use_helpers_net(self) -> None:
         self.assertFalse(
             _offenders(_BARE_REQUESTS),
-            "Bare requests.* calls found — route through helpers.net instead:\n"
+            "Bare requests.* calls found — route through helpers.core.net instead:\n"
             + "\n".join(_offenders(_BARE_REQUESTS)),
         )
 
@@ -72,7 +72,7 @@ class TestKeptConnections(unittest.TestCase):
     def test_one_session_per_thread_that_keeps_no_cookies(self) -> None:
         import requests
 
-        from helpers import net
+        from helpers.core import net
 
         mine = net._session()
         theirs: list = []

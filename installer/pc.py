@@ -205,7 +205,7 @@ def _check_windows_location(core):
         return
     core.repo_on_path()
     try:
-        from helpers.location import windows_status
+        from helpers.info.location import windows_status
 
         status = windows_status()
     except Exception as e:
@@ -320,7 +320,7 @@ def _fine_tune_voice(core, wake):
 def _ask_push_to_talk(core):
     """Enter keeps the saved key, so switching it off takes a word."""
     core.repo_on_path()
-    from helpers import settings
+    from helpers.core import settings
 
     key = "voice.hotkeys.push_to_talk"
     field = settings.describe_field(key)
@@ -344,7 +344,7 @@ def step_startup(core):
 
 def set_wake_word_config(core, phrase, threshold=0.5):
     """Switch the wake word on for `phrase`. Wony finds models/<phrase>.onnx
-    from the phrase itself (helpers/wakeword.custom_model_path)."""
+    from the phrase itself (helpers/voice/wakeword.custom_model_path)."""
     core.write_config({
         "voice.wake_word.enabled": True,
         "voice.wake_word.phrase": phrase,
@@ -484,7 +484,7 @@ def build_web(core, chosen, refresh=False):
             return []
 
     core.repo_on_path()
-    from helpers.updates import download_web_ui
+    from helpers.system.updates import download_web_ui
 
     problem = download_web_ui(os.path.join(WEB, "dist"))
     if not problem and core._web_built():
@@ -691,7 +691,7 @@ def _finish_pc_packages(core, chosen, new, problems):
     # Download Kokoro (TTS) + faster-whisper (STT) model files once here, then
     # pre-render cached voice clips. Downloading now (interactive terminal,
     # visible progress) means the runtime path loads with local_files_only=True
-    # and never touches the network again — see helpers/recognizer.py.
+    # and never touches the network again — see helpers/voice/recognizer.py.
     keys = {f["key"] for f in new}
     if "meetings" in keys:
         # Voice brings the graphics card's libraries itself.

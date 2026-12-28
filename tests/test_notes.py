@@ -5,7 +5,7 @@ import unittest
 
 class TestNotes(unittest.TestCase):
     def setUp(self) -> None:
-        from helpers import memory_db
+        from helpers.memory import memory_db
 
         self._list = f"test_{os.getpid()}"
         memory_db.clear_notes(self._list)
@@ -20,7 +20,7 @@ class TestNotes(unittest.TestCase):
         self.assertIn("two pints of milk", notes.note("remove", "milk", self._list))
         self.assertIn("empty", notes.note("list", "", self._list))
 
-        from helpers import memory_db
+        from helpers.memory import memory_db
 
         other = self._list + "_other"
         self.addCleanup(memory_db.clear_notes, other)

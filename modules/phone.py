@@ -7,16 +7,16 @@ never presses it and never reads the screen to find it.
 The number never reaches the AI provider. The model names a person and which of
 their numbers; the digits are looked up here, and only their kind ("mobile")
 goes back. A number the user dictates reaches the model as a placeholder
-(helpers/private_numbers.py).
+(helpers/safety/private_numbers.py).
 """
 import os
 import re
 import sys
 import typing
 
-from helpers.decorators import capture_response
-from helpers.registry import ServiceRegistry, register_job
-from helpers.requirements import Requirement
+from helpers.core.decorators import capture_response
+from helpers.core.registry import ServiceRegistry, register_job
+from helpers.core.requirements import Requirement
 
 # What this needs, for every reply that finds one of them missing.
 NEEDS = (
@@ -36,7 +36,7 @@ class _Target(typing.NamedTuple):
 def _resolve(name: str, which: str = "") -> typing.Tuple[typing.Optional[_Target], str]:
     """(the number to call, "") or (None, what to tell the model instead).
     The message names people and kinds of number, never the digits."""
-    from helpers import private_numbers
+    from helpers.safety import private_numbers
 
     name = name.strip()
     if not name:
@@ -106,7 +106,7 @@ def call_person(name: str, which: str = "") -> str:
     Returns:
         str: That the number is ready in Phone Link, or what is missing.
     """
-    from helpers import turn_context
+    from helpers.safety import turn_context
 
     if turn_context.user_present() and not turn_context.at_machine():
         return "Calls go through Phone Link on the computer, so I can only set one up when you're at it."

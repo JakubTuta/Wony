@@ -3,17 +3,17 @@
 remembers because you wrote to them — since that is where most addresses live.
 
 Phone numbers never reach the AI provider: found ones go to the user through
-notify(), and one being saved arrives as digits put back by helpers/agent.py.
+notify(), and one being saved arrives as digits put back by helpers/ai/agent.py.
 """
 import re
 import typing
 
-from helpers.accounts import CREDENTIALS_FILE
-from helpers.decorators import capture_response
-from helpers.notify import notify
-from helpers.registry import ServiceRegistry, method_job, register_service
-from helpers.requirements import Requirement
-from helpers.untrusted import wrap
+from helpers.automation.notify import notify
+from helpers.core.decorators import capture_response
+from helpers.core.registry import ServiceRegistry, method_job, register_service
+from helpers.core.requirements import Requirement
+from helpers.providers.accounts import CREDENTIALS_FILE
+from helpers.safety.untrusted import wrap
 
 _READ_MASK = "names,emailAddresses,phoneNumbers"
 _PAGE = 10
@@ -51,7 +51,7 @@ class Contacts:
         self._warmed: typing.Set[str] = set()
 
     def search(self, query: str, account: str = "") -> typing.List[Person]:
-        from helpers import google_auth
+        from helpers.providers import google_auth
 
         people = google_auth.service("people", "v1", account)
         key = account or "_primary"
@@ -135,11 +135,12 @@ class Contacts:
     def _add_number(self, name: str, number: str, label: str, account: str) -> str:
         """Add `number` to the one contact called `name`, or create that contact.
         The reply names the person and the kind of number, never the digits."""
-        from helpers import google_auth, private_numbers, undo
-        from helpers.config import Config
+        from helpers.core.config import Config
+        from helpers.providers import google_auth
+        from helpers.safety import private_numbers, undo
 
         if not Config.get("modules.contacts.allow_write", False):
-            from helpers.settings import where
+            from helpers.core.settings import where
 
             return f"I'm not allowed to change your contacts. Switch on {where('modules.contacts.allow_write')}."
         if not private_numbers.number_in(number):

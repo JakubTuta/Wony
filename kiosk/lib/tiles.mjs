@@ -4,7 +4,7 @@ import {
 import { signature } from "./jobs.mjs"
 import { upcomingTime } from "./time.mjs"
 
-// The watchers worth a tile (helpers/triggers.py) and the panel each needs: a
+// The watchers worth a tile (helpers/automation/triggers.py) and the panel each needs: a
 // watcher means nothing without the feature behind it.
 const WATCHERS = {
     event_soon: { title: "Meeting reminders", panel: "agenda" },

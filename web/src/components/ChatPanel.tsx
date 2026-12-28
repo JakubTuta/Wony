@@ -10,7 +10,7 @@ import { WelcomeCard } from './WelcomeCard';
 
 const WHAT_CAN_YOU_DO = 'What can you do?';
 
-// The same limits as helpers/attachments.py: more is refused there.
+// The same limits as helpers/ai/attachments.py: more is refused there.
 const MAX_FILES = 4;
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
 // A phone photo is larger than anything the AI needs to read it: shrink it here.

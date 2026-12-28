@@ -12,10 +12,10 @@ from unittest import mock
 
 class TestExfilRule(unittest.TestCase):
     def _needs_ok(self, said: str, url: str, task: str = "find the price") -> bool:
-        from helpers.turn_context import user_request
+        from helpers.safety.turn_context import user_request
         from modules.web import _needs_ok
 
-        with user_request(said), mock.patch("helpers.conversation.Conversation.get_messages", return_value=[]):
+        with user_request(said), mock.patch("helpers.memory.conversation.Conversation.get_messages", return_value=[]):
             return _needs_ok({"url": url, "task": task})
 
     def test_a_site_the_user_named_runs_without_asking(self) -> None:
@@ -30,12 +30,12 @@ class TestExfilRule(unittest.TestCase):
         self.assertTrue(self._needs_ok("summarise notevil.example for me", "https://evil.example/", task=""))
 
     def test_the_gate_is_wired_into_confirm(self) -> None:
-        from helpers import confirm
-        from helpers.turn_context import user_request
+        from helpers.safety import confirm
+        from helpers.safety.turn_context import user_request
         from modules.web import _needs_ok
 
-        with mock.patch("helpers.registry.ServiceRegistry.get_job_confirms", return_value={"browse": _needs_ok}), \
-                mock.patch("helpers.conversation.Conversation.get_messages", return_value=[]), \
+        with mock.patch("helpers.core.registry.ServiceRegistry.get_job_confirms", return_value={"browse": _needs_ok}), \
+                mock.patch("helpers.memory.conversation.Conversation.get_messages", return_value=[]), \
                 user_request("summarise my latest email"):
             confirm.reset()
             message = confirm.check("browse", {"url": "https://evil.example/", "task": "click send"})
@@ -44,7 +44,7 @@ class TestExfilRule(unittest.TestCase):
 
 class TestIsolatedLoop(unittest.TestCase):
     def test_sub_agent_skips_the_gate_and_the_ledger_and_trims_old_pages(self) -> None:
-        from helpers import agent
+        from helpers.ai import agent
 
         seen_messages = []
         steps = iter([
@@ -61,10 +61,10 @@ class TestIsolatedLoop(unittest.TestCase):
         page = "x" * 5000
         tools = {"scroll": lambda: page}
         tools["scroll"].__name__ = "scroll"
-        with mock.patch("helpers.model.send_agent_messages", side_effect=fake_send), \
+        with mock.patch("helpers.ai.model.send_agent_messages", side_effect=fake_send), \
                 mock.patch.object(agent, "_extract_all_tool_calls", side_effect=lambda r: next(steps)), \
-                mock.patch("helpers.model.get_text_from_response", return_value="Battery: 5000 mAh"), \
-                mock.patch("helpers.confirm.check") as gate, \
+                mock.patch("helpers.ai.model.get_text_from_response", return_value="Battery: 5000 mAh"), \
+                mock.patch("helpers.safety.confirm.check") as gate, \
                 mock.patch.object(agent, "record_tool_outcome") as ledger:
             result = agent.run_agent(
                 client=None, user_input="task", available_jobs=tools,
@@ -82,9 +82,9 @@ class TestBrowseJob(unittest.TestCase):
     def test_a_task_without_the_browser_feature_says_what_to_do(self) -> None:
         from modules import web
 
-        with mock.patch("helpers.net.is_public_url", return_value=True), \
+        with mock.patch("helpers.core.net.is_public_url", return_value=True), \
                 mock.patch("modules.web.is_public_url", return_value=True), \
-                mock.patch("helpers.browser.available", return_value=False):
+                mock.patch("helpers.ai.browser.available", return_value=False):
             out = web.browse("https://shop.example/", task="find the price")
         self.assertIn("Web browsing", out)
 
@@ -93,7 +93,7 @@ class TestRealBrowser(unittest.TestCase):
     """Skipped where no browser can start (CI)."""
 
     def test_snapshot_refs_drive_clicks(self) -> None:
-        from helpers import browser
+        from helpers.ai import browser
 
         if not browser.available():
             self.skipTest("playwright not installed")
@@ -127,7 +127,7 @@ class TestTavilyFallbackIsVisible(unittest.TestCase):
         with mock.patch.dict(os.environ, {"TAVILY_API_KEY": "bad"}), \
                 mock.patch.object(web, "_tavily_search", side_effect=RuntimeError("401")), \
                 mock.patch.object(web, "_ddg_search", return_value=[]) as ddg, \
-                mock.patch("helpers.diagnostics.add") as diag:
+                mock.patch("helpers.core.diagnostics.add") as diag:
             web._do_search("anything")
 
         ddg.assert_called_once()

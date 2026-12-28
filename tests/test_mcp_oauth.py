@@ -18,7 +18,7 @@ except ImportError:
 
 class TestCallbackPage(unittest.TestCase):
     def setUp(self) -> None:
-        from helpers.mcp_oauth import _Listener
+        from helpers.ai.mcp_oauth import _Listener
 
         self.listener = _Listener()
         self.addCleanup(self.listener.close)
@@ -49,8 +49,8 @@ class TestCallbackPage(unittest.TestCase):
 
 class TestErrors(unittest.TestCase):
     def test_a_sign_in_is_found_inside_the_groups_tasks_wrap_it_in(self) -> None:
-        from helpers.mcp_client import _root_error
-        from helpers.mcp_oauth import SignInRequired
+        from helpers.ai.mcp_client import _root_error
+        from helpers.ai.mcp_oauth import SignInRequired
 
         wrapped = ExceptionGroup("tasks", [RuntimeError("closed"), ExceptionGroup("inner", [SignInRequired("x")])])
         self.assertIsInstance(_root_error(wrapped), SignInRequired)
@@ -59,7 +59,7 @@ class TestErrors(unittest.TestCase):
 @unittest.skipUnless(_HAVE_MCP, "mcp is not installed")
 class TestTokenStorage(unittest.TestCase):
     def setUp(self) -> None:
-        import helpers.memory_db as db
+        import helpers.memory.memory_db as db
 
         fresh_database(self.addCleanup)
         db.upsert_mcp_server({"name": "notion", "transport": "http", "url": "https://x/mcp"})
@@ -67,7 +67,7 @@ class TestTokenStorage(unittest.TestCase):
     def test_tokens_and_the_registered_client_come_back_after_a_restart(self) -> None:
         from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
 
-        from helpers.mcp_oauth import DbTokenStorage
+        from helpers.ai.mcp_oauth import DbTokenStorage
 
         storage = DbTokenStorage("notion")
         client = OAuthClientInformationFull(client_id="c1", redirect_uris=["http://127.0.0.1:5000/callback"])
@@ -86,7 +86,7 @@ class TestTokenStorage(unittest.TestCase):
         send the real sign-in to a dead redirect."""
         from mcp.shared.auth import OAuthClientInformationFull
 
-        from helpers.mcp_oauth import DbTokenStorage
+        from helpers.ai.mcp_oauth import DbTokenStorage
 
         storage = DbTokenStorage("notion", keep_client=False)
         asyncio.run(storage.set_client_info(
@@ -97,7 +97,7 @@ class TestTokenStorage(unittest.TestCase):
 
 class TestConnectingFromTheJob(unittest.TestCase):
     def test_a_server_that_needs_a_sign_in_opens_it_in_the_background(self) -> None:
-        from helpers.mcp_oauth import SignInRequired
+        from helpers.ai.mcp_oauth import SignInRequired
         from modules import mcp as job
 
         calls = []
@@ -118,8 +118,8 @@ class TestConnectingFromTheJob(unittest.TestCase):
             return True
 
         with mock.patch.object(job, "_client", return_value=fake), \
-                mock.patch("helpers.jobs.BackgroundJobs.start", side_effect=run_now), \
-                mock.patch("helpers.notify.notify") as notify:
+                mock.patch("helpers.core.jobs.BackgroundJobs.start", side_effect=run_now), \
+                mock.patch("helpers.automation.notify.notify") as notify:
             said = job._connect({"name": "notion"})
 
         self.assertIn("Opening your browser", said)
@@ -129,12 +129,12 @@ class TestConnectingFromTheJob(unittest.TestCase):
         self.assertTrue(notify.call_args.kwargs["untrusted"])
 
     def test_a_second_ask_while_waiting_does_not_open_another_window(self) -> None:
-        from helpers.mcp_oauth import SignInRequired
+        from helpers.ai.mcp_oauth import SignInRequired
         from modules import mcp as job
 
         fake = mock.Mock()
         fake.connect_server.side_effect = SignInRequired("needs you")
         with mock.patch.object(job, "_client", return_value=fake), \
-                mock.patch("helpers.jobs.BackgroundJobs.start", return_value=False):
+                mock.patch("helpers.core.jobs.BackgroundJobs.start", return_value=False):
             said = job._connect({"name": "notion"})
         self.assertEqual(said, "Already waiting for you to sign in to 'notion'.")

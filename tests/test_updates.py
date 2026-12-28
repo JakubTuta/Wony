@@ -18,7 +18,7 @@ def _zip(files, prefix="", comment=b""):
 
 class TestWebPageDownload(unittest.TestCase):
     def test_a_zip_copy_gets_the_newest_page(self) -> None:
-        from helpers import updates
+        from helpers.system import updates
 
         page = _zip({"index.html": "<!doctype html>", "assets/app.js": "x"})
         with tempfile.TemporaryDirectory() as root, \
@@ -30,7 +30,7 @@ class TestWebPageDownload(unittest.TestCase):
         self.assertTrue(fetch.call_args.args[0].endswith("wony-web-latest.zip"))
 
     def test_a_checkout_gets_the_build_of_its_own_web_folder(self) -> None:
-        from helpers import updates
+        from helpers.system import updates
 
         def git(*args):
             return {"status": "", "rev-parse": "abc123"}[args[0]]
@@ -44,7 +44,7 @@ class TestWebPageDownload(unittest.TestCase):
         self.assertTrue(fetch.call_args.args[0].endswith("wony-web-abc123.zip"))
 
     def test_local_edits_to_the_page_are_built_not_downloaded(self) -> None:
-        from helpers import updates
+        from helpers.system import updates
 
         with mock.patch.object(updates, "_is_git_checkout", return_value=True), \
                 mock.patch.object(updates, "_git", return_value=" M web/src/App.tsx"), \
@@ -53,7 +53,7 @@ class TestWebPageDownload(unittest.TestCase):
         fetch.assert_not_called()
 
     def test_a_page_that_reaches_outside_its_folder_is_refused(self) -> None:
-        from helpers import updates
+        from helpers.system import updates
 
         evil = _zip({"index.html": "<html>", "../../evil.py": "x"})
         with tempfile.TemporaryDirectory() as root, \
@@ -65,7 +65,7 @@ class TestWebPageDownload(unittest.TestCase):
 
 class TestZipUpdate(unittest.TestCase):
     def test_new_files_land_deleted_ones_go_and_user_files_stay(self) -> None:
-        from helpers import updates
+        from helpers.system import updates
 
         archive = _zip(
             {"wony.py": "new", "modules/kept.py": "new"},
@@ -97,7 +97,7 @@ class TestZipUpdate(unittest.TestCase):
 
 class TestApply(unittest.TestCase):
     def test_local_edits_are_never_overwritten(self) -> None:
-        from helpers import updates
+        from helpers.system import updates
 
         with mock.patch.object(updates, "_is_git_checkout", return_value=True), \
                 mock.patch.object(updates, "_local_edits", return_value=True), \

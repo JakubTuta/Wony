@@ -2,9 +2,9 @@
 import unittest
 from unittest import mock
 
-from helpers import edition
-from helpers.agent import run_agent
-from helpers.errors import explain_api_error
+from helpers.ai.agent import run_agent
+from helpers.ai.errors import explain_api_error
+from helpers.core import edition
 
 
 class APIConnectionError(Exception):
@@ -31,7 +31,7 @@ class TestExplain(unittest.TestCase):
 class TestAgentLoop(unittest.TestCase):
     def test_a_rejected_key_reaches_the_user_as_advice_not_as_json(self) -> None:
         boom = RuntimeError("Error code: 401 - {'type': 'error', 'error': {'type': 'authentication_error'}}")
-        with mock.patch("helpers.model.send_agent_messages", side_effect=boom):
+        with mock.patch("helpers.ai.model.send_agent_messages", side_effect=boom):
             result = run_agent(object(), "hello", {}, "system", [])
         self.assertIn("did not accept your key", result.text)
         self.assertNotIn("authentication_error", result.text)

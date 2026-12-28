@@ -15,9 +15,9 @@ apscheduler>=3.10,<4
 dateparser>=1.2,<2
 numpy<3
 Pillow<14
-# Reading PDFs: documents, Drive files and email attachments (helpers/text_extract.py).
+# Reading PDFs: documents, Drive files and email attachments (helpers/memory/text_extract.py).
 pypdf<8
-# Unit conversion for `calculate` (helpers/calculator.py). Sums need nothing.
+# Unit conversion for `calculate` (helpers/info/calculator.py). Sums need nothing.
 pint<1
 anthropic>=2,<3
 google-genai>=1,<4

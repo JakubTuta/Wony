@@ -2,11 +2,11 @@ import os
 import subprocess
 import typing
 
-from helpers.decorators import capture_response
-from helpers.paths import repo_path
-from helpers.registry import method_job, register_service
-from helpers.requirements import Requirement
-from helpers.untrusted import wrap
+from helpers.core.decorators import capture_response
+from helpers.core.paths import repo_path
+from helpers.core.registry import method_job, register_service
+from helpers.core.requirements import Requirement
+from helpers.safety.untrusted import wrap
 
 
 def _desktop_requirement() -> Requirement:
@@ -17,18 +17,18 @@ def _desktop_requirement() -> Requirement:
 
 
 def _actions_allowed() -> bool:
-    from helpers.config import Config
+    from helpers.core.config import Config
     return bool(Config.get("modules.desktop.allow_actions", False))
 
 
 def _require_actions(action: str) -> typing.Optional[str]:
-    from helpers.turn_context import at_machine, user_present
+    from helpers.safety.turn_context import at_machine, user_present
 
     # A request from a phone has nobody at the keyboard to see a click land.
     if user_present() and not at_machine():
         return f"Action '{action}' only works when you ask at this computer, not from a chat."
     if not _actions_allowed():
-        from helpers.settings import where
+        from helpers.core.settings import where
 
         return (
             f"Action '{action}' is disabled. "
@@ -345,8 +345,8 @@ def _file_needs_confirm(args: typing.Dict[str, typing.Any]) -> bool:
     if resolved is None or _within_known_dirs(resolved):
         return False
 
-    from helpers.conversation import Conversation
-    from helpers.turn_context import user_text
+    from helpers.memory.conversation import Conversation
+    from helpers.safety.turn_context import user_text
 
     said = [user_text()] + [m["content"] for m in Conversation.get_messages() if m["role"] == "user"]
     needle = path.lower()
@@ -577,7 +577,7 @@ class Desktop:
             with open(resolved, "r", encoding="utf-8") as handle:
                 text = handle.read()
         except UnicodeDecodeError:
-            from helpers.text_extract import extract_file
+            from helpers.memory.text_extract import extract_file
 
             # PDF, Word, PowerPoint, Excel.
             text = extract_file(resolved)
@@ -781,7 +781,7 @@ class Desktop:
                 return "Error: What should I click? Give the words on screen or x and y."
             return self._click_point(int(x), int(y), double)
 
-        from helpers.screenReader import ScreenReader
+        from helpers.system.screenReader import ScreenReader
 
         try:
             screenshot = ScreenReader.take_screenshot(target="main")

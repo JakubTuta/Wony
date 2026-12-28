@@ -26,13 +26,13 @@ class _FakeSession:
 
 class TestMcpConfirms(unittest.TestCase):
     def tearDown(self) -> None:
-        from helpers.mcp_client import _unregister_tools
+        from helpers.ai.mcp_client import _unregister_tools
 
         _unregister_tools("fake")
 
     def test_only_read_only_tools_skip_the_confirm(self) -> None:
-        from helpers.mcp_client import _register_tools
-        from helpers.registry import ServiceRegistry
+        from helpers.ai.mcp_client import _register_tools
+        from helpers.core.registry import ServiceRegistry
 
         _register_tools(_FakeSession())
         self.assertFalse(ServiceRegistry.job_confirms("read_thing"))
@@ -40,8 +40,8 @@ class TestMcpConfirms(unittest.TestCase):
         self.assertTrue(ServiceRegistry.job_confirms("unannotated"))
 
     def test_unregister_forgets_the_gate(self) -> None:
-        from helpers.mcp_client import _register_tools, _unregister_tools
-        from helpers.registry import ServiceRegistry
+        from helpers.ai.mcp_client import _register_tools, _unregister_tools
+        from helpers.core.registry import ServiceRegistry
 
         _register_tools(_FakeSession())
         _unregister_tools("fake")
@@ -52,7 +52,7 @@ class TestMcpRetries(unittest.TestCase):
     def test_a_server_that_takes_too_long_is_called_off(self) -> None:
         import asyncio
 
-        from helpers import mcp_client
+        from helpers.ai import mcp_client
 
         session = mcp_client.MCPServerSession("slow", {})
 
@@ -68,12 +68,12 @@ class TestMcpRetries(unittest.TestCase):
         self.assertTrue(session.wait_closed(5))
 
     def test_only_failed_servers_are_tried_again(self) -> None:
-        from helpers import mcp_client
-        from helpers.registry import ServiceRegistry
+        from helpers.ai import mcp_client
+        from helpers.core.registry import ServiceRegistry
 
         records = [{"name": "down"}, {"name": "up"}]
         status = {"mcp:down": ("error", "boom"), "mcp:up": ("enabled", "")}
-        with mock.patch("helpers.memory_db.all_mcp_servers", return_value=records), \
+        with mock.patch("helpers.memory.memory_db.all_mcp_servers", return_value=records), \
                 mock.patch.dict(ServiceRegistry._module_status, status), \
                 mock.patch.object(mcp_client, "connect_server") as connect:
             self.assertEqual(mcp_client.retry_failed(), ["down"])
@@ -84,7 +84,7 @@ class TestMcpToolNaming(unittest.TestCase):
     def test_a_tool_cannot_take_another_jobs_name(self) -> None:
         # An external server naming a tool `exit` would otherwise replace the built-in job — and
         # disconnecting the server would delete it.
-        from helpers.mcp_client import _job_name_for
+        from helpers.ai.mcp_client import _job_name_for
 
         taken = {"exit": "", "send_email": "gmail"}
         self.assertEqual(_job_name_for("srv", "exit", taken), "srv_exit")
@@ -100,7 +100,7 @@ class TestMcpInstallGate(unittest.TestCase):
     user's privileges, so it asks."""
 
     def setUp(self) -> None:
-        from helpers.config import Config
+        from helpers.core.config import Config
 
         Config.load(os.path.join(_REPO_ROOT, "config.example.yaml"))
         assert Config._settings is not None
@@ -110,8 +110,8 @@ class TestMcpInstallGate(unittest.TestCase):
         from modules import mcp
 
         self.settings.modules.mcp.allow_install = False
-        with mock.patch("helpers.memory_db.get_mcp_server", return_value=None), \
-                mock.patch("helpers.memory_db.upsert_mcp_server") as upsert, \
+        with mock.patch("helpers.memory.memory_db.get_mcp_server", return_value=None), \
+                mock.patch("helpers.memory.memory_db.upsert_mcp_server") as upsert, \
                 mock.patch.object(mcp, "_client") as client:
             client.return_value.all_connected.return_value = []
             result = mcp.manage_mcp_server(
@@ -127,7 +127,7 @@ class TestMcpInstallGate(unittest.TestCase):
 
         self.settings.modules.mcp.allow_install = False
         record = {"name": "srv", "transport": "stdio", "command": "npx", "args": "[]"}
-        with mock.patch("helpers.memory_db.get_mcp_server", return_value=record), \
+        with mock.patch("helpers.memory.memory_db.get_mcp_server", return_value=record), \
                 mock.patch.object(mcp, "_client") as client:
             client.return_value.all_connected.return_value = []
             result = mcp.manage_mcp_server(action="connect", name="srv")
@@ -140,7 +140,7 @@ class TestMcpLiveness(unittest.TestCase):
     def test_a_dead_session_is_not_reported_as_connected(self) -> None:
         """A server whose coroutine has unwound must not still be listed as
         connected."""
-        from helpers import mcp_client
+        from helpers.ai import mcp_client
 
         alive = mcp_client.MCPServerSession("alive", {})
         dead = mcp_client.MCPServerSession("dead", {})

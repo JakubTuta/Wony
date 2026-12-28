@@ -8,7 +8,7 @@ from unittest import mock
 
 class TestRedact(unittest.TestCase):
     def test_a_query_param_that_commonly_carries_a_key_is_redacted(self) -> None:
-        from helpers.logger import _redact
+        from helpers.core.logger import _redact
 
         for param in ("appid", "key", "token"):
             with self.subTest(param=param):
@@ -17,15 +17,15 @@ class TestRedact(unittest.TestCase):
                 self.assertIn(f"{param}=[REDACTED]", _redact(text))
 
     def test_a_configured_secrets_live_value_is_redacted_wherever_it_appears(self) -> None:
-        from helpers.logger import _redact
+        from helpers.core.logger import _redact
 
-        with mock.patch("helpers.settings.secret_env_keys", return_value=["FAKE_API_KEY"]), \
+        with mock.patch("helpers.core.settings.secret_env_keys", return_value=["FAKE_API_KEY"]), \
                 mock.patch.dict(os.environ, {"FAKE_API_KEY": "sk-super-secret-value"}):
             text = "request to provider failed: bearer sk-super-secret-value rejected"
             self.assertNotIn("sk-super-secret-value", _redact(text))
 
     def test_log_error_and_log_function_call_both_redact(self) -> None:
-        from helpers.logger import Logger
+        from helpers.core.logger import Logger
 
         log = Logger()
         with mock.patch.object(log, "logger") as inner, \
@@ -40,14 +40,14 @@ class TestRedact(unittest.TestCase):
         self.assertTrue(csv_log.called)
 
     def test_a_secret_environment_value_is_redacted_wherever_it_appears(self) -> None:
-        from helpers.logger import _redact
+        from helpers.core.logger import _redact
 
         with mock.patch.dict(os.environ, {"SOME_SERVICE_API_KEY": "sk-super-secret-value"}):
             text = "request to provider failed: bearer sk-super-secret-value rejected"
             self.assertNotIn("sk-super-secret-value", _redact(text))
 
     def test_an_ordinary_environment_value_is_left_alone(self) -> None:
-        from helpers.logger import _redact
+        from helpers.core.logger import _redact
 
         with mock.patch.dict(os.environ, {"SOME_SERVICE_HOST": "homeassistant.local"}):
             self.assertEqual(_redact("calling homeassistant.local"), "calling homeassistant.local")
@@ -55,7 +55,7 @@ class TestRedact(unittest.TestCase):
 
 class TestLogRedaction(unittest.TestCase):
     def test_a_key_the_user_typed_is_not_written(self) -> None:
-        from helpers.logger import logger
+        from helpers.core.logger import logger
 
         secret = "sk-ant-test-0123456789"
         with mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": secret}), \

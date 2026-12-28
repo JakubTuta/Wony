@@ -8,7 +8,7 @@ first reply is read. It does cost money, so it runs by hand, with the key in .en
     python scripts/eval_tools.py --limit 5  # a quick check first
 
 Compare the hit rate, time and cached tokens before and after a change to the
-prompt, the tool descriptions or helpers/toolset.py.
+prompt, the tool descriptions or helpers/ai/toolset.py.
 """
 import argparse
 import json
@@ -33,13 +33,13 @@ def main() -> None:
     from tests import job_stubs
 
     load_dotenv(os.path.join(_ROOT, ".env"))
-    from helpers.config import Config
+    from helpers.core.config import Config
 
     Config.load()
 
-    from helpers import model, toolset
-    from helpers.agent import _extract_all_tool_calls
-    from helpers.registry import ModuleStatus, ServiceRegistry
+    from helpers.ai import model, toolset
+    from helpers.ai.agent import _extract_all_tool_calls
+    from helpers.core.registry import ModuleStatus, ServiceRegistry
     from modules.ai import AI, build_agent_system_prompt
 
     jobs, modules = job_stubs.load()
@@ -77,7 +77,7 @@ def main() -> None:
 
 def _feature(call: typing.Dict, jobs: typing.Dict, modules: typing.Dict[str, str]) -> str:
     """The feature a call is aimed at; asking for one counts as reaching for it."""
-    from helpers import toolset
+    from helpers.ai import toolset
 
     if call["name"] == "use_feature":
         added = toolset.load_feature(str(call["args"].get("feature", "")))

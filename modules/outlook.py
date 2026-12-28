@@ -1,14 +1,14 @@
 import typing
 
-from helpers import edition
-from helpers.decorators import capture_response
-from helpers.mail_core import MailCore
-from helpers.mail_microsoft import GraphMail
-from helpers.registry import method_job, register_service
-from helpers.requirements import Requirement
+from helpers.core import edition
+from helpers.core.decorators import capture_response
+from helpers.core.registry import method_job, register_service
+from helpers.core.requirements import Requirement
+from helpers.providers.mail_core import MailCore
+from helpers.providers.mail_microsoft import GraphMail
 
 # What the user says about Outlook mail, in the neutral words the shared core
-# (helpers/mail_core.py) uses.
+# (helpers/providers/mail_core.py) uses.
 _ACTIONS = {
     "read": "read", "unread": "unread", "flag": "star", "unflag": "unstar", "archive": "archive",
     "categorize": "label", "uncategorize": "unlabel", "delete": "delete",
@@ -23,8 +23,8 @@ _ACTIONS = {
     ),
 )
 class Outlook:
-    """Outlook mail: the jobs only. The logic is helpers/mail_core.py, shared with
-    Gmail; what talks to Microsoft is helpers/mail_microsoft.py."""
+    """Outlook mail: the jobs only. The logic is helpers/providers/mail_core.py, shared with
+    Gmail; what talks to Microsoft is helpers/providers/mail_microsoft.py."""
 
     def __init__(self):
         self.core = MailCore(GraphMail(), "outlook")

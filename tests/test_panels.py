@@ -3,7 +3,7 @@ import os
 import threading
 import unittest
 
-from helpers import edition
+from helpers.core import edition
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -15,7 +15,7 @@ class TestPanels(unittest.TestCase):
         exactly where nobody is looking for it."""
         import inspect
 
-        from helpers.panels import _PANELS
+        from helpers.web.panels import _PANELS
 
         # What each panel actually calls. Checked against the module rather
         # than the registry, which is only populated once modules have loaded.
@@ -32,13 +32,13 @@ class TestPanels(unittest.TestCase):
         }
         # Panels that read every provider of a kind call a function in its core.
         core_functions = {
-            "weather": ("helpers.weather", "snapshot"),
-            "forecast": ("helpers.weather", "forecast"),
-            "inbox": ("helpers.mail_core", "inbox_all"),
-            "agenda": ("helpers.calendar_core", "agenda_all"),
-            "tasks": ("helpers.tasks_core", "tasks_all"),
-            "watches": ("helpers.watches", "all_watches"),
-            "facts": ("helpers.memory_db", "all_facts_with_source"),
+            "weather": ("helpers.info.weather", "snapshot"),
+            "forecast": ("helpers.info.weather", "forecast"),
+            "inbox": ("helpers.providers.mail_core", "inbox_all"),
+            "agenda": ("helpers.providers.calendar_core", "agenda_all"),
+            "tasks": ("helpers.providers.tasks_core", "tasks_all"),
+            "watches": ("helpers.automation.watches", "all_watches"),
+            "facts": ("helpers.memory.memory_db", "all_facts_with_source"),
         }
 
         checked = 0
@@ -86,8 +86,8 @@ class TestPanels(unittest.TestCase):
         def explode() -> dict:
             raise KeyError("main")
 
-        from helpers import panels
-        from helpers.config import Config
+        from helpers.core.config import Config
+        from helpers.web import panels
 
         Config.load(os.path.join(_REPO_ROOT, "config.example.yaml"))
         assert Config._settings is not None
@@ -110,8 +110,8 @@ class TestPanels(unittest.TestCase):
     def test_available_follows_enabled_modules(self) -> None:
         """The tile row is built from this; a panel for a module that is off is
         a button that only ever 503s."""
-        from helpers.config import Config
-        from helpers.panels import available
+        from helpers.core.config import Config
+        from helpers.web.panels import available
 
         Config.load(os.path.join(_REPO_ROOT, "config.example.yaml"))
         assert Config._settings is not None
@@ -134,7 +134,7 @@ class TestKioskManifests(unittest.TestCase):
     def test_panels_name_the_module_that_gates_them(self) -> None:
         """A panel gated on the wrong module either 503s while its module is
         on, or runs while its module is off."""
-        from helpers.panels import _PANELS
+        from helpers.web.panels import _PANELS
 
         for key, spec in _PANELS.items():
             with self.subTest(panel=key):
@@ -153,9 +153,9 @@ class TestKioskJobsShareTheAgentLock(unittest.TestCase):
     only shows up as a screen that stopped refreshing."""
 
     def test_a_tile_waits_for_a_turn_in_progress(self) -> None:
-        from helpers import kiosk
-        from helpers.decorators import agent_lock
-        from helpers.registry import ServiceRegistry
+        from helpers.core.decorators import agent_lock
+        from helpers.core.registry import ServiceRegistry
+        from helpers.panel import kiosk
 
         started = threading.Event()
         ServiceRegistry._jobs["_probe"] = lambda: started.set() or "done"
@@ -173,9 +173,9 @@ class TestKioskJobsShareTheAgentLock(unittest.TestCase):
             ServiceRegistry._jobs.pop("_probe", None)
 
     def test_the_idle_screen_gives_up_instead_of_queueing(self) -> None:
-        from helpers import kiosk
-        from helpers.decorators import agent_lock
-        from helpers.registry import ServiceRegistry
+        from helpers.core.decorators import agent_lock
+        from helpers.core.registry import ServiceRegistry
+        from helpers.panel import kiosk
 
         ServiceRegistry._jobs["_probe"] = lambda: "done"
         try:

@@ -1,8 +1,8 @@
 import os
 
-from helpers import edition
-from helpers.paths import repo_path
-from helpers.requirements import Requirement, evaluate
+from helpers.core import edition
+from helpers.core.paths import repo_path
+from helpers.core.requirements import Requirement, evaluate
 
 _NON_MODULE_CHECKS = [
     (
@@ -44,8 +44,8 @@ def _module_checks(voice_mode: bool) -> list:
     """(label, Requirement) for every module that declared one, plus the
     non-module features. Modules are read from the registry so this never
     drifts from what the modules themselves require."""
-    from helpers.config import Config
-    from helpers.registry import ServiceRegistry
+    from helpers.core.config import Config
+    from helpers.core.registry import ServiceRegistry
 
     # Only what the user switched on: a failing check for a feature nobody
     # asked for reads as something broken, not as something optional.
@@ -65,7 +65,7 @@ def _module_checks(voice_mode: bool) -> list:
 
 def run_doctor(voice_mode: bool = False) -> str:
     """Run all setup checks and return a formatted report."""
-    from helpers.model import describe_readiness
+    from helpers.ai.model import describe_readiness
 
     lines = ["Setup diagnostics:"]
 
@@ -100,7 +100,7 @@ def run_doctor(voice_mode: bool = False) -> str:
     if ollama_line:
         lines.append(ollama_line)
     if edition.is_panel():
-        from helpers import doctor_panel
+        from helpers.panel import doctor_panel
 
         lines.extend(_location_check())
         lines.extend(doctor_panel.report())
@@ -120,7 +120,7 @@ def _ollama_line() -> str:
     """With Ollama chosen: whether its server answers, has the model asked for,
     and that model can hold what Wony sends it. A server that is down looks like
     the AI failing on every request."""
-    from helpers.config import Config
+    from helpers.core.config import Config
 
     if Config.get("ai.provider") != "ollama":
         return ""
@@ -137,7 +137,7 @@ def _ollama_line() -> str:
     # "llama3.2" is the same model as "llama3.2:latest".
     if model and model not in held and f"{model}:latest" not in held:
         return f"  ✗ Ollama: running, but '{model}' is not downloaded.\n    Fix: ollama pull {model}"
-    from helpers.model import _OLLAMA_CONTEXT_STEPS
+    from helpers.ai.model import _OLLAMA_CONTEXT_STEPS
 
     try:
         info = ollama.Client(timeout=5).show(model).modelinfo if model else None
@@ -155,11 +155,11 @@ def _ollama_line() -> str:
 
 def _location_check() -> list:
     """Where the local weather and 'near me' come from, and which maps service answers."""
-    from helpers.config import Config
+    from helpers.core.config import Config
 
     lines = ["\n  Location & maps:"]
     try:
-        from helpers.location import here, windows_status
+        from helpers.info.location import here, windows_status
 
         if edition.is_pc():
             lines.append(f"    Windows location: {windows_status()}")
@@ -190,11 +190,11 @@ def _location_check() -> list:
 
 
 def _browsing_check() -> list:
-    from helpers.config import Config
+    from helpers.core.config import Config
 
     if not Config.is_module_enabled("web"):
         return []
-    from helpers import browser
+    from helpers.ai import browser
 
     if not browser.available():
         return ["\n  Web browsing: off — reading pages works; clicking through them needs "
@@ -208,7 +208,7 @@ def _browsing_check() -> list:
 
 def _compute_selftest() -> list:
     try:
-        from helpers.compute import describe_compute
+        from helpers.system.compute import describe_compute
 
         return describe_compute()
     except Exception as e:
@@ -221,7 +221,7 @@ def _audio_selftest() -> list:
         import numpy as np
         import sounddevice as sd
 
-        from helpers import mic
+        from helpers.voice import mic
     except Exception as e:
         lines.append(f"  ✗ Audio self-test unavailable: {e}")
         return lines
@@ -271,7 +271,7 @@ def _audio_selftest() -> list:
         lines.append(f"    ✗ Device matrix failed: {e}")
 
     try:
-        from helpers.media_pause import pause_media
+        from helpers.voice.media_pause import pause_media
 
         with pause_media():
             mic.play_wav("voice/bot/ready.wav", blocking=True)
@@ -280,7 +280,7 @@ def _audio_selftest() -> list:
         lines.append(f"    ✗ Output test failed: {e}")
 
     try:
-        from helpers import audio as _audio
+        from helpers.voice import audio as _audio
 
         out_idx = mic.resolve_output_device()
         out_name = (
@@ -303,9 +303,9 @@ def _audio_selftest() -> list:
         lines.append(f"    ✗ Output device report failed: {e}")
 
     try:
-        from helpers import recognizer as _recognizer
-        from helpers.bootstrap import _IDLE_UNLOAD_MINUTES
-        from helpers.config import Config as _Config
+        from helpers.core.config import Config as _Config
+        from helpers.system.bootstrap import _IDLE_UNLOAD_MINUTES
+        from helpers.voice import recognizer as _recognizer
 
         preload = bool(_Config.get("models.preload", False))
         stt_loaded = _recognizer._model is not None
@@ -320,7 +320,7 @@ def _audio_selftest() -> list:
     try:
         import asyncio
 
-        from helpers.media_pause import _IS_WINDOWS
+        from helpers.voice.media_pause import _IS_WINDOWS
 
         if not _IS_WINDOWS:
             lines.append(
@@ -394,7 +394,7 @@ def _wakeword_selftest() -> list:
     from device/lifecycle problems."""
     lines = ["\n  Wake-word self-test:"]
     try:
-        from helpers.config import Config
+        from helpers.core.config import Config
 
         cfg = Config.get("voice.wake_word", {}) or {}
         if not cfg.get("enabled", False):
@@ -413,14 +413,14 @@ def _wakeword_selftest() -> list:
         return lines
 
     try:
-        from helpers.audio import _get_tts_singleton
+        from helpers.voice.audio import _get_tts_singleton
 
         engine = _get_tts_singleton()
     except Exception as e:
         lines.append(f"    (skipped — TTS engine unavailable: {e})")
         return lines
 
-    from helpers.wakeword import custom_model_path
+    from helpers.voice.wakeword import custom_model_path
 
     phrase = cfg.get("phrase", "hey jarvis")
     threshold = float(cfg.get("threshold", 0.5))

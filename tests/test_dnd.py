@@ -4,7 +4,8 @@ import unittest
 from datetime import datetime, timedelta
 from unittest import mock
 
-from helpers import dnd, memory_db
+from helpers.automation import dnd
+from helpers.memory import memory_db
 from tests import pc_only
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -22,7 +23,7 @@ def _event(title: str, starts: int, ends: int, **more) -> dict:
 
 class _Case(unittest.TestCase):
     def setUp(self) -> None:
-        from helpers.config import Config
+        from helpers.core.config import Config
 
         Config.load(os.path.join(_REPO_ROOT, "config.example.yaml"))
         memory_db.wipe_all()
@@ -31,12 +32,12 @@ class _Case(unittest.TestCase):
         dnd._events, dnd._read_at = [], float("-inf")
         self.events: list = []
 
-        self.spoken = self._patch("helpers.audio.Audio.notify")
-        self.sent = self._patch("helpers.events.emit")
-        self.quiet = self._patch("helpers.quiet.now", return_value=False)
-        self._patch("helpers.calendar_core.services", return_value=[object()])
+        self.spoken = self._patch("helpers.voice.audio.Audio.notify")
+        self.sent = self._patch("helpers.core.events.emit")
+        self.quiet = self._patch("helpers.automation.quiet.now", return_value=False)
+        self._patch("helpers.providers.calendar_core.services", return_value=[object()])
         self._patch(
-            "helpers.calendar_core.agenda_all", side_effect=lambda days=1: {"events": list(self.events)}
+            "helpers.providers.calendar_core.agenda_all", side_effect=lambda days=1: {"events": list(self.events)}
         )
 
     def _patch(self, what: str, **how) -> mock.MagicMock:
@@ -45,7 +46,7 @@ class _Case(unittest.TestCase):
         return patch.start()
 
     def during_meetings(self, *events: dict) -> None:
-        from helpers.config import Config
+        from helpers.core.config import Config
 
         patch = mock.patch.object(
             Config, "get", side_effect=lambda key, default=None, _get=Config.get: (
@@ -66,7 +67,7 @@ class _Case(unittest.TestCase):
 
 class TestTheSwitch(_Case):
     def test_everything_is_held_while_on_and_told_once_when_off(self) -> None:
-        from helpers.notify import notify
+        from helpers.automation.notify import notify
 
         dnd.switch(True)
         notify("New mail.", kind="alert", source="trigger:new_email")
@@ -89,11 +90,11 @@ class TestTheSwitch(_Case):
         self.assertEqual(len(self.bell()), 2)
 
     def test_the_bell_shows_when_it_happened(self) -> None:
-        from helpers.notify import notify
+        from helpers.automation.notify import notify
 
         dnd.switch(True)
         earlier = datetime.now() - timedelta(hours=2)
-        with mock.patch("helpers.dnd.datetime", wraps=datetime) as clock:
+        with mock.patch("helpers.automation.dnd.datetime", wraps=datetime) as clock:
             clock.now.return_value = earlier
             notify("The washer is done.", kind="alert")
         dnd.switch(False)
@@ -101,7 +102,7 @@ class TestTheSwitch(_Case):
         self.assertEqual(memory_db.all_notifications()[0]["ts"], earlier.isoformat(timespec="seconds"))
 
     def test_what_was_asked_for_just_now_is_not_held(self) -> None:
-        from helpers.notify import notify
+        from helpers.automation.notify import notify
 
         dnd.switch(True)
         notify("Ann: 600 100 200", source="contacts", private=True, asked=True)
@@ -110,7 +111,7 @@ class TestTheSwitch(_Case):
         self.assertEqual(dnd.waiting(), 0)
 
     def test_a_long_queue_is_not_all_read_out(self) -> None:
-        from helpers.notify import notify
+        from helpers.automation.notify import notify
 
         dnd.switch(True)
         for n in range(8):
@@ -123,7 +124,7 @@ class TestTheSwitch(_Case):
         self.assertEqual(len(self.bell()), 8)
 
     def test_quiet_hours_still_apply_afterwards(self) -> None:
-        from helpers.notify import notify
+        from helpers.automation.notify import notify
 
         dnd.switch(True)
         notify("New mail.", kind="alert")
@@ -134,9 +135,9 @@ class TestTheSwitch(_Case):
         self.spoken.assert_called_once_with(["While you were busy:", "Reminder: bins"])
 
     def test_a_question_answered_meanwhile_is_not_asked_again(self) -> None:
-        from helpers import errands
-        from helpers.conversation import Conversation
-        from helpers.notify import notify
+        from helpers.automation import errands
+        from helpers.automation.notify import notify
+        from helpers.memory.conversation import Conversation
 
         Conversation.clear()
         errand = memory_db.add_approval(1, {"job": "a", "args": {}, "step": 0})
@@ -174,7 +175,7 @@ class TestDuringMeetings(_Case):
         self.assertFalse(dnd.active())
 
     def test_what_waited_is_told_when_the_meeting_ends(self) -> None:
-        from helpers.notify import notify
+        from helpers.automation.notify import notify
 
         self.during_meetings(_event("Standup", -5, 25))
         notify("Reminder: bins", kind="reminder")
@@ -196,15 +197,15 @@ class TestDuringMeetings(_Case):
 
     def test_taking_meeting_notes_counts(self) -> None:
         self.during_meetings()
-        with mock.patch("helpers.meetings.recording", return_value={"id": 3, "seconds": 10}):
+        with mock.patch("helpers.voice.meetings.recording", return_value={"id": 3, "seconds": 10}):
             self.assertTrue(dnd.active())
         self.assertFalse(dnd.active())
 
     def test_a_calendar_that_cannot_be_read_holds_nothing(self) -> None:
-        from helpers.notify import notify
+        from helpers.automation.notify import notify
 
         self.during_meetings()
-        with mock.patch("helpers.calendar_core.agenda_all", side_effect=RuntimeError("offline")):
+        with mock.patch("helpers.providers.calendar_core.agenda_all", side_effect=RuntimeError("offline")):
             notify("New mail.", kind="alert")
 
         self.assertEqual(self.bell(), ["New mail."])
@@ -212,7 +213,7 @@ class TestDuringMeetings(_Case):
 
 class TestWhatAMeetingIs(unittest.TestCase):
     def test_it_is_with_others(self) -> None:
-        from helpers.calendar_core import Attendee, Event, is_meeting
+        from helpers.providers.calendar_core import Attendee, Event, is_meeting
 
         def event(**more) -> Event:
             return Event(id="1", title="x", start="", end="", **more)
@@ -230,7 +231,7 @@ class TestThePhone(_Case):
         from modules import telegram
 
         bot = mock.MagicMock()
-        with mock.patch("helpers.registry.ServiceRegistry.get_service_instance", return_value=bot), \
+        with mock.patch("helpers.core.registry.ServiceRegistry.get_service_instance", return_value=bot), \
                 mock.patch("threading.Thread") as thread:
             telegram._forward({"type": "notification", "text": "New mail.", "held": True})
             thread.assert_not_called()
@@ -244,10 +245,10 @@ class TestTheWebPage(_Case):
     def test_the_two_switches(self) -> None:
         from fastapi.testclient import TestClient
 
-        from helpers.web_app import build_app
+        from helpers.web.web_app import build_app
 
         client = TestClient(build_app(), base_url="http://127.0.0.1:8123")
-        applied = self._patch("helpers.settings.apply")
+        applied = self._patch("helpers.core.settings.apply")
 
         self.assertFalse(client.get("/api/dnd").json()["active"])
         self.assertTrue(client.post("/api/dnd", json={"on": True}).json()["active"])

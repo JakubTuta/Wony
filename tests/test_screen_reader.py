@@ -10,7 +10,7 @@ class TestImageMimeMatchesEncoding(unittest.TestCase):
 
         import numpy as np
 
-        from helpers.tools import IMAGE_MIME_TYPE, numpy_image_to_base64_bytes
+        from helpers.ai.tools import IMAGE_MIME_TYPE, numpy_image_to_base64_bytes
 
         encoded = numpy_image_to_base64_bytes(np.zeros((4, 4, 3), dtype=np.uint8))
         self.assertIsNotNone(encoded)
@@ -22,7 +22,7 @@ class TestScreenTextSentinel(unittest.TestCase):
     def test_not_found_sentinel_is_not_a_box(self) -> None:
         """[0, 0, 0, 0] means the text is not on screen. It must not be scaled into a
         box at the origin and clicked."""
-        from helpers.screenReader import _is_real_box
+        from helpers.system.screenReader import _is_real_box
 
         self.assertFalse(_is_real_box([0, 0, 0, 0]))
         self.assertFalse(_is_real_box([100, 200, 100, 400]))  # zero height
@@ -42,7 +42,7 @@ class TestScreenTextMatching(unittest.TestCase):
         return (box, caption, 0.99)
 
     def test_near_matches_count_and_duplicates_stay_ambiguous(self) -> None:
-        from helpers.screenReader import _rank_detections
+        from helpers.system.screenReader import _rank_detections
 
         self.assertTrue(_rank_detections([self._detection("Setlings")], "settings"))
 
@@ -57,7 +57,7 @@ class TestScreenText(unittest.TestCase):
 
     def test_a_row_of_buttons_is_read_as_separate_buttons(self) -> None:
         try:
-            from helpers import screenReader
+            from helpers.system import screenReader
 
             screenReader._windows_engine()
         except ImportError:

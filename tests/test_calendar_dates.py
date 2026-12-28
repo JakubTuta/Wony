@@ -11,10 +11,10 @@ _NOW = datetime(2026, 9, 30, 10, 0).astimezone()
 
 class TestCalendarDates(unittest.TestCase):
     def setUp(self) -> None:
-        from helpers import calendar_core
+        from helpers.providers import calendar_core
 
         self.cal = calendar_core
-        for target in ("helpers.timeutil.now_local", "helpers.calendar_core.now_local"):
+        for target in ("helpers.core.timeutil.now_local", "helpers.providers.calendar_core.now_local"):
             patcher = mock.patch(target, return_value=_NOW)
             patcher.start()
             self.addCleanup(patcher.stop)

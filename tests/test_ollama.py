@@ -4,7 +4,7 @@ tell the two apart: a server that is down looks like the AI failing every time.
 import unittest
 from unittest import mock
 
-from helpers import edition
+from helpers.core import edition
 from tests import load_setup
 
 
@@ -61,7 +61,7 @@ class TestPanelSetup(unittest.TestCase):
 
 class TestDoctor(unittest.TestCase):
     def _line(self, provider, listed=None, error=None, context=131072):
-        from helpers.config import Config
+        from helpers.core.config import Config
         from modules import doctor
 
         values = {"ai.provider": provider, "ai.ollama_model": "llama3.2"}

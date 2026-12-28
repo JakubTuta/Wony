@@ -14,7 +14,7 @@ from unittest import mock
 
 
 class _FakePanel:
-    """Stands in for helpers.display, and records what it was asked to do."""
+    """Stands in for helpers.panel.display, and records what it was asked to do."""
 
     def __init__(self) -> None:
         self.calls: list = []
@@ -33,7 +33,7 @@ class _FakePanel:
 
 class TestWakeTimeParsing(unittest.TestCase):
     def setUp(self) -> None:
-        from helpers import lowpower
+        from helpers.panel import lowpower
 
         self.lowpower = lowpower
 
@@ -41,7 +41,7 @@ class TestWakeTimeParsing(unittest.TestCase):
         self.assertIsNone(self.lowpower.parse_wake_time(""))
         self.assertIsNone(self.lowpower.parse_wake_time("   "))
 
-        from helpers.timeutil import now_local
+        from helpers.core.timeutil import now_local
 
         now = now_local()
         eight = self.lowpower.parse_wake_time("8h")
@@ -52,7 +52,7 @@ class TestWakeTimeParsing(unittest.TestCase):
 
     def test_clock_time_is_always_in_the_future(self) -> None:
         """'sleep at 23:00, wake at 07:00' must not resolve to this morning."""
-        from helpers.timeutil import now_local
+        from helpers.core.timeutil import now_local
 
         now = now_local()
         for hour in range(24):
@@ -77,8 +77,8 @@ class TestWakeTimeParsing(unittest.TestCase):
 
 class TestSleepCycle(unittest.TestCase):
     def setUp(self) -> None:
-        from helpers import display, lowpower
-        from helpers.cache import Cache
+        from helpers.core.cache import Cache
+        from helpers.panel import display, lowpower
 
         self.lowpower = lowpower
         self.panel = _FakePanel()
@@ -91,8 +91,8 @@ class TestSleepCycle(unittest.TestCase):
         self.panel.calls.clear()
 
     def tearDown(self) -> None:
-        from helpers import display
-        from helpers.cache import Cache
+        from helpers.core.cache import Cache
+        from helpers.panel import display
 
         self.lowpower.reset_on_start()
         display.off, display.on = self._real
@@ -135,7 +135,7 @@ class TestSleepCycle(unittest.TestCase):
 
     def test_the_scheduled_wake_arrives(self) -> None:
         woke = threading.Event()
-        from helpers import events
+        from helpers.core import events
 
         def listener(payload: dict) -> None:
             if payload.get("type") == "sleep" and not payload.get("asleep"):
@@ -161,7 +161,8 @@ class TestSleepCycle(unittest.TestCase):
         """
         import inspect
 
-        from helpers import lowpower, notify
+        from helpers.automation import notify
+        from helpers.panel import lowpower
 
         self.assertFalse(hasattr(lowpower, "on_notification"))
         self.assertNotIn("lowpower", inspect.getsource(notify))
@@ -179,8 +180,8 @@ class TestLastWakeIsRemembered(unittest.TestCase):
     """The one persisted thing: last night's answer, so tonight is one tap."""
 
     def setUp(self) -> None:
-        from helpers import display, lowpower
-        from helpers.cache import Cache
+        from helpers.core.cache import Cache
+        from helpers.panel import display, lowpower
 
         self.lowpower = lowpower
         self.panel = _FakePanel()
@@ -190,8 +191,8 @@ class TestLastWakeIsRemembered(unittest.TestCase):
         lowpower.reset_on_start()
 
     def tearDown(self) -> None:
-        from helpers import display
-        from helpers.cache import Cache
+        from helpers.core.cache import Cache
+        from helpers.panel import display
 
         self.lowpower.reset_on_start()
         display.off, display.on = self._real
@@ -216,11 +217,11 @@ class TestNothingIsConfigurable(unittest.TestCase):
     the device."""
 
     def test_sleep_has_no_config_keys_or_settings(self) -> None:
-        from helpers.config import Config
+        from helpers.core.config import Config
 
         self.assertIsNone(Config.get("kiosk.sleep", None))
 
-        from helpers import settings
+        from helpers.core import settings
 
         keys = [field.key for _, fields in settings._all_sections() for field in fields]
         self.assertEqual([key for key in keys if "sleep" in key], [])
@@ -228,12 +229,12 @@ class TestNothingIsConfigurable(unittest.TestCase):
 
 class TestPause(unittest.TestCase):
     def test_the_health_watcher_stops_and_comes_back(self) -> None:
-        from helpers import health_watcher
-        from helpers.assistant_controller import AssistantController
+        from helpers.system import health_watcher
+        from helpers.system.assistant_controller import AssistantController
 
         controller = AssistantController(mock.Mock(), mock.Mock())
-        with mock.patch("helpers.jobs.BackgroundJobs.suspend_all"), \
-                mock.patch("helpers.jobs.BackgroundJobs.resume_suspended"):
+        with mock.patch("helpers.core.jobs.BackgroundJobs.suspend_all"), \
+                mock.patch("helpers.core.jobs.BackgroundJobs.resume_suspended"):
             controller.start()
             self.assertFalse(health_watcher._stop_event.is_set())
             controller.stop()
@@ -243,7 +244,7 @@ class TestPause(unittest.TestCase):
 
 class TestMemoryModelUnloads(unittest.TestCase):
     def test_it_goes_when_idle_and_loads_again_when_asked(self) -> None:
-        from helpers import semantic
+        from helpers.memory import semantic
 
         engine = mock.Mock()
         with mock.patch.object(semantic, "_engine", engine), \
@@ -264,7 +265,8 @@ class TestMemoryModelUnloads(unittest.TestCase):
                 self.assertEqual(load.call_count, 2)
 
     def test_the_minute_loop_asks_for_it_back(self) -> None:
-        from helpers import bootstrap, semantic
+        from helpers.memory import semantic
+        from helpers.system import bootstrap
 
         with mock.patch.object(semantic, "unload_if_idle") as unload:
             bootstrap._unload_idle_models(15 * 60)

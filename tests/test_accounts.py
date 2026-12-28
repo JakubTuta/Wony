@@ -10,7 +10,7 @@ from unittest import mock
 
 class AccountsTestCase(unittest.TestCase):
     def setUp(self) -> None:
-        from helpers import accounts
+        from helpers.providers import accounts
 
         self.dir = tempfile.mkdtemp()
         for patch in (
@@ -25,7 +25,7 @@ class AccountsTestCase(unittest.TestCase):
 
 class TestProviders(AccountsTestCase):
     def test_each_provider_has_its_own_default(self) -> None:
-        from helpers.accounts import Accounts
+        from helpers.providers.accounts import Accounts
 
         Accounts.add_account("work", "google")
         Accounts.add_account("outlook_home", "microsoft")
@@ -38,14 +38,14 @@ class TestProviders(AccountsTestCase):
         self.assertEqual(Accounts.primary("google"), "work")
 
     def test_a_name_is_taken_across_both_providers(self) -> None:
-        from helpers.accounts import Accounts
+        from helpers.providers.accounts import Accounts
 
         Accounts.add_account("work", "google")
         with self.assertRaises(ValueError):
             Accounts.add_account("Work", "microsoft")
 
     def test_a_name_from_the_other_provider_is_refused_not_swapped(self) -> None:
-        from helpers.accounts import Accounts
+        from helpers.providers.accounts import Accounts
 
         Accounts.add_account("work", "google")
         Accounts.add_account("me", "microsoft")
@@ -56,7 +56,7 @@ class TestProviders(AccountsTestCase):
         self.assertEqual(Accounts.resolve(None, "microsoft"), "me")
 
     def test_removing_a_default_hands_it_to_the_same_providers_next_account(self) -> None:
-        from helpers.accounts import Accounts
+        from helpers.providers.accounts import Accounts
 
         Accounts.add_account("a", "google")
         Accounts.add_account("b", "microsoft")
@@ -73,15 +73,15 @@ class TestAccountsJob(AccountsTestCase):
         return AccountsService()
 
     def test_add_needs_a_provider(self) -> None:
-        from helpers.accounts import Accounts
+        from helpers.providers.accounts import Accounts
 
         reply = self._service().manage_accounts(action="add", name="work")
         self.assertIn("Google or Microsoft", reply)
         self.assertEqual(Accounts.names(), [])
 
     def test_add_signs_in_through_that_providers_module(self) -> None:
-        from helpers import microsoft_auth
-        from helpers.accounts import Accounts
+        from helpers.providers import microsoft_auth
+        from helpers.providers.accounts import Accounts
 
         service = self._service()
         with mock.patch.object(microsoft_auth, "unavailable", return_value=""), \
@@ -93,8 +93,8 @@ class TestAccountsJob(AccountsTestCase):
 
     def test_a_name_taken_by_the_other_provider_is_said_and_nothing_is_signed_in(self) -> None:
         """The form checks this first; the job still answers in words if it is skipped."""
-        from helpers import microsoft_auth
-        from helpers.accounts import Accounts
+        from helpers.providers import microsoft_auth
+        from helpers.providers.accounts import Accounts
 
         Accounts.add_account("work", "google")
         with mock.patch.object(microsoft_auth, "unavailable", return_value=""), mock.patch.object(microsoft_auth, "sign_in") as sign_in:

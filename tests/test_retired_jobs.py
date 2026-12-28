@@ -22,7 +22,7 @@ def _is_job(obj) -> bool:
 
 def declared_jobs() -> dict:
     """{job name: module file} for every job any module declares."""
-    from helpers.config import Config
+    from helpers.core.config import Config
 
     Config.load(os.path.join(_REPO_ROOT, "config.example.yaml"))
     jobs: dict = {}

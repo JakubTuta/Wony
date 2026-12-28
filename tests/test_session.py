@@ -1,4 +1,4 @@
-"""The labwc config the touch panel's session runs with (helpers/session.py).
+"""The labwc config the touch panel's session runs with (helpers/panel/session.py).
 
 The session uses its own config directory, so the person's Screen Configuration
 (which writes the touchscreen's rotation into their own rc.xml) is invisible to
@@ -11,7 +11,7 @@ import unittest
 import xml.etree.ElementTree as ET
 from unittest import mock
 
-from helpers import session
+from helpers.panel import session
 
 _USERS = """\
 <?xml version="1.0"?>
@@ -117,8 +117,8 @@ class TestSessionFiles(SessionTestCase):
             self.assertTrue(os.path.isfile(os.path.join(self.dest, name)), name)
 
     def test_labwc_runs_the_panel_as_its_session_and_exits_with_it(self) -> None:
-        with mock.patch("helpers.session.shutil.which", return_value="/usr/bin/labwc"), mock.patch(
-            "helpers.session.config_dir", return_value=self.dest
+        with mock.patch("helpers.panel.session.shutil.which", return_value="/usr/bin/labwc"), mock.patch(
+            "helpers.panel.session.config_dir", return_value=self.dest
         ):
             command = session.command("/home/pi/wony/venv/bin/python", "/home/pi/wony/wony.py")
 

@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from helpers import edition
+from helpers.core import edition
 from tests import load_setup, panel_only, pc_only
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -23,7 +23,7 @@ if edition.is_panel():
 
 class TestSetupQuestions(unittest.TestCase):
     def setUp(self) -> None:
-        import helpers.settings as settings
+        import helpers.core.settings as settings
 
         self.setup = load_setup()
         self.settings = settings
@@ -34,7 +34,7 @@ class TestSetupQuestions(unittest.TestCase):
         # Config, the settings page and setup must all read and write this copy,
         # not the config.yaml of whoever runs the tests.
         patches = [
-            mock.patch("helpers.config._resolve_yaml_path", return_value=self.path),
+            mock.patch("helpers.core.config._resolve_yaml_path", return_value=self.path),
             mock.patch.object(settings, "CONFIG_FILE", self.path),
             mock.patch.object(self.setup, "CONFIG", self.path),
             mock.patch.object(self.setup, "repo_on_path"),
@@ -46,7 +46,7 @@ class TestSetupQuestions(unittest.TestCase):
         self.addCleanup(self._reload_config)
 
     def _reload_config(self) -> None:
-        from helpers.config import Config
+        from helpers.core.config import Config
 
         Config.load()
 

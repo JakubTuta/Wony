@@ -34,20 +34,20 @@ def _registry():
 
 class TestPick(unittest.TestCase):
     def setUp(self) -> None:
-        from helpers.registry import ServiceRegistry
+        from helpers.core.registry import ServiceRegistry
 
         jobs, modules = _registry()
         for patcher in (
             mock.patch.object(ServiceRegistry, "_jobs", jobs),
             mock.patch.object(ServiceRegistry, "_job_modules", modules),
-            mock.patch("helpers.semantic.is_available", return_value=False),
-            mock.patch("helpers.semantic.ready", return_value=False),
+            mock.patch("helpers.memory.semantic.is_available", return_value=False),
+            mock.patch("helpers.memory.semantic.ready", return_value=False),
         ):
             patcher.start()
             self.addCleanup(patcher.stop)
 
     def test_a_request_gets_its_feature_and_the_always_sent_ones(self) -> None:
-        from helpers import toolset
+        from helpers.ai import toolset
 
         picked = toolset.pick("what's the weather in Oslo")
         self.assertIn("weather", picked)
@@ -57,7 +57,7 @@ class TestPick(unittest.TestCase):
         self.assertLess(len(picked), 10)
 
     def test_a_follow_up_keeps_what_the_last_turns_used(self) -> None:
-        from helpers import toolset
+        from helpers.ai import toolset
 
         picked = toolset.pick("yes", recent_jobs=["find_emails"])
         self.assertIn("find_emails", picked)
@@ -65,7 +65,7 @@ class TestPick(unittest.TestCase):
     def test_asking_about_one_mail_provider_sends_the_other_too(self) -> None:
         """"Check my email" is about the whole inbox: Gmail's job alone would
         answer for half of it."""
-        from helpers import toolset
+        from helpers.ai import toolset
 
         picked = toolset.pick("yes", recent_jobs=["find_emails"])
         self.assertIn("find_outlook_emails", picked)
@@ -73,7 +73,7 @@ class TestPick(unittest.TestCase):
 
 class TestWidening(unittest.TestCase):
     def test_a_job_named_but_not_sent_still_runs(self) -> None:
-        from helpers import agent
+        from helpers.ai import agent
 
         lamp = _job("control_home_device", "Turns lights on.")
         steps = iter([
@@ -86,7 +86,7 @@ class TestWidening(unittest.TestCase):
             seen.append({f.__name__ for f in kwargs["available_tools"]})
             return next(steps)
 
-        with mock.patch("helpers.model.stream_agent_step", side_effect=step):
+        with mock.patch("helpers.ai.model.stream_agent_step", side_effect=step):
             result = agent.run_agent(
                 client=None, user_input="lights off", available_jobs={},
                 system_instructions="", on_text=lambda _c: None, isolated=True,

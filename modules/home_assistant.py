@@ -18,11 +18,11 @@ from dataclasses import dataclass, field
 
 import requests
 
-from helpers import edition, net
-from helpers.decorators import capture_response
-from helpers.logger import logger
-from helpers.registry import register_job
-from helpers.requirements import Requirement
+from helpers.core import edition, net
+from helpers.core.decorators import capture_response
+from helpers.core.logger import logger
+from helpers.core.registry import register_job
+from helpers.core.requirements import Requirement
 
 _TOKEN_ENV = "HOME_ASSISTANT_TOKEN"
 
@@ -280,14 +280,14 @@ class _Change:
 
 
 def _base_url() -> str:
-    from helpers.config import Config
+    from helpers.core.config import Config
 
     settings = Config.module_settings("home_assistant")
     return str(settings.get("base_url", "")).rstrip("/")
 
 
 def _locks_allowed() -> bool:
-    from helpers.config import Config
+    from helpers.core.config import Config
 
     return bool(Config.get("modules.home_assistant.allow_locks", False))
 
@@ -299,7 +299,7 @@ def _requirement() -> Requirement:
         "Assistant address below."
     )
     if edition.is_panel():
-        from helpers.settings import where
+        from helpers.core.settings import where
 
         hint = (
             f"Add {_TOKEN_ENV} to .env ({token_from}) and set "
@@ -323,7 +323,7 @@ def _failure(exc: Exception, where: str) -> str:
     logger.log_error(str(exc), where)
     response = getattr(exc, "response", None)
     if response is not None and response.status_code in (401, 403):
-        from helpers.settings import where
+        from helpers.core.settings import where
 
         return f"Home Assistant rejected the access token. Check {where(_TOKEN_ENV)}."
     return f"Could not reach Home Assistant at {_base_url()}."
@@ -598,7 +598,7 @@ _UNDOABLE_DOMAINS = {"light", "switch", "fan", "input_boolean", "cover"}
 
 
 def _offer_undo(entities: typing.List[_Entity], change: _Change) -> None:
-    from helpers import undo
+    from helpers.safety import undo
 
     if change.wanted():
         return
@@ -638,7 +638,7 @@ def _apply(
         skipped = [e for e in actionable if _is_guarded(e)]
         actionable = [e for e in actionable if not _is_guarded(e)]
         if not actionable:
-            from helpers.settings import where
+            from helpers.core.settings import where
 
             return False, (
                 f"Not allowed to control {', '.join(e.label() for e in skipped)}. Turn on "

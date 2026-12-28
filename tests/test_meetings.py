@@ -10,8 +10,10 @@ from unittest import mock
 
 import numpy as np
 
-from helpers import confirm, meetings, memory_db, recorder, transcripts, turn_context
-from helpers.registry import ServiceRegistry
+from helpers.core.registry import ServiceRegistry
+from helpers.memory import memory_db
+from helpers.safety import confirm, turn_context
+from helpers.voice import meetings, recorder, transcripts
 from tests import pc_only
 
 RATE = recorder.RATE
@@ -69,7 +71,7 @@ class TestRecorder(unittest.TestCase):
         reader = types.SimpleNamespace(rate=RATE, read=read, close=lambda: None)
         with tempfile.TemporaryDirectory() as folder, \
                 mock.patch.object(recorder, "_microphone", return_value=reader), \
-                mock.patch("helpers.loopback.Stream", side_effect=OSError("no loopback")):
+                mock.patch("helpers.voice.loopback.Stream", side_effect=OSError("no loopback")):
             running = recorder.Recording(folder, on_limit=lambda: None)
             time.sleep(0.2)
             running.stop()
@@ -188,10 +190,10 @@ class _Meetings(unittest.TestCase):
             mock.patch.object(meetings, "_condensed", lambda text: text),
             mock.patch.object(meetings, "kick"),
             mock.patch.object(meetings, "_index"),
-            mock.patch("helpers.calendar_core.services", return_value=[]),
-            mock.patch("helpers.semantic.is_available", return_value=False),
-            mock.patch("helpers.private_data.on", return_value=False),
-            mock.patch("helpers.notify.notify", lambda text, **how: self.said.append(text)),
+            mock.patch("helpers.providers.calendar_core.services", return_value=[]),
+            mock.patch("helpers.memory.semantic.is_available", return_value=False),
+            mock.patch("helpers.safety.private_data.on", return_value=False),
+            mock.patch("helpers.automation.notify.notify", lambda text, **how: self.said.append(text)),
         ):
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -227,7 +229,7 @@ class TestMeetings(_Meetings):
         self.assertNotIn("consent", meetings.stop())
 
     def test_the_sound_is_kept_when_asked(self) -> None:
-        with mock.patch("helpers.config.Config.get", lambda key, default=None: key == "modules.meetings.keep_audio"):
+        with mock.patch("helpers.core.config.Config.get", lambda key, default=None: key == "modules.meetings.keep_audio"):
             meeting = self.meet()
         self.assertTrue(os.path.exists(meetings._tracks(meeting["id"])[0]))
         meetings.delete(meeting["id"])
@@ -269,9 +271,9 @@ class TestMeetings(_Meetings):
         meeting = self.meet()
         added: typing.List[dict] = []
         core = types.SimpleNamespace(manage=lambda **how: added.append(how) or f"Added '{how['title']}'.")
-        with mock.patch("helpers.config.Config.is_module_enabled", lambda name: name == "tasks"), \
+        with mock.patch("helpers.core.config.Config.is_module_enabled", lambda name: name == "tasks"), \
                 mock.patch(
-                    "helpers.registry.ServiceRegistry.get_service_instance",
+                    "helpers.core.registry.ServiceRegistry.get_service_instance",
                     return_value=types.SimpleNamespace(core=core),
                 ):
             self.assertIn("2", meetings.add_actions(meeting["id"]))
@@ -303,7 +305,7 @@ class TestMeetings(_Meetings):
     def test_the_calendar_names_it_and_stays_local_when_kept_from_the_ai(self) -> None:
         event = {"title": "Quarterly review", "attendees": ["Anna Nowak"]}
         with mock.patch.object(meetings, "_event_now", return_value=event), \
-                mock.patch("helpers.private_data.on", return_value=True):
+                mock.patch("helpers.safety.private_data.on", return_value=True):
             meeting = self.meet()
         self.assertEqual(meeting["title"], "Quarterly review")
         self.assertNotIn("Anna Nowak", self.asked[0])

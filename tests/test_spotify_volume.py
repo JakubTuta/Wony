@@ -16,7 +16,7 @@ def _device(device_id="live-device", volume=50, name="Laptop", supports_volume=T
 class TestSpotifyVolume(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        from helpers.decorators import set_agent_active
+        from helpers.core.decorators import set_agent_active
 
         # Same switch the agent loop uses: stops capture_response echoing every
         # job's return value into the test output.
@@ -24,7 +24,7 @@ class TestSpotifyVolume(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls) -> None:
-        from helpers.decorators import set_agent_active
+        from helpers.core.decorators import set_agent_active
 
         set_agent_active(False)
 
@@ -98,7 +98,7 @@ class TestSpotifyVolume(unittest.TestCase):
     def test_get_is_spoken_even_though_the_job_is_muted(self):
         """set_volume is mute=True because a volume change is audible on its own.
         A reported number is not — the turn must not count as a quiet success."""
-        from helpers.decorators import (
+        from helpers.core.decorators import (
             begin_tool_outcomes,
             turn_is_quiet_success,
             turn_wants_one_message,

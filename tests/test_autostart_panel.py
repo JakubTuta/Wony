@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from helpers import autostart_panel as autostart
+from helpers.panel import autostart_panel as autostart
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -22,8 +22,8 @@ class TestPanelUnit(unittest.TestCase):
         return shlex.split(line[len("ExecStart="):])
 
     def test_the_unit_runs_the_session_entry_point_from_the_venv(self) -> None:
-        with mock.patch("helpers.autostart_panel._REPO_ROOT", "/home/pi/wony"), mock.patch(
-            "helpers.autostart_panel._python", return_value="/home/pi/wony/venv/bin/python"
+        with mock.patch("helpers.panel.autostart_panel._REPO_ROOT", "/home/pi/wony"), mock.patch(
+            "helpers.panel.autostart_panel._python", return_value="/home/pi/wony/venv/bin/python"
         ):
             text = autostart._panel_unit_text("pi")
 
@@ -33,8 +33,8 @@ class TestPanelUnit(unittest.TestCase):
         )
 
     def test_a_path_with_spaces_stays_one_word(self) -> None:
-        with mock.patch("helpers.autostart_panel._REPO_ROOT", "/home/pi/my wony"), mock.patch(
-            "helpers.autostart_panel._python", return_value="/home/pi/my wony/venv/bin/python"
+        with mock.patch("helpers.panel.autostart_panel._REPO_ROOT", "/home/pi/my wony"), mock.patch(
+            "helpers.panel.autostart_panel._python", return_value="/home/pi/my wony/venv/bin/python"
         ):
             words = self._exec_start(autostart._panel_unit_text("pi"))
 
@@ -57,7 +57,7 @@ class TestPanelUnit(unittest.TestCase):
             self.assertIn(line, text.splitlines())
 
     def test_the_session_bus_is_the_owners_not_roots(self) -> None:
-        with mock.patch("helpers.autostart_panel._uid", return_value=1001):
+        with mock.patch("helpers.panel.autostart_panel._uid", return_value=1001):
             text = autostart._panel_unit_text("pi")
 
         self.assertIn("Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1001/bus", text.splitlines())
@@ -88,16 +88,16 @@ class AutostartTestCase(unittest.TestCase):
             return True
 
         patches = [
-            mock.patch("helpers.autostart_panel._has_systemd", return_value=True),
-            mock.patch("helpers.autostart_panel._sudo", side_effect=fake_sudo),
-            mock.patch("helpers.autostart_panel._panel_unit_path", return_value=self.unit),
-            mock.patch("helpers.autostart_panel._STATE_FILE", self.state_file),
-            mock.patch("helpers.autostart_panel._screen_ready", return_value=None),
-            mock.patch("helpers.autostart_panel._install_assistant", return_value=True),
-            mock.patch("helpers.autostart_panel._user_systemctl"),
-            mock.patch("helpers.autostart_panel._current_display_manager", side_effect=lambda: self.manager),
-            mock.patch("helpers.autostart_panel._default_target", return_value="graphical.target"),
-            mock.patch("helpers.autostart_panel.getpass.getuser", return_value="pi"),
+            mock.patch("helpers.panel.autostart_panel._has_systemd", return_value=True),
+            mock.patch("helpers.panel.autostart_panel._sudo", side_effect=fake_sudo),
+            mock.patch("helpers.panel.autostart_panel._panel_unit_path", return_value=self.unit),
+            mock.patch("helpers.panel.autostart_panel._STATE_FILE", self.state_file),
+            mock.patch("helpers.panel.autostart_panel._screen_ready", return_value=None),
+            mock.patch("helpers.panel.autostart_panel._install_assistant", return_value=True),
+            mock.patch("helpers.panel.autostart_panel._user_systemctl"),
+            mock.patch("helpers.panel.autostart_panel._current_display_manager", side_effect=lambda: self.manager),
+            mock.patch("helpers.panel.autostart_panel._default_target", return_value="graphical.target"),
+            mock.patch("helpers.panel.autostart_panel.getpass.getuser", return_value="pi"),
         ]
         for patch in patches:
             patch.start()
@@ -163,7 +163,7 @@ class TestInstall(AutostartTestCase):
         self.assertEqual(len(autostart._sudo.call_args_list), 1)
 
     def test_without_the_screens_packages_the_desktop_is_not_touched(self) -> None:
-        with mock.patch("helpers.autostart_panel._screen_ready", return_value="missing packages"):
+        with mock.patch("helpers.panel.autostart_panel._screen_ready", return_value="missing packages"):
             autostart.install()
 
         self.assertEqual(self.sudo, [])

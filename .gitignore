@@ -18,7 +18,7 @@ cache.json
 logs/
 *.log
 screenshots/
-# Sound kept of meetings (helpers/meetings.py)
+# Sound kept of meetings (helpers/voice/meetings.py)
 wony-meetings/
 .wony_setup
 .wony_lock

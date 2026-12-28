@@ -12,15 +12,15 @@ def _job(city: str = "") -> str:
 
 class TestStreamDiesHalfway(unittest.TestCase):
     def test_what_was_already_said_is_not_said_again(self) -> None:
-        from helpers import agent
+        from helpers.ai import agent
 
         def half_then_fail(**kwargs):
             kwargs["on_text"]("It is sunny ")
             raise ConnectionError("reset")
 
         spoken = []
-        with mock.patch("helpers.model.stream_agent_step", side_effect=half_then_fail), \
-                mock.patch("helpers.model.send_agent_messages") as retry:
+        with mock.patch("helpers.ai.model.stream_agent_step", side_effect=half_then_fail), \
+                mock.patch("helpers.ai.model.send_agent_messages") as retry:
             result = agent.run_agent(
                 client=None, user_input="weather?", available_jobs={},
                 system_instructions="", on_text=spoken.append, isolated=True,
@@ -31,12 +31,12 @@ class TestStreamDiesHalfway(unittest.TestCase):
         self.assertTrue(result.text.startswith("It is sunny"))
 
     def test_a_stream_that_fails_before_any_text_still_retries(self) -> None:
-        from helpers import agent
+        from helpers.ai import agent
 
-        with mock.patch("helpers.model.stream_agent_step", side_effect=ConnectionError("reset")), \
-                mock.patch("helpers.model.send_agent_messages", return_value="resp"), \
-                mock.patch("helpers.agent._extract_all_tool_calls", return_value=[]), \
-                mock.patch("helpers.model.get_text_from_response", return_value="Sunny."):
+        with mock.patch("helpers.ai.model.stream_agent_step", side_effect=ConnectionError("reset")), \
+                mock.patch("helpers.ai.model.send_agent_messages", return_value="resp"), \
+                mock.patch("helpers.ai.agent._extract_all_tool_calls", return_value=[]), \
+                mock.patch("helpers.ai.model.get_text_from_response", return_value="Sunny."):
             spoken = []
             result = agent.run_agent(
                 client=None, user_input="weather?", available_jobs={},
@@ -48,7 +48,7 @@ class TestStreamDiesHalfway(unittest.TestCase):
 
 class TestOutOfSteps(unittest.TestCase):
     def test_the_summary_keeps_the_tools_and_falls_back_to_a_result(self) -> None:
-        from helpers import agent
+        from helpers.ai import agent
 
         seen_tools = []
 
@@ -56,7 +56,7 @@ class TestOutOfSteps(unittest.TestCase):
             seen_tools.append(kwargs.get("available_tools"))
             return "", [{"id": str(len(seen_tools)), "name": "_job", "args": {"city": "Oslo"}}]
 
-        with mock.patch("helpers.model.stream_agent_step", side_effect=step):
+        with mock.patch("helpers.ai.model.stream_agent_step", side_effect=step):
             result = agent.run_agent(
                 client=None, user_input="weather?", available_jobs={"_job": _job},
                 system_instructions="", on_text=lambda _c: None, isolated=True, max_steps=2,
@@ -72,8 +72,8 @@ class TestRoutineStepBudget(unittest.TestCase):
     def test_running_a_routine_makes_room_for_its_steps(self) -> None:
         """A four-step routine used up the turn's five steps on running it and
         three of its steps, and the rest were summarised away."""
-        from helpers import agent
-        from helpers.turn import MAX_AGENT_STEPS, _more_steps
+        from helpers.ai import agent
+        from helpers.ai.turn import MAX_AGENT_STEPS, _more_steps
 
         steps_taken = []
 
@@ -88,7 +88,7 @@ class TestRoutineStepBudget(unittest.TestCase):
             return "", [{"id": str(len(steps_taken)), "name": "routine" if len(steps_taken) == 1 else "_job",
                          "args": {"name": "night"} if len(steps_taken) == 1 else {"city": "Oslo"}}]
 
-        with mock.patch("helpers.model.stream_agent_step", side_effect=step):
+        with mock.patch("helpers.ai.model.stream_agent_step", side_effect=step):
             result = agent.run_agent(
                 client=None, user_input="good night", available_jobs={"routine": routine, "_job": _job},
                 system_instructions="", on_text=lambda _c: None, isolated=True,
@@ -98,7 +98,7 @@ class TestRoutineStepBudget(unittest.TestCase):
         self.assertEqual(len(steps_taken), 9)
 
     def test_only_a_routines_steps_widen_the_turn(self) -> None:
-        from helpers.turn import _ROUTINE_STEPS, _more_steps
+        from helpers.ai.turn import _ROUTINE_STEPS, _more_steps
 
         self.assertEqual(_more_steps("routine", "The user's saved 'night' routine says: x"), _ROUTINE_STEPS)
         self.assertEqual(_more_steps("routine", "There is no 'night' routine."), 0)
@@ -110,11 +110,11 @@ class TestIndependentCallsRunTogether(unittest.TestCase):
     different features, and in order when they are for the same one."""
 
     def _run(self, jobs, modules, calls):
-        from helpers import agent
-        from helpers.registry import ServiceRegistry
+        from helpers.ai import agent
+        from helpers.core.registry import ServiceRegistry
 
         steps = iter([("", calls), ("Done.", [])])
-        with mock.patch("helpers.model.stream_agent_step", side_effect=lambda **k: next(steps)), \
+        with mock.patch("helpers.ai.model.stream_agent_step", side_effect=lambda **k: next(steps)), \
                 mock.patch.dict(ServiceRegistry._job_modules, modules):
             return agent.run_agent(
                 client=None, user_input="briefing", available_jobs=jobs,
@@ -169,9 +169,9 @@ class TestIndependentCallsRunTogether(unittest.TestCase):
         self.assertEqual(order, ["open", "type"])
 
     def test_mail_read_on_a_worker_still_counts_as_read(self) -> None:
-        from helpers import turn_context
-        from helpers.turn_context import user_request
-        from helpers.untrusted import wrap
+        from helpers.safety import turn_context
+        from helpers.safety.turn_context import user_request
+        from helpers.safety.untrusted import wrap
 
         def read_mail() -> str:
             """Reads mail."""
@@ -194,7 +194,7 @@ class TestClaudeGetsBackWhatItWasSent(unittest.TestCase):
     def test_old_results_stay_whole_and_an_added_tool_is_declared(self) -> None:
         import anthropic
 
-        from helpers import agent
+        from helpers.ai import agent
 
         sent = []
         steps = iter([
@@ -215,7 +215,7 @@ class TestClaudeGetsBackWhatItWasSent(unittest.TestCase):
             """Another."""
             return ""
 
-        with mock.patch("helpers.model.stream_agent_step", side_effect=step):
+        with mock.patch("helpers.ai.model.stream_agent_step", side_effect=step):
             agent.run_agent(
                 client=mock.Mock(spec=anthropic.Anthropic), user_input="t",
                 available_jobs={"read": read}, system_instructions="", on_text=lambda _c: None,
@@ -231,7 +231,7 @@ class TestToolsAddedMidTurn(unittest.TestCase):
     def test_every_step_after_one_says_so(self) -> None:
         import anthropic
 
-        from helpers import agent
+        from helpers.ai import agent
 
         sent = []
         steps = iter([
@@ -252,7 +252,7 @@ class TestToolsAddedMidTurn(unittest.TestCase):
             """Another."""
             return ""
 
-        with mock.patch("helpers.model.stream_agent_step", side_effect=step):
+        with mock.patch("helpers.ai.model.stream_agent_step", side_effect=step):
             agent.run_agent(
                 client=mock.Mock(spec=anthropic.Anthropic), user_input="t",
                 available_jobs={"read": read}, system_instructions="", on_text=lambda _c: None,

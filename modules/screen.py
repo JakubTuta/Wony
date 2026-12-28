@@ -3,11 +3,11 @@ import os
 
 from PIL import Image
 
-from helpers.decorators import capture_response
-from helpers.registry import ServiceRegistry, register_job
-from helpers.requirements import Requirement
-from helpers.screenReader import ScreenReader
-from helpers.untrusted import wrap
+from helpers.core.decorators import capture_response
+from helpers.core.registry import ServiceRegistry, register_job
+from helpers.core.requirements import Requirement
+from helpers.safety.untrusted import wrap
+from helpers.system.screenReader import ScreenReader
 
 SCREENSHOTS_DIR = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "screenshots"

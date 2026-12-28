@@ -10,7 +10,7 @@ import unittest
 import webbrowser
 from unittest import mock
 
-from helpers import browser_panel as browser
+from helpers.panel import browser_panel as browser
 
 _URL = "https://accounts.google.com/o/oauth2/auth?x=1"
 
@@ -34,9 +34,9 @@ class TestOnThePanel(unittest.TestCase):
 
         which = {"chromium": "/usr/bin/chromium", "wvkbd-mobintl": "/usr/bin/wvkbd-mobintl"}
         patches = [
-            mock.patch("helpers.browser_panel.session_env", return_value={"WAYLAND_DISPLAY": "wayland-0"}),
-            mock.patch("helpers.browser_panel.shutil.which", side_effect=lambda name: which.get(name)),
-            mock.patch("helpers.browser_panel.subprocess.Popen", side_effect=popen),
+            mock.patch("helpers.panel.browser_panel.session_env", return_value={"WAYLAND_DISPLAY": "wayland-0"}),
+            mock.patch("helpers.panel.browser_panel.shutil.which", side_effect=lambda name: which.get(name)),
+            mock.patch("helpers.panel.browser_panel.subprocess.Popen", side_effect=popen),
         ]
         for patch in patches:
             patch.start()
@@ -105,19 +105,19 @@ class TestOnThePanel(unittest.TestCase):
 
 class TestNotOnThePanel(unittest.TestCase):
     def test_without_a_usable_chromium_the_default_browser_is_used(self) -> None:
-        with mock.patch("helpers.browser_panel.session_env", return_value=None), mock.patch(
-            "helpers.browser_panel.subprocess.Popen"
-        ) as popen, mock.patch("helpers.browser_panel.webbrowser.open", return_value=True) as default:
+        with mock.patch("helpers.panel.browser_panel.session_env", return_value=None), mock.patch(
+            "helpers.panel.browser_panel.subprocess.Popen"
+        ) as popen, mock.patch("helpers.panel.browser_panel.webbrowser.open", return_value=True) as default:
             with browser.sign_in() as name:
                 webbrowser.get(name).open(_URL)
 
         default.assert_called_once_with(_URL)
         popen.assert_not_called()
 
-        with mock.patch("helpers.browser_panel.session_env", return_value={"WAYLAND_DISPLAY": "w"}), mock.patch(
-            "helpers.browser_panel.shutil.which", return_value=None
-        ), mock.patch("helpers.browser_panel.subprocess.Popen") as popen, mock.patch(
-            "helpers.browser_panel.webbrowser.open", return_value=True
+        with mock.patch("helpers.panel.browser_panel.session_env", return_value={"WAYLAND_DISPLAY": "w"}), mock.patch(
+            "helpers.panel.browser_panel.shutil.which", return_value=None
+        ), mock.patch("helpers.panel.browser_panel.subprocess.Popen") as popen, mock.patch(
+            "helpers.panel.browser_panel.webbrowser.open", return_value=True
         ) as default:
             with browser.sign_in() as name:
                 webbrowser.get(name).open(_URL)
@@ -125,10 +125,10 @@ class TestNotOnThePanel(unittest.TestCase):
         default.assert_called_once_with(_URL)
         popen.assert_not_called()
 
-        with mock.patch("helpers.browser_panel.session_env", return_value={"WAYLAND_DISPLAY": "w"}), mock.patch(
-            "helpers.browser_panel.shutil.which", return_value="/usr/bin/chromium"
-        ), mock.patch("helpers.browser_panel.subprocess.Popen", side_effect=OSError("exec format")), mock.patch(
-            "helpers.browser_panel.webbrowser.open", return_value=True
+        with mock.patch("helpers.panel.browser_panel.session_env", return_value={"WAYLAND_DISPLAY": "w"}), mock.patch(
+            "helpers.panel.browser_panel.shutil.which", return_value="/usr/bin/chromium"
+        ), mock.patch("helpers.panel.browser_panel.subprocess.Popen", side_effect=OSError("exec format")), mock.patch(
+            "helpers.panel.browser_panel.webbrowser.open", return_value=True
         ) as default:
             with browser.sign_in() as name:
                 webbrowser.get(name).open(_URL)
@@ -138,10 +138,10 @@ class TestNotOnThePanel(unittest.TestCase):
     def test_as_the_default_it_does_not_ask_itself_to_open_the_page(self) -> None:
         """webbrowser.open() tries the preferred browser first, which is this one:
         falling back through it again would never end."""
-        with mock.patch("helpers.browser_panel.session_env", return_value=None):
+        with mock.patch("helpers.panel.browser_panel.session_env", return_value=None):
             with browser.sign_in(default=True) as name:
                 window = webbrowser.get(name)
-                with mock.patch("helpers.browser_panel.webbrowser.open", side_effect=window.open) as default:
+                with mock.patch("helpers.panel.browser_panel.webbrowser.open", side_effect=window.open) as default:
                     self.assertFalse(window.open(_URL))
 
         self.assertEqual(default.call_count, 1)

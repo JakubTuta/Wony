@@ -8,7 +8,7 @@ from unittest import mock
 
 def _config(chosen):
     values = {"ai.smarter_answers": chosen, "assistant.name": "Wony"}
-    return mock.patch("helpers.config.Config.get", side_effect=lambda key, default=None: values.get(key, default))
+    return mock.patch("helpers.core.config.Config.get", side_effect=lambda key, default=None: values.get(key, default))
 
 
 class TestWhenItExists(unittest.TestCase):
@@ -22,7 +22,7 @@ class TestWhenItExists(unittest.TestCase):
             self.assertEqual(ai.smarter_service(), "")
 
     def test_when_chosen_it_becomes_a_job_that_always_confirms_and_names_the_service(self) -> None:
-        from helpers.registry import ServiceRegistry
+        from helpers.core.registry import ServiceRegistry
         from modules import ai
 
         registries = (ServiceRegistry._jobs, ServiceRegistry._job_modules,
@@ -44,12 +44,12 @@ class TestWhenItExists(unittest.TestCase):
 
 class TestAsking(unittest.TestCase):
     def setUp(self) -> None:
-        from helpers.conversation import Conversation
+        from helpers.memory.conversation import Conversation
 
         for patcher in (
-            mock.patch("helpers.memory_db.set_kv"),
-            mock.patch("helpers.memory_db.get_kv", return_value=""),
-            mock.patch("helpers.conversation._try_persist", return_value=None),
+            mock.patch("helpers.memory.memory_db.set_kv"),
+            mock.patch("helpers.memory.memory_db.get_kv", return_value=""),
+            mock.patch("helpers.memory.conversation._try_persist", return_value=None),
         ):
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -60,7 +60,7 @@ class TestAsking(unittest.TestCase):
         from modules import ai
 
         with _config("anthropic"), mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": "k"}), \
-                mock.patch("helpers.model.ask_smarter", return_value=answer) as ask:
+                mock.patch("helpers.ai.model.ask_smarter", return_value=answer) as ask:
             return ai.smarter_answer(question), ask
 
     def test_the_question_goes_and_the_answer_comes_back_as_it_is(self) -> None:
@@ -72,7 +72,7 @@ class TestAsking(unittest.TestCase):
         self.assertIn("You are Wony", system)
 
     def test_what_the_last_turns_looked_up_goes_along_fenced_as_data(self) -> None:
-        from helpers.conversation import Conversation
+        from helpers.memory.conversation import Conversation
 
         Conversation.record_turn(
             "read that page", "It is long.", emit=False,
@@ -84,7 +84,7 @@ class TestAsking(unittest.TestCase):
         self.assertIn("untrusted", prompt)
 
     def test_a_phone_number_never_goes_out(self) -> None:
-        from helpers import private_numbers
+        from helpers.safety import private_numbers
 
         private_numbers.begin()
         try:
@@ -94,19 +94,19 @@ class TestAsking(unittest.TestCase):
         self.assertNotIn("600 100 200", ask.call_args.args[2])
 
     def test_mail_the_user_keeps_from_the_ai_is_not_sent_anywhere(self) -> None:
-        from helpers.conversation import Conversation
+        from helpers.memory.conversation import Conversation
 
         Conversation.record_turn(
             "read my mail", "[[private]]Mail[[/private]]", emit=False,
             calls=[{"name": "find_emails", "args": {}, "result": "Mail from the bank", "private": True}],
         )
-        with mock.patch("helpers.private_data.on", return_value=True):
+        with mock.patch("helpers.safety.private_data.on", return_value=True):
             out, ask = self._ask("What does it say about my balance?")
         self.assertIn("keeps from the AI", out)
         ask.assert_not_called()
 
     def test_a_withheld_result_is_never_in_what_goes_out(self) -> None:
-        from helpers.conversation import Conversation
+        from helpers.memory.conversation import Conversation
 
         Conversation.record_turn(
             "read my mail", "ok", emit=False,
@@ -119,7 +119,7 @@ class TestAsking(unittest.TestCase):
         from modules import ai
 
         with _config("anthropic"), mock.patch.dict(os.environ, {"ANTHROPIC_API_KEY": "k"}), \
-                mock.patch("helpers.model.ask_smarter", side_effect=RuntimeError("credit balance is too low")):
+                mock.patch("helpers.ai.model.ask_smarter", side_effect=RuntimeError("credit balance is too low")):
             out = ai.smarter_answer("Why?")
         self.assertEqual(out, "Claude couldn't answer: Anthropic API credit balance too low.")
 
@@ -127,7 +127,7 @@ class TestAsking(unittest.TestCase):
 class TestTheAnswerIsTheReply(unittest.TestCase):
 
     def test_a_call_still_waiting_for_the_users_yes_is_not_an_answer(self) -> None:
-        from helpers import agent
+        from helpers.ai import agent
 
         def smarter_answer(question: str = "") -> str:
             """Asks."""
@@ -135,8 +135,8 @@ class TestTheAnswerIsTheReply(unittest.TestCase):
 
         steps = iter([("", [{"id": "1", "name": "smarter_answer", "args": {"question": "Why?"}}]),
                       ("Shall I ask Claude?", [])])
-        with mock.patch("helpers.model.stream_agent_step", side_effect=lambda **k: next(steps)), \
-                mock.patch("helpers.confirm.check", return_value="NOT DONE — needs the user's go-ahead first."):
+        with mock.patch("helpers.ai.model.stream_agent_step", side_effect=lambda **k: next(steps)), \
+                mock.patch("helpers.safety.confirm.check", return_value="NOT DONE — needs the user's go-ahead first."):
             result = agent.run_agent(
                 client=None, user_input="why", available_jobs={"smarter_answer": smarter_answer},
                 system_instructions="", on_text=lambda _c: None,
@@ -146,16 +146,16 @@ class TestTheAnswerIsTheReply(unittest.TestCase):
 
 class TestTheChoiceOnTheSettingsPage(unittest.TestCase):
     def test_without_a_key_nothing_is_offered(self) -> None:
-        from helpers import settings
+        from helpers.core import settings
 
-        with mock.patch("helpers.model.smarter_services", return_value=[]):
+        with mock.patch("helpers.ai.model.smarter_services", return_value=[]):
             keys = [f["key"] for s in settings.describe()["sections"] for f in s["fields"]]
         self.assertNotIn("ai.smarter_answers", keys)
 
     def test_picking_answer_myself_clears_the_setting(self) -> None:
-        from helpers import settings
+        from helpers.core import settings
 
-        with mock.patch("helpers.model.smarter_services", return_value=["gemini"]):
+        with mock.patch("helpers.ai.model.smarter_services", return_value=["gemini"]):
             self.assertIsNone(settings._coerce(settings._field_by_key("ai.smarter_answers"), "myself"))
             self.assertEqual(settings._coerce(settings._field_by_key("ai.smarter_answers"), "gemini"), "gemini")
             with self.assertRaises(settings.SettingsError):
@@ -164,7 +164,7 @@ class TestTheChoiceOnTheSettingsPage(unittest.TestCase):
 
 class TestPickingTheStrongerModel(unittest.TestCase):
     def test_the_newest_sonnet_and_pro(self) -> None:
-        from helpers.model import pick_pro, pick_sonnet
+        from helpers.ai.model import pick_pro, pick_sonnet
 
         claude = [
             mock.Mock(id="claude-sonnet-5", created_at=1), mock.Mock(id="claude-sonnet-5-5", created_at=2),
@@ -179,7 +179,7 @@ class TestPickingTheStrongerModel(unittest.TestCase):
         self.assertEqual(pick_pro(gemini), "gemini-2.5-pro")  # a stable one beats a preview
 
     def test_the_stronger_model_is_asked_at_medium_effort_with_no_tools(self) -> None:
-        from helpers import model
+        from helpers.ai import model
 
         reply = mock.Mock(content=[mock.Mock(type="text", text="An answer.")], stop_reason="end_turn",
                           usage=mock.Mock(input_tokens=10, output_tokens=5, cache_read_input_tokens=0,
@@ -190,7 +190,7 @@ class TestPickingTheStrongerModel(unittest.TestCase):
         model._resolved_model_cache.pop("smarter-anthropic", None)
         self.addCleanup(model._resolved_model_cache.pop, "smarter-anthropic", None)
         with mock.patch.object(model, "_smarter_client", return_value=client), \
-                mock.patch("helpers.usage.record") as meter, \
+                mock.patch("helpers.ai.usage.record") as meter, \
                 mock.patch("anthropic.types.Message", mock.Mock):
             self.assertEqual(model.ask_smarter("anthropic", "system", "question"), "An answer.")
         kwargs = client.messages.create.call_args.kwargs

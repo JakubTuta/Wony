@@ -20,7 +20,7 @@ class TestShortcutGate(unittest.TestCase):
         fake = types.SimpleNamespace(
             available_functions=[_job("system_status"), _job("power"), _job("exit")]
         )
-        with mock.patch("helpers.registry.ServiceRegistry.get_job_confirms", return_value=confirms), \
+        with mock.patch("helpers.core.registry.ServiceRegistry.get_job_confirms", return_value=confirms), \
                 mock.patch("modules.employer.Cache.get_audio", return_value=audio):
             return Employer._check_if_user_input_is_command(fake, said)
 
@@ -39,7 +39,7 @@ class TestShortcutGate(unittest.TestCase):
 
         fake = types.SimpleNamespace(available_functions=[power, background_jobs])
         confirms = {"power": {"shutdown", "sleep"}, "background_jobs": {"stop"}}
-        with mock.patch("helpers.registry.ServiceRegistry.get_job_confirms", return_value=confirms):
+        with mock.patch("helpers.core.registry.ServiceRegistry.get_job_confirms", return_value=confirms):
             self.assertIsNone(Employer._check_if_user_input_is_command(fake, "power"))
             self.assertIs(
                 Employer._check_if_user_input_is_command(fake, "background jobs"), background_jobs

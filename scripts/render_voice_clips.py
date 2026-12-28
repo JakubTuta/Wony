@@ -19,7 +19,7 @@ if ROOT not in sys.path:
 
 
 def main() -> None:
-    from helpers.audio import CACHED_CLIPS, Audio
+    from helpers.voice.audio import CACHED_CLIPS, Audio
 
     rendered = 0
     skipped = 0

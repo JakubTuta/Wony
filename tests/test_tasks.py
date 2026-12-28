@@ -22,10 +22,10 @@ class _Tasks(unittest.TestCase):
             execute=lambda: {"items": [dict(t) for t in _TASKS[tasklist]]}
         )
         for patcher in (
-            mock.patch("helpers.google_auth.service", return_value=self.service),
-            mock.patch("helpers.accounts.Accounts.resolve", return_value="main"),
-            mock.patch("helpers.config.Config.module_settings", side_effect=lambda module: {"allow_write": self.write}),
-            mock.patch("helpers.undo.push"),
+            mock.patch("helpers.providers.google_auth.service", return_value=self.service),
+            mock.patch("helpers.providers.accounts.Accounts.resolve", return_value="main"),
+            mock.patch("helpers.core.config.Config.module_settings", side_effect=lambda module: {"allow_write": self.write}),
+            mock.patch("helpers.safety.undo.push"),
         ):
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -47,7 +47,7 @@ class TestReading(_Tasks):
 
 class TestPanel(_Tasks):
     def _snapshot(self) -> dict:
-        with mock.patch("helpers.accounts.Accounts.targets", return_value=["main"]):
+        with mock.patch("helpers.providers.accounts.Accounts.targets", return_value=["main"]):
             return self.tasks.core.tasks_snapshot()
 
     def test_the_panel_has_every_open_task_soonest_first_and_where_to_tick_it(self) -> None:
@@ -57,19 +57,19 @@ class TestPanel(_Tasks):
         self.assertEqual((snap["total"], snap["error"]), (3, None))
 
     def test_a_provider_that_fails_is_an_error_on_the_panel_not_a_crash(self) -> None:
-        with mock.patch("helpers.accounts.Accounts.targets", side_effect=RuntimeError("No Google account")):
+        with mock.patch("helpers.providers.accounts.Accounts.targets", side_effect=RuntimeError("No Google account")):
             snap = self.tasks.core.tasks_snapshot()
         self.assertEqual((snap["tasks"], snap["error"]), ([], "No Google account"))
 
     def test_both_providers_are_one_list_and_one_being_down_does_not_hide_the_other(self) -> None:
-        from helpers import tasks_core
+        from helpers.providers import tasks_core
 
         down = mock.Mock(tasks_snapshot=lambda: {"tasks": [], "total": 0, "error": "down"})
-        with mock.patch("helpers.tasks_core.services", return_value=[down, self.tasks.core]), \
-                mock.patch("helpers.accounts.Accounts.targets", return_value=["main"]):
+        with mock.patch("helpers.providers.tasks_core.services", return_value=[down, self.tasks.core]), \
+                mock.patch("helpers.providers.accounts.Accounts.targets", return_value=["main"]):
             merged = tasks_core.tasks_all()
             self.assertEqual((merged["total"], merged["error"]), (3, None))
-        with mock.patch("helpers.tasks_core.services", return_value=[down]):
+        with mock.patch("helpers.providers.tasks_core.services", return_value=[down]):
             self.assertEqual(tasks_core.tasks_all()["error"], "down")
 
 
@@ -111,7 +111,7 @@ class TestChanging(_Tasks):
         self.service.tasks().delete.assert_not_called()
 
     def test_adding_can_be_taken_back(self) -> None:
-        from helpers import undo
+        from helpers.safety import undo
 
         self.service.tasks().insert().execute.return_value = {"id": "new1"}
         self._job("add", title="Call Anna")

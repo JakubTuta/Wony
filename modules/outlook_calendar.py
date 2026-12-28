@@ -1,11 +1,11 @@
 import typing
 
-from helpers import calendar_core
-from helpers.calendar_core import CalendarCore
-from helpers.calendar_microsoft import GraphCalendar
-from helpers.decorators import capture_response
-from helpers.registry import method_job, register_service
-from helpers.requirements import Requirement
+from helpers.core.decorators import capture_response
+from helpers.core.registry import method_job, register_service
+from helpers.core.requirements import Requirement
+from helpers.providers import calendar_core
+from helpers.providers.calendar_core import CalendarCore
+from helpers.providers.calendar_microsoft import GraphCalendar
 
 
 @register_service(
@@ -16,8 +16,8 @@ from helpers.requirements import Requirement
     ),
 )
 class OutlookCalendar:
-    """Outlook Calendar: the jobs only. The logic is helpers/calendar_core.py, shared
-    with Google Calendar; what talks to Microsoft is helpers/calendar_microsoft.py."""
+    """Outlook Calendar: the jobs only. The logic is helpers/providers/calendar_core.py, shared
+    with Google Calendar; what talks to Microsoft is helpers/providers/calendar_microsoft.py."""
 
     def __init__(self):
         self.core = CalendarCore(GraphCalendar(), "outlook_calendar")

@@ -1,8 +1,8 @@
 import typing
 
-from helpers import edition
-from helpers.decorators import capture_response
-from helpers.registry import ServiceRegistry, register_job
+from helpers.core import edition
+from helpers.core.decorators import capture_response
+from helpers.core.registry import ServiceRegistry, register_job
 
 
 @register_job(module_name="status", summary="What Wony can do, how it is set up, and how to change it")
@@ -36,11 +36,11 @@ def system_status(
     if wanted in ("modules", "module", "status"):
         return _module_status()
     if wanted == "about":
-        from helpers import guide
+        from helpers.core import guide
 
         return guide.answer(query)
     if wanted in ("setup", "doctor", "diagnostics", "check"):
-        from helpers.cache import Cache
+        from helpers.core.cache import Cache
         from modules.doctor import run_doctor
 
         return run_doctor(voice_mode=bool(Cache.get_audio()))
@@ -58,7 +58,7 @@ def _manage_triggers_needs_confirm(args: typing.Dict[str, typing.Any]) -> bool:
     must not get to turn that on silently."""
     if str(args.get("action", "list")).strip().lower() != "on":
         return False
-    from helpers import confirm
+    from helpers.safety import confirm
     return confirm.after_untrusted(args)
 
 
@@ -76,7 +76,7 @@ def use_feature(feature: str) -> str:
     Returns:
         str: The tools now available.
     """
-    from helpers import toolset
+    from helpers.ai import toolset
 
     return toolset.load_feature(feature)
 
@@ -101,7 +101,7 @@ def manage_triggers(action: typing.Literal["list", "off", "on"] = "list", name: 
     Returns:
         str: What is being watched, or confirmation of the change.
     """
-    from helpers import triggers
+    from helpers.automation import triggers
 
     wanted = (action or "list").strip().lower()
 
@@ -128,7 +128,7 @@ def _watch_needs_confirm(args: typing.Dict[str, typing.Any]) -> bool:
     something Wony read, or on a page the user never named, needs a yes."""
     if str(args.get("action", "")).strip().lower() != "add":
         return False
-    from helpers import confirm
+    from helpers.safety import confirm
 
     if confirm.after_untrusted(args):
         return True
@@ -200,7 +200,8 @@ def watch_for(
     Returns:
         str: The watches, or confirmation of the change.
     """
-    from helpers import triggers, undo, watches
+    from helpers.automation import triggers, watches
+    from helpers.safety import undo
 
     wanted = (action or "list").strip().lower()
     if wanted == "list":
@@ -250,7 +251,7 @@ def _automation_needs_confirm(args: typing.Dict[str, typing.Any]) -> bool:
         return True
     if action in ("", "list"):
         return False
-    from helpers import turn_context
+    from helpers.safety import turn_context
 
     return turn_context.untrusted_read() or not turn_context.user_present()
 
@@ -259,7 +260,7 @@ def _automation_read_back(args: typing.Dict[str, typing.Any]) -> str:
     """The new automation in words: its condition and every call it will make."""
     if str(args.get("action", "")).strip().lower() != "add":
         return ""
-    from helpers import automations, watches
+    from helpers.automation import automations, watches
 
     try:
         do = automations.action_of(args.get("calls"), args.get("steps", ""), args.get("routine", ""))
@@ -345,7 +346,8 @@ def automation(
     Returns:
         str: The automations, or confirmation of the change.
     """
-    from helpers import automations, undo, watches
+    from helpers.automation import automations, watches
+    from helpers.safety import undo
 
     wanted = (action or "list").strip().lower()
     if wanted == "list":
@@ -405,13 +407,13 @@ def automation(
 
 
 def _trigger_list() -> str:
-    from helpers import triggers
+    from helpers.automation import triggers
 
     lines = ["Things I can watch for on my own:"]
     for trigger in triggers.all_triggers():
         state = "on" if triggers.is_on(trigger.name) else "off"
         lines.append(f"  - {trigger.name} ({state}): {trigger.watches}")
-    from helpers import watches
+    from helpers.automation import watches
 
     lines += [f"  - your watch: {watches.describe(w)}" for w in watches.telling()]
     if not triggers.enabled():

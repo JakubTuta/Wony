@@ -25,7 +25,7 @@ if ROOT not in sys.path:
 
 import psutil  # noqa: E402
 
-from helpers import instance  # noqa: E402
+from helpers.system import instance  # noqa: E402
 
 _SAMPLE_SECONDS = 5.0
 _MB = 1024 * 1024

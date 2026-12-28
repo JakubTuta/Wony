@@ -8,7 +8,7 @@ import os
 import tempfile
 import unittest
 
-from helpers import config_writer, edition
+from helpers.core import config_writer, edition
 from tests import panel_only, pc_only
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -131,7 +131,7 @@ class TestSettingsSurface(unittest.TestCase):
     file arbitrarily."""
 
     def setUp(self) -> None:
-        from helpers.config import Config
+        from helpers.core.config import Config
 
         Config.load()
         self.dir = tempfile.mkdtemp()
@@ -139,7 +139,7 @@ class TestSettingsSurface(unittest.TestCase):
         with io.open(self.path, "w", encoding="utf-8") as handle:
             handle.write(SAMPLE)
 
-        import helpers.settings as settings
+        import helpers.core.settings as settings
 
         self.settings = settings
         self._real_file = settings.CONFIG_FILE
@@ -147,14 +147,14 @@ class TestSettingsSurface(unittest.TestCase):
 
     def tearDown(self) -> None:
         self.settings.CONFIG_FILE = self._real_file
-        from helpers.config import Config
+        from helpers.core.config import Config
 
         Config.load()
 
     def test_an_emoji_saved_from_the_page_is_shown_again(self) -> None:
         """An emoji written as two escapes reads back as one, rather than failing the
         settings page."""
-        from helpers.config import Config
+        from helpers.core.config import Config
 
         self.settings.apply({"assistant.personality": "Soft and calm \U0001F380"})
         Config.load(self.path)  # apply() reloads the default file; read back the one it wrote
@@ -201,7 +201,7 @@ class TestSettingsSurface(unittest.TestCase):
         # A key that does not resolve reads back as its default no matter what was written, so the
         # control looks live and does nothing. Secret fields are excluded: their key is an environment
         # variable name, not a config.yaml path, and Config.get() rightly does not know it.
-        from helpers.config import Config
+        from helpers.core.config import Config
 
         missing = object()
         for _, fields in self.settings._all_sections():
@@ -281,7 +281,7 @@ class TestSecretFields(unittest.TestCase):
     config.yaml — apply() must route it there and never echo the value back."""
 
     def setUp(self) -> None:
-        import helpers.settings as settings
+        import helpers.core.settings as settings
 
         self.settings = settings
         self.dir = tempfile.mkdtemp()
@@ -323,7 +323,7 @@ class TestSurrogateEscapesInConfig(unittest.TestCase):
     lone surrogates."""
 
     def load(self, personality: str) -> str:
-        from helpers.config import Config
+        from helpers.core.config import Config
 
         folder = tempfile.mkdtemp()
         path = os.path.join(folder, "config.yaml")

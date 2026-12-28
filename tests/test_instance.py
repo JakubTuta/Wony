@@ -1,5 +1,5 @@
 """Two Wony processes would each restore every timer from wony.db and fire it, so
-the entry points claim a lock first (helpers/instance.py). It has to be refused
+the entry points claim a lock first (helpers/system/instance.py). It has to be refused
 across processes, and it has to be gone when Wony dies without cleaning up.
 """
 import ast
@@ -18,7 +18,7 @@ _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _HOLDER = """
 import os, sys, time
 sys.path.insert(0, sys.argv[1])
-from helpers import instance
+from helpers.system import instance
 instance._LOCK_FILE = sys.argv[2]
 assert instance.acquire()
 print(os.getpid(), flush=True)
@@ -28,7 +28,7 @@ time.sleep(60)
 
 class TestOnlyOneWony(unittest.TestCase):
     def setUp(self) -> None:
-        from helpers import instance
+        from helpers.system import instance
 
         self._tmp = tempfile.TemporaryDirectory()
         self.path = os.path.join(self._tmp.name, ".wony_lock")
@@ -37,13 +37,13 @@ class TestOnlyOneWony(unittest.TestCase):
         self.addCleanup(patcher.stop)
 
     def tearDown(self) -> None:
-        from helpers import instance
+        from helpers.system import instance
 
         instance.release()
         self._tmp.cleanup()
 
     def _someone_else_can_lock(self) -> bool:
-        from helpers import instance
+        from helpers.system import instance
 
         fd = os.open(self.path, os.O_RDWR | os.O_CREAT)
         try:
@@ -52,21 +52,21 @@ class TestOnlyOneWony(unittest.TestCase):
             os.close(fd)
 
     def test_the_first_claim_wins_and_a_second_is_refused(self) -> None:
-        from helpers import instance
+        from helpers.system import instance
 
         self.assertTrue(instance.acquire())
         self.assertFalse(self._someone_else_can_lock())
         self.assertEqual(instance.holder_pid(), os.getpid())
 
     def test_releasing_lets_the_next_one_in(self) -> None:
-        from helpers import instance
+        from helpers.system import instance
 
         instance.acquire()
         instance.release()
         self.assertTrue(self._someone_else_can_lock())
 
     def test_a_wony_that_is_killed_leaves_nothing_behind(self) -> None:
-        from helpers import instance
+        from helpers.system import instance
 
         holder = subprocess.Popen(
             [sys.executable, "-c", _HOLDER, _REPO_ROOT, self.path],
@@ -85,7 +85,7 @@ class TestOnlyOneWony(unittest.TestCase):
         self.assertTrue(instance.acquire())
 
     def test_a_refused_copy_says_who_is_running_and_how_to_stop_it(self) -> None:
-        from helpers import instance
+        from helpers.system import instance
 
         out = io.StringIO()
         with mock.patch.object(instance, "acquire", return_value=False), \

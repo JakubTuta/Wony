@@ -130,7 +130,7 @@ def install_screen(core, chosen):
     core.section("The touch panel")
 
     core.repo_on_path()
-    from helpers import screen
+    from helpers.panel import screen
 
     version = screen.debian_version()
     if version is None:

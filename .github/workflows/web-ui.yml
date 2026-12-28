@@ -1,7 +1,7 @@
 name: Web UI build
 
 # Publishes the built chat page so nobody installing Wony needs Node.js.
-# helpers/updates.py downloads wony-web-<tree hash of web/>.zip for a git
+# helpers/system/updates.py downloads wony-web-<tree hash of web/>.zip for a git
 # checkout, and wony-web-latest.zip for a ZIP copy.
 
 on:

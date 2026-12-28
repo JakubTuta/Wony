@@ -37,12 +37,12 @@ class _Response:
 class MapsTestCase(unittest.TestCase):
     def setUp(self) -> None:
         fresh_database(self.addCleanup)
-        from helpers.location import Place
+        from helpers.info.location import Place
 
         for target, value in (
-            ("helpers.location.here", Place(*_HERE, "", "windows")),
-            ("helpers.units.region_country", "PL"),
-            ("helpers.profile.Profile.get", None),
+            ("helpers.info.location.here", Place(*_HERE, "", "windows")),
+            ("helpers.info.units.region_country", "PL"),
+            ("helpers.memory.profile.Profile.get", None),
         ):
             patcher = mock.patch(target, return_value=value)
             patcher.start()
@@ -54,7 +54,7 @@ class TestOpenStreetMap(MapsTestCase):
         from modules import maps
 
         with mock.patch.dict(os.environ, {"GOOGLE_MAPS_API_KEY": ""}), \
-                mock.patch("helpers.osm.overpass", return_value=_OVERPASS_PHARMACIES) as overpass:
+                mock.patch("helpers.info.osm.overpass", return_value=_OVERPASS_PHARMACIES) as overpass:
             out = maps.find_places("pharmacy open late", limit=2)
         self.assertIn('"amenity"="pharmacy"', overpass.call_args[0][0])
         self.assertLess(out.index("Apteka Rynek"), out.index("Dr. Max"))
@@ -66,7 +66,7 @@ class TestOpenStreetMap(MapsTestCase):
         from modules import maps
 
         with mock.patch.dict(os.environ, {"GOOGLE_MAPS_API_KEY": ""}), \
-                mock.patch("helpers.osm.overpass", return_value=_OVERPASS_PHARMACIES):
+                mock.patch("helpers.info.osm.overpass", return_value=_OVERPASS_PHARMACIES):
             out = maps.find_places("pharmacy", open_now=True)
         self.assertIn("can't tell what is open", out)
 
@@ -74,8 +74,8 @@ class TestOpenStreetMap(MapsTestCase):
         from modules import maps
 
         with mock.patch.dict(os.environ, {"GOOGLE_MAPS_API_KEY": ""}), \
-                mock.patch("helpers.osm.geocode", return_value=[{"lat": "52.23", "lon": "21.01"}]), \
-                mock.patch("helpers.osm.route", return_value={"seconds": 12000.0, "meters": 296000.0}):
+                mock.patch("helpers.info.osm.geocode", return_value=[{"lat": "52.23", "lon": "21.01"}]), \
+                mock.patch("helpers.info.osm.route", return_value={"seconds": 12000.0, "meters": 296000.0}):
             car = maps.directions("Warsaw", mode="car")
             transit = maps.directions("Warsaw", mode="transit")
         self.assertIn("3 h 20 min", car)
@@ -90,7 +90,7 @@ class TestGoogle(MapsTestCase):
         from modules import maps
 
         with mock.patch.dict(os.environ, {"GOOGLE_MAPS_API_KEY": "k"}), \
-                mock.patch("helpers.net.post", return_value=_Response(_GOOGLE_PLACES)) as post:
+                mock.patch("helpers.core.net.post", return_value=_Response(_GOOGLE_PLACES)) as post:
             out = maps.find_places("pizza", open_now=True)
         body = post.call_args.kwargs["json"]
         self.assertTrue(body["openNow"])
@@ -102,20 +102,20 @@ class TestGoogle(MapsTestCase):
 
     def test_allowance_steps_down_then_hands_over_to_openstreetmap(self) -> None:
         """At 90% of a free tier Wony drops the costly fields, then Google."""
-        from helpers.memory_db import set_kv
+        from helpers.memory.memory_db import set_kv
         from modules import maps
 
         month = maps._month()
         set_kv(f"maps.billing.{month}.places.enterprise", "900")
         with mock.patch.dict(os.environ, {"GOOGLE_MAPS_API_KEY": "k"}), \
-                mock.patch("helpers.net.post", return_value=_Response(_GOOGLE_PLACES)) as post:
+                mock.patch("helpers.core.net.post", return_value=_Response(_GOOGLE_PLACES)) as post:
             maps.find_places("pizza")
         self.assertNotIn("places.rating", post.call_args.kwargs["headers"]["X-Goog-FieldMask"])
 
         set_kv(f"maps.billing.{month}.places.pro", "4500")
         with mock.patch.dict(os.environ, {"GOOGLE_MAPS_API_KEY": "k"}), \
-                mock.patch("helpers.net.post") as post, \
-                mock.patch("helpers.osm.overpass", return_value=_OVERPASS_PHARMACIES):
+                mock.patch("helpers.core.net.post") as post, \
+                mock.patch("helpers.info.osm.overpass", return_value=_OVERPASS_PHARMACIES):
             out = maps.find_places("pharmacy")
         post.assert_not_called()
         self.assertIn("allowance", out)
@@ -126,19 +126,19 @@ class TestGoogle(MapsTestCase):
 
         refused = _Response({"error": {"message": "API key not valid."}}, status=400)
         with mock.patch.dict(os.environ, {"GOOGLE_MAPS_API_KEY": "bad"}), \
-                mock.patch("helpers.net.post", return_value=refused), \
-                mock.patch("helpers.osm.overpass", return_value=_OVERPASS_PHARMACIES):
+                mock.patch("helpers.core.net.post", return_value=refused), \
+                mock.patch("helpers.info.osm.overpass", return_value=_OVERPASS_PHARMACIES):
             out = maps.find_places("pharmacy")
         self.assertIn("API key not valid", out)
         self.assertIn("Apteka Rynek", out)
 
     def test_driving_uses_traffic_and_counts_as_pro(self) -> None:
-        from helpers.memory_db import get_kv
+        from helpers.memory.memory_db import get_kv
         from modules import maps
 
         route = {"routes": [{"duration": "3700s", "distanceMeters": 52000, "description": "A4"}]}
         with mock.patch.dict(os.environ, {"GOOGLE_MAPS_API_KEY": "k"}), \
-                mock.patch("helpers.net.post", return_value=_Response(route)) as post:
+                mock.patch("helpers.core.net.post", return_value=_Response(route)) as post:
             out = maps.directions("Katowice", mode="car")
         self.assertEqual(post.call_args.kwargs["json"]["routingPreference"], "TRAFFIC_AWARE")
         self.assertIn("1 h 2 min", out)
@@ -151,8 +151,8 @@ class TestLocationOrder(unittest.TestCase):
     the internet guess is the last resort."""
 
     def _here(self, fix, home, internet):
-        from helpers import location
-        from helpers.location import Place
+        from helpers.info import location
+        from helpers.info.location import Place
 
         location._cache.clear()
         home_place = Place(1.0, 1.0, "Home St 1", "home") if home else None
@@ -165,7 +165,7 @@ class TestLocationOrder(unittest.TestCase):
         return place.source if place else None
 
     def test_order(self) -> None:
-        from helpers.location import Place
+        from helpers.info.location import Place
 
         precise = (Place(3.0, 3.0, "", "windows"), 30.0)
         coarse = (Place(3.0, 3.0, "", "windows"), 7000.0)

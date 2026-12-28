@@ -3,20 +3,20 @@ import sys
 import threading
 import typing
 
-from helpers import edition
-from helpers.cache import Cache
-from helpers.conversation import Conversation
-from helpers.decorators import capture_response, turn_is_quiet_success, turn_wants_one_message
-from helpers.events import session_cancel
-from helpers.jobs import BackgroundJobs
-from helpers.logger import logger
-from helpers.registry import ServiceRegistry, register_job
-from helpers.turn import run_turn
+from helpers.ai.turn import run_turn
+from helpers.core import edition
+from helpers.core.cache import Cache
+from helpers.core.decorators import capture_response, turn_is_quiet_success, turn_wants_one_message
+from helpers.core.events import session_cancel
+from helpers.core.jobs import BackgroundJobs
+from helpers.core.logger import logger
+from helpers.core.registry import ServiceRegistry, register_job
+from helpers.memory.conversation import Conversation
 
 # The panel has no microphone or speaker, and none of their packages.
 if edition.is_pc():
-    from helpers.audio import Audio
-    from helpers.recognizer import Recognizer
+    from helpers.voice.audio import Audio
+    from helpers.voice.recognizer import Recognizer
 
 
 # Say "one moment" if no narration has started by this point, so a slow tool
@@ -82,8 +82,8 @@ class Employer:
         the interruption is transcribed and branched: empty/resume-phrase → resume remaining
         text; stop phrase → end; real command → process as new turn.
         """
-        from helpers.cache import Cache
-        from helpers.config import Config
+        from helpers.core.cache import Cache
+        from helpers.core.config import Config
 
         audio = Cache.get_audio()
         cfg = Config.get("voice.conversation", {}) or {}
@@ -96,7 +96,7 @@ class Employer:
                 self.job_on_command(first_text)
             return
 
-        from helpers.audio import START_TIMEOUT_SECONDS
+        from helpers.voice.audio import START_TIMEOUT_SECONDS
 
         clarify_timeout = START_TIMEOUT_SECONDS
         follow_up_timeout = float(cfg.get("follow_up_timeout", 3.0))
@@ -127,7 +127,7 @@ class Employer:
 
             if barge_in_enabled:
                 interrupt_event = threading.Event()
-                from helpers.audio import BargeinListener
+                from helpers.voice.audio import BargeinListener
                 listener = BargeinListener(interrupt_event)
                 listener.start()
                 try:
@@ -209,7 +209,7 @@ class Employer:
                 else "unknown_command"
             )
             logger.log_function_call(function_name, user_input)
-            from helpers.turn_context import user_request
+            from helpers.safety.turn_context import user_request
 
             with user_request(user_input):
                 result = function()
@@ -234,7 +234,7 @@ class Employer:
         if audio:
             import queue as _queue
 
-            from helpers.audio import stream_text_to_speech
+            from helpers.voice.audio import stream_text_to_speech
 
             tts_queue = _queue.Queue()
 
@@ -246,7 +246,7 @@ class Employer:
                             return
                         yield item
 
-                from helpers.events import emit_state
+                from helpers.core.events import emit_state
                 emit_state("speaking")
                 try:
                     tts_result["value"] = stream_text_to_speech(_chunks(), interrupt_event)
@@ -272,7 +272,7 @@ class Employer:
                 sys.stdout.write(chunk)
                 sys.stdout.flush()
 
-        from helpers.events import emit_state
+        from helpers.core.events import emit_state
         emit_state("thinking")
 
         # A long tool call (web search, a slow API) can leave the user in
@@ -338,7 +338,7 @@ class Employer:
         wanted = (action or "list").strip().lower()
 
         if wanted in ("stop", "cancel", "stop all"):
-            from helpers import errands
+            from helpers.automation import errands
 
             # Errands first: their worker stopping alone would leave them to resume.
             ended = errands.stop_all()
@@ -368,7 +368,7 @@ class Employer:
         Returns:
             str: What was taken back, or that there is nothing to undo.
         """
-        from helpers import undo
+        from helpers.safety import undo
 
         return undo.undo()
 
@@ -420,7 +420,7 @@ class Employer:
         would skip the gate. Typed "exit" is the one exception — someone at the
         console typing it is the confirmation.
         """
-        from helpers import confirm
+        from helpers.safety import confirm
 
         normalized_input = user_input.lower().strip()
         confirms = ServiceRegistry.get_job_confirms()

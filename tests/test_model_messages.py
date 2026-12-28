@@ -25,7 +25,7 @@ def _reply():
 
 class TestRawRepliesReplay(unittest.TestCase):
     def test_the_thinking_block_goes_back_with_the_call(self) -> None:
-        from helpers import model
+        from helpers.ai import model
 
         calls = model._anthropic_tool_calls(_reply())
         self.assertEqual(calls[0]["name"], "weather")
@@ -58,7 +58,7 @@ class TestThinkingChoice(unittest.TestCase):
     def test_spoken_turns_ask_for_low_effort_typed_ones_think(self) -> None:
         """Haiku 5.5 thinks whenever `thinking` is left out, so a spoken turn
         that sent nothing paid for thinking before its first word."""
-        from helpers import model
+        from helpers.ai import model
 
         self.assertEqual(model._anthropic_options(True, think=False), {"output_config": {"effort": "low"}})
         self.assertEqual(model._anthropic_options(True, think=True), {"thinking": {"type": "adaptive"}})
@@ -66,7 +66,7 @@ class TestThinkingChoice(unittest.TestCase):
     def test_a_rate_limit_does_not_turn_thinking_on_for_good(self) -> None:
         """A passing error such as a 429 must not mark the model as unable to turn
         thinking off."""
-        from helpers import model
+        from helpers.ai import model
 
         class Rejected(Exception):
             def __init__(self, code: int, text: str) -> None:
@@ -81,7 +81,7 @@ class TestThinkingChoice(unittest.TestCase):
 
 class TestEarlyEndings(unittest.TestCase):
     def test_a_cut_off_reply_says_so_and_runs_no_half_written_call(self) -> None:
-        from helpers import model
+        from helpers.ai import model
 
         message = _message(
             "max_tokens",
@@ -94,7 +94,7 @@ class TestEarlyEndings(unittest.TestCase):
         )
 
     def test_a_refusal_with_no_text_still_gets_a_sentence(self) -> None:
-        from helpers import model
+        from helpers.ai import model
 
         self.assertEqual(model.get_text_from_response(_message("refusal")), "I can't help with that one.")
 
@@ -106,7 +106,7 @@ class TestOnlyARejectedSettingIsRetried(unittest.TestCase):
             self.status_code = status
 
     def _calls(self, error: Exception) -> int:
-        from helpers import model
+        from helpers.ai import model
 
         client = mock.Mock(spec=anthropic.Anthropic)
         client.messages = mock.Mock()
@@ -127,7 +127,7 @@ class TestOnlyARejectedSettingIsRetried(unittest.TestCase):
 
 class TestOllamaContext(unittest.TestCase):
     def test_the_window_fits_the_prompt_and_never_shrinks(self) -> None:
-        from helpers import model
+        from helpers.ai import model
 
         with mock.patch.object(model, "_ollama_context", model._OLLAMA_CONTEXT_STEPS[0]):
             small = [{"role": "user", "content": "hi"}]

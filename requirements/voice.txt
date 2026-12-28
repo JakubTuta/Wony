@@ -16,7 +16,7 @@ faster-whisper<2
 # VAD endpointing. Prebuilt wheels; import name is webrtcvad.
 webrtcvad-wheels<3
 
-# Default render endpoint ID (helpers/mic.py) — detects an output device change
+# Default render endpoint ID (helpers/voice/mic.py) — detects an output device change
 # without re-enumerating PortAudio.
 pycaw ; platform_system == "Windows"
 

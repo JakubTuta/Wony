@@ -9,7 +9,7 @@ class TestUnits(unittest.TestCase):
     no setting: a wrong guess here reads as Wony not knowing where it is."""
 
     def test_country_table(self) -> None:
-        from helpers.units import Units, for_country
+        from helpers.info.units import Units, for_country
 
         self.assertEqual(for_country("US"), Units(fahrenheit=True, miles=True))
         self.assertEqual(for_country("GB"), Units(fahrenheit=False, miles=True))
@@ -19,12 +19,12 @@ class TestUnits(unittest.TestCase):
     def test_preference_beats_region(self) -> None:
         from unittest import mock
 
-        from helpers import units, weather
+        from helpers.info import units, weather
 
         def situation(country: str, preference: typing.Optional[str]):
             return (
                 mock.patch.object(units, "region_country", return_value=country),
-                mock.patch("helpers.profile.Profile.get", return_value=preference),
+                mock.patch("helpers.memory.profile.Profile.get", return_value=preference),
             )
 
         region, fact = situation("PL", "I prefer Fahrenheit")
@@ -58,7 +58,7 @@ class TestWeatherForecast(unittest.TestCase):
     def _ask(self, *args: str) -> str:
         from unittest import mock
 
-        from helpers import weather
+        from helpers.info import weather
 
         with mock.patch.object(weather, "_coordinates", return_value=(35.6, 139.7)), \
                 mock.patch.object(weather, "_fetch", return_value=self.ANSWER), \
@@ -85,7 +85,7 @@ class TestWeatherForecast(unittest.TestCase):
     def test_an_unknown_place_is_said_so(self) -> None:
         from unittest import mock
 
-        from helpers import weather
+        from helpers.info import weather
 
         with mock.patch.object(weather, "_fetch", return_value={}):
             self.assertEqual(weather.report("Nowhere, at all"), "Error: I couldn't find a place called Nowhere, at all.")

@@ -37,7 +37,7 @@ class FakeGmailApi:
 
 class GmailQueryCase(unittest.TestCase):
     def setUp(self) -> None:
-        from helpers import accounts
+        from helpers.providers import accounts
 
         self.dir = tempfile.mkdtemp()
         for patch in (
@@ -55,10 +55,10 @@ class GmailQueryCase(unittest.TestCase):
 
         self.fake = FakeGmailApi()
         for patch in (
-            mock.patch("helpers.google_auth.service", return_value=self.fake.api),
-            mock.patch("helpers.config.Config.module_settings", return_value={"allow_write": True}),
-            mock.patch("helpers.config.Config.is_module_enabled", side_effect=lambda m: m == "gmail"),
-            mock.patch("helpers.cache.Cache.get_audio", return_value=False),
+            mock.patch("helpers.providers.google_auth.service", return_value=self.fake.api),
+            mock.patch("helpers.core.config.Config.module_settings", return_value={"allow_write": True}),
+            mock.patch("helpers.core.config.Config.is_module_enabled", side_effect=lambda m: m == "gmail"),
+            mock.patch("helpers.core.cache.Cache.get_audio", return_value=False),
         ):
             patch.start()
             self.addCleanup(patch.stop)
@@ -114,10 +114,10 @@ class TestViews(GmailQueryCase):
 class TestWatchers(GmailQueryCase):
 
     def test_mail_with_people_searches_every_folder_for_either_direction(self) -> None:
-        from helpers.people import recent_mail
+        from helpers.memory.people import recent_mail
 
         with mock.patch(
-            "helpers.registry.ServiceRegistry.get_service_instance",
+            "helpers.core.registry.ServiceRegistry.get_service_instance",
             side_effect=lambda name: self.gmail if name == "gmail" else None,
         ):
             recent_mail(["a@x.com", "b@x.com"], days=14, limit=2)

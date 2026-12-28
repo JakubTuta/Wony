@@ -44,14 +44,14 @@ def _docx(*paragraphs: str) -> bytes:
 
 class TestTextExtract(unittest.TestCase):
     def test_formats(self) -> None:
-        from helpers.text_extract import extract_bytes
+        from helpers.memory.text_extract import extract_bytes
 
         self.assertIn("Lease ends in May", extract_bytes(_PDF, "lease.pdf"))
         self.assertEqual(extract_bytes(_docx("Hello", "Tom &amp; Ana"), "notes.docx"), "Hello\nTom & Ana")
         self.assertEqual(extract_bytes(b"a,b\n1,2", "", "text/csv"), "a,b\n1,2")
 
     def test_binary_it_cannot_read_is_empty_not_noise(self) -> None:
-        from helpers.text_extract import extract_bytes
+        from helpers.memory.text_extract import extract_bytes
 
         self.assertEqual(extract_bytes(b"\x89PNG\r\n\x1a\n\x00\x00", "photo.png"), "")
         self.assertEqual(extract_bytes(b"not a zip", "broken.docx"), "")
@@ -80,9 +80,9 @@ class TestDrive(unittest.TestCase):
 
     def _with(self, api, allow_write=False):
         return (
-            mock.patch("helpers.google_auth.service", return_value=api),
-            mock.patch("helpers.accounts.Accounts.resolve", return_value="main"),
-            mock.patch("helpers.config.Config.module_settings", side_effect=lambda module: {"allow_write": allow_write}),
+            mock.patch("helpers.providers.google_auth.service", return_value=api),
+            mock.patch("helpers.providers.accounts.Accounts.resolve", return_value="main"),
+            mock.patch("helpers.core.config.Config.module_settings", side_effect=lambda module: {"allow_write": allow_write}),
         )
 
     def test_a_doc_is_read_through_markdown_export_and_fenced(self) -> None:
@@ -155,7 +155,7 @@ class TestDrive(unittest.TestCase):
 
 class TestBigDriveFiles(unittest.TestCase):
     def test_a_file_over_the_limit_is_called_too_big_not_a_scan(self) -> None:
-        from helpers.files_core import MAX_DOWNLOAD_BYTES, FileInfo, FilesCore
+        from helpers.providers.files_core import MAX_DOWNLOAD_BYTES, FileInfo, FilesCore
 
         core = FilesCore(mock.Mock(), "drive")
         big = FileInfo(id="1", name="video.mp4", mime="video/mp4", size=MAX_DOWNLOAD_BYTES + 1)

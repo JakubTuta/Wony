@@ -1,4 +1,4 @@
-"""Background errands (helpers/errands.py), driven by a scripted fake model."""
+"""Background errands (helpers/automation/errands.py), driven by a scripted fake model."""
 import ast
 import datetime
 import glob
@@ -9,13 +9,15 @@ import unittest
 from unittest import mock
 
 import modules  # noqa: F401  (registers the jobs)
-from helpers import approvals, errands, memory_db, private_numbers
-from helpers.conversation import Conversation
-from helpers.decorators import agent_lock, is_agent_active
-from helpers.paths import repo_path
-from helpers.registry import ServiceRegistry
-from helpers.turn import run_turn
-from helpers.untrusted import wrap
+from helpers.ai.turn import run_turn
+from helpers.automation import errands
+from helpers.core.decorators import agent_lock, is_agent_active
+from helpers.core.paths import repo_path
+from helpers.core.registry import ServiceRegistry
+from helpers.memory import memory_db
+from helpers.memory.conversation import Conversation
+from helpers.safety import approvals, private_numbers
+from helpers.safety.untrusted import wrap
 
 Calls = typing.List[typing.Tuple[str, typing.Dict[str, typing.Any]]]
 
@@ -84,13 +86,13 @@ class _Errands(unittest.TestCase):
                 "web_search": "web", "note": "notes", "power": "basics",
             }),
             mock.patch.dict(ServiceRegistry._job_confirms, {"send_email": True, "power": {"shutdown", "restart"}}),
-            mock.patch("helpers.model.send_agent_messages", model),
-            mock.patch("helpers.agent._extract_all_tool_calls", calls),
-            mock.patch("helpers.model.get_text_from_response", lambda r: r if isinstance(r, str) else ""),
-            mock.patch("helpers.bootstrap.get_ai_client", lambda: object()),
+            mock.patch("helpers.ai.model.send_agent_messages", model),
+            mock.patch("helpers.ai.agent._extract_all_tool_calls", calls),
+            mock.patch("helpers.ai.model.get_text_from_response", lambda r: r if isinstance(r, str) else ""),
+            mock.patch("helpers.system.bootstrap.get_ai_client", lambda: object()),
             mock.patch("modules.ai.build_agent_system_prompt", lambda request="": ["rules", "clock"]),
-            mock.patch("helpers.errands.kick"),
-            mock.patch("helpers.private_data.on", return_value=False),
+            mock.patch("helpers.automation.errands.kick"),
+            mock.patch("helpers.safety.private_data.on", return_value=False),
         ):
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -116,7 +118,7 @@ class _Errands(unittest.TestCase):
 class TestPermissions(_Errands):
 
     def test_every_job_is_on_exactly_one_side(self) -> None:
-        """A new job has to be put in READS, ASKS or NEVER (helpers/approvals.py)."""
+        """A new job has to be put in READS, ASKS or NEVER (helpers/safety/approvals.py)."""
         jobs = {"smarter_answer"}  # registered only once the user picks a service
         for path in glob.glob(os.path.join(repo_path("modules"), "*.py")):
             with open(path, encoding="utf-8") as source:
@@ -295,7 +297,7 @@ class TestAsking(_Errands):
             errands.answer(approval_id, True)
             return approval_id
 
-        with mock.patch("helpers.memory_db.add_approval", add_and_answer):
+        with mock.patch("helpers.memory.memory_db.add_approval", add_and_answer):
             self.assertEqual(self.run_errand(errand_id)["status"], "queued")
         self.script = ["Sent.", "Done."]
         self.assertEqual(self.run_errand(errand_id)["status"], "done")
@@ -310,7 +312,7 @@ class TestAsking(_Errands):
             return real(errand, data)
 
         self.script = ["1. send", [("send_email", {"to": "a@b.c"})]]
-        with mock.patch("helpers.memory_db.add_approval", stop_then_add):
+        with mock.patch("helpers.memory.memory_db.add_approval", stop_then_add):
             self.assertEqual(self.run_errand(errand_id)["status"], "stopped")
         self.assertEqual(errands.pending(), [])
         self.assertEqual(self.sent, [])
@@ -359,7 +361,7 @@ class TestAsking(_Errands):
     def test_with_mail_kept_from_the_ai_an_errand_does_not_get_it(self) -> None:
         errand_id = errands.start("Read my mail")
         self.script = ["1. read", [("find_emails", {})], "Couldn't.", "I may not read it."]
-        with mock.patch("helpers.private_data.on", return_value=True):
+        with mock.patch("helpers.safety.private_data.on", return_value=True):
             self.assertEqual(self.run_errand(errand_id)["status"], "done")
         self.assertNotIn("find_emails", self.requests[1]["tools"])
         self.assertIn("Unknown function", self.requests[2]["last"]["content"], "and naming it does not bring it back")
@@ -404,7 +406,7 @@ class TestOnTheWebPage(_Errands):
     def test_the_page_shows_the_question_and_its_buttons_answer_it(self) -> None:
         from fastapi.testclient import TestClient
 
-        from helpers.web_app import build_app
+        from helpers.web.web_app import build_app
 
         errand_id = self.asking_to_send()
         client = TestClient(build_app(), base_url="http://127.0.0.1:8123")

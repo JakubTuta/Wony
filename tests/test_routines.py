@@ -5,7 +5,7 @@ from tests import fresh_database
 
 
 def _confirm_applies(declared: object, action: str) -> bool:
-    from helpers import confirm
+    from helpers.safety import confirm
 
     return confirm._applies(declared, {"action": action})
 
@@ -25,7 +25,7 @@ class TestRoutines(unittest.TestCase):
 
         from modules import routines
 
-        with mock.patch("helpers.turn.run_turn") as run:
+        with mock.patch("helpers.ai.turn.run_turn") as run:
             answer = routines.routine(action="run", name="briefing")
         run.assert_not_called()
         self.assertIn("briefing", answer)
@@ -49,7 +49,7 @@ class TestRoutines(unittest.TestCase):
 
     def test_the_briefing_is_seeded_once_and_stays_deleted(self) -> None:
         """Seeding on every start would undo 'forget the briefing' silently."""
-        from helpers.memory_db import all_routines
+        from helpers.memory.memory_db import all_routines
         from modules import routines
 
         routines.routine(action="list")

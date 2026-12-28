@@ -1,6 +1,6 @@
 """A stand-in for Microsoft Graph: routes answered from a table, every call recorded.
 
-Patches helpers.net.request (where graph.call sends everything) and the token,
+Patches helpers.core.net.request (where graph.call sends everything) and the token,
 so no test needs the network or a sign-in.
 """
 import json as jsonlib
@@ -64,7 +64,7 @@ class GraphCase(unittest.TestCase):
     """A Microsoft account called "me" (me@outlook.com) and a FakeGraph."""
 
     def setUp(self) -> None:
-        from helpers import accounts
+        from helpers.providers import accounts
 
         self.dir = tempfile.mkdtemp()
         for patch in (
@@ -81,13 +81,13 @@ class GraphCase(unittest.TestCase):
         self.graph = FakeGraph()
         self.token = mock.Mock(return_value="tok")
         for patch in (
-            mock.patch("helpers.net.request", side_effect=self.graph),
-            mock.patch("helpers.net.put", side_effect=lambda url, **kw: self.graph("PUT", url, **kw)),
-            mock.patch("helpers.microsoft_auth.token", self.token),
-            mock.patch("helpers.config.Config.module_settings", side_effect=lambda m: {"allow_write": self.write}),
-            mock.patch("helpers.config.Config.get", side_effect=lambda key, default=None: self.write if key.endswith("allow_write") else default),
-            mock.patch("helpers.cache.Cache.get_audio", return_value=False),
-            mock.patch("helpers.private_data.covers", return_value=False),
+            mock.patch("helpers.core.net.request", side_effect=self.graph),
+            mock.patch("helpers.core.net.put", side_effect=lambda url, **kw: self.graph("PUT", url, **kw)),
+            mock.patch("helpers.providers.microsoft_auth.token", self.token),
+            mock.patch("helpers.core.config.Config.module_settings", side_effect=lambda m: {"allow_write": self.write}),
+            mock.patch("helpers.core.config.Config.get", side_effect=lambda key, default=None: self.write if key.endswith("allow_write") else default),
+            mock.patch("helpers.core.cache.Cache.get_audio", return_value=False),
+            mock.patch("helpers.safety.private_data.covers", return_value=False),
         ):
             patch.start()
             self.addCleanup(patch.stop)

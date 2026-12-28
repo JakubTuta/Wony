@@ -23,15 +23,15 @@ import typing
 
 import requests
 
-from helpers import edition, events, net
-from helpers.config import Config
-from helpers.decorators import capture_response
-from helpers.jobs import BackgroundJobs
-from helpers.logger import logger
-from helpers.memory_db import get_kv, set_kv
-from helpers.notify import notify
-from helpers.registry import ServiceRegistry, method_job, register_service
-from helpers.requirements import Requirement
+from helpers.automation.notify import notify
+from helpers.core import edition, events, net
+from helpers.core.config import Config
+from helpers.core.decorators import capture_response
+from helpers.core.jobs import BackgroundJobs
+from helpers.core.logger import logger
+from helpers.core.registry import ServiceRegistry, method_job, register_service
+from helpers.core.requirements import Requirement
+from helpers.memory.memory_db import get_kv, set_kv
 
 _TOKEN_ENV = "TELEGRAM_BOT_TOKEN"
 _JOB = "telegram"
@@ -128,7 +128,7 @@ class _Request(typing.NamedTuple):
     quoted: str = ""
     # What a voice note was heard as, echoed back so a misheard word shows.
     heard: str = ""
-    # Photos and documents that came with it (helpers/attachments.py).
+    # Photos and documents that came with it (helpers/ai/attachments.py).
     files: typing.Tuple[typing.Any, ...] = ()
 
 
@@ -281,7 +281,7 @@ class Telegram:
             return "Telegram isn't connected to your phone yet. Pair it under Settings → Telegram."
         text, file = (text or "").strip(), (file or "").strip()
         if not text and not file:
-            from helpers.conversation import Conversation
+            from helpers.memory.conversation import Conversation
 
             text = Conversation.last_said(skipping="send_to_phone")
             if not text:
@@ -597,7 +597,7 @@ class Telegram:
                 )
             return
 
-        from helpers import settings
+        from helpers.core import settings
 
         try:
             settings.apply({"modules.telegram.owner": chat_id})
@@ -628,9 +628,9 @@ class Telegram:
             self._answer(chat_id, message)
 
     def _answer(self, chat_id: str, message: typing.Dict[str, typing.Any]) -> None:
-        from helpers.conversation import Conversation, sanitize_calls
-        from helpers.turn import run_turn
-        from helpers.untrusted import truncate, wrap
+        from helpers.ai.turn import run_turn
+        from helpers.memory.conversation import Conversation, sanitize_calls
+        from helpers.safety.untrusted import truncate, wrap
 
         sent_at = float(message.get("date") or 0)
         if time.time() - sent_at > _STALE_SECONDS:
@@ -656,7 +656,7 @@ class Telegram:
 
         # The web page shows the exchange too. A forwarded message stays
         # fenced in the history the next turn reads.
-        from helpers import attachments
+        from helpers.ai import attachments
 
         recorded = request.text + attachments.tag([f.name for f in request.files])
         if request.quoted:
@@ -708,7 +708,7 @@ class Telegram:
     def _files(self, chat_id: str, message: typing.Dict[str, typing.Any]) -> typing.Optional[typing.Tuple[typing.Any, ...]]:
         """The photo or document sent with a message, downloaded: () when there is
         none, None once the sender has been told why it cannot be used."""
-        from helpers import attachments
+        from helpers.ai import attachments
 
         photo = (message.get("photo") or [None])[-1]  # the largest size is the last
         document = message.get("document")
@@ -738,7 +738,7 @@ class Telegram:
             self._send(chat_id, f"That voice note is too long. Keep it under {_MAX_VOICE_SECONDS // 60} minutes.")
             return None
         try:
-            from helpers.recognizer import transcribe_audio_bytes
+            from helpers.voice.recognizer import transcribe_audio_bytes
 
             info = self._call("getFile", file_id=voice["file_id"])
             text, warning = transcribe_audio_bytes(self._download(info["file_path"]), suffix=".ogg")

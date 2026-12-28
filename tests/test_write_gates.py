@@ -11,12 +11,12 @@ _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 class TestWriteGates(unittest.TestCase):
     def _modules(self):
-        from helpers import calendar_core, files_core, mail_core, tasks_core
+        from helpers.providers import calendar_core, files_core, mail_core, tasks_core
 
         return mail_core.MODULES + calendar_core.MODULES + tasks_core.MODULES + files_core.MODULES
 
     def test_every_provider_module_has_a_switch_that_ships_off(self) -> None:
-        from helpers.config import ModulesSettings
+        from helpers.core.config import ModulesSettings
 
         for module in self._modules():
             with self.subTest(module=module):
@@ -24,7 +24,7 @@ class TestWriteGates(unittest.TestCase):
                 self.assertIs(settings.allow_write, False)
 
     def test_every_switch_is_on_the_settings_page_for_its_module(self) -> None:
-        from helpers import settings
+        from helpers.core import settings
 
         fields = {f.key: f for _, section in settings._FIELDS for f in section}
         for module in self._modules():
@@ -34,7 +34,7 @@ class TestWriteGates(unittest.TestCase):
                 self.assertEqual(field.module, module)
 
     def test_every_provider_module_is_listed_as_a_module_with_a_file(self) -> None:
-        from helpers import settings
+        from helpers.core import settings
 
         offered = {key for key, _, _, _ in settings.MODULES}
         for module in self._modules():
@@ -43,7 +43,7 @@ class TestWriteGates(unittest.TestCase):
                 self.assertTrue(os.path.exists(os.path.join(_REPO_ROOT, "modules", f"{module}.py")))
 
     def test_each_microsoft_switch_decides_what_microsoft_is_asked_for(self) -> None:
-        from helpers import microsoft_auth
+        from helpers.providers import microsoft_auth
 
         for module, (_, extra, switch) in microsoft_auth._MODULE_SCOPES.items():
             with self.subTest(module=module):
@@ -57,7 +57,7 @@ class TestGmailWriteGate(unittest.TestCase):
         passes modules.gmail.allow_write."""
         import inspect
 
-        from helpers.mail_core import MailCore
+        from helpers.providers.mail_core import MailCore
 
         # Every provider's mail jobs run through this one core. Sending (a new
         # message, a reply, a forward) all end in _deliver.

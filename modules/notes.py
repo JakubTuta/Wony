@@ -8,9 +8,10 @@ up.
 
 import typing
 
-from helpers import memory_db, undo
-from helpers.decorators import capture_response
-from helpers.registry import register_job
+from helpers.core.decorators import capture_response
+from helpers.core.registry import register_job
+from helpers.memory import memory_db
+from helpers.safety import undo
 
 # The list an item goes on when the user did not name one. "notes" rather than
 # "shopping": whichever default is picked is the one people will fill by
@@ -30,7 +31,7 @@ def _normalize(list_name: str) -> str:
 @register_job(
     module_name="notes",
     summary="Keep shopping and todo lists",
-    # Adding and ticking off are undone with "undo" instead (helpers/undo.py):
+    # Adding and ticking off are undone with "undo" instead (helpers/safety/undo.py):
     # a list item is shown to the user, never followed as an instruction.
     confirms={"clear"},
 )

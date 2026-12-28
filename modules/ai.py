@@ -2,12 +2,12 @@ import typing
 
 import numpy as np
 
-import helpers.model as helpers_model
-from helpers import edition
-from helpers.conversation import Conversation
-from helpers.decorators import capture_response
-from helpers.model import anthropic, genai, genai_types, ollama
-from helpers.registry import register_job, simple_service
+import helpers.ai.model as helpers_model
+from helpers.ai.model import anthropic, genai, genai_types, ollama
+from helpers.core import edition
+from helpers.core.decorators import capture_response
+from helpers.core.registry import register_job, simple_service
+from helpers.memory.conversation import Conversation
 
 # Below this cosine similarity a stored turn or document passage is not about
 # the question (bge-small-en-v1.5 puts unrelated text at roughly 0.3-0.5). Left
@@ -23,8 +23,8 @@ _ANTHROPIC_MAX_RETRIES = 1
 
 def _persona() -> str:
     """Build persona preamble from config + persistent profile."""
-    from helpers.config import Config
-    from helpers.profile import Profile
+    from helpers.core.config import Config
+    from helpers.memory.profile import Profile
 
     name = Config.get("assistant.name", "Wony")
     owner = Config.get("assistant.owner_name", "User")
@@ -46,7 +46,7 @@ _MAX_WINDOW_TITLE_CHARS = 120
 
 def _foreground_window() -> str:
     """The active window's title, or "" when it is switched off or unreadable."""
-    from helpers.config import Config
+    from helpers.core.config import Config
 
     if not Config.get("modules.desktop.share_window_title", False):
         return ""
@@ -72,9 +72,10 @@ def build_agent_system_prompt(request: str = "") -> typing.List[str]:
     """
     import datetime
 
-    from helpers import private_data, toolset
-    from helpers.profile import Profile
-    from helpers.settings import capabilities
+    from helpers.ai import toolset
+    from helpers.core.settings import capabilities
+    from helpers.memory.profile import Profile
+    from helpers.safety import private_data
 
     ready = capabilities()["working"]
     working = {cap.key for cap in ready}
@@ -256,7 +257,7 @@ def _manage_documents_needs_confirm(args: typing.Dict[str, typing.Any]) -> bool:
         return True
     if wanted != "add":
         return False
-    from helpers import confirm
+    from helpers.safety import confirm
     return confirm.after_untrusted(args)
 
 
@@ -269,11 +270,11 @@ def _remember_needs_confirm(args: typing.Dict[str, typing.Any]) -> bool:
         return True
     if wanted != "save":
         return False
-    from helpers import confirm
+    from helpers.safety import confirm
     return confirm.after_untrusted(args)
 
 
-# The action the web page asks about before a button press (helpers/web_app.py):
+# The action the web page asks about before a button press (helpers/web/web_app.py):
 # correcting a fact there is the user's own words.
 _remember_needs_confirm.gate_words = ("forget",)  # type: ignore[attr-defined]
 
@@ -318,7 +319,7 @@ class AI:
         Returns:
             str: Confirmation that history was cleared.
         """
-        from helpers.memory_db import mark_chat_cleared
+        from helpers.memory.memory_db import mark_chat_cleared
 
         Conversation.clear()
         mark_chat_cleared()
@@ -346,7 +347,7 @@ class AI:
         """
         import re
 
-        from helpers.profile import Profile
+        from helpers.memory.profile import Profile
 
         wanted = (action or "save").strip().lower()
 
@@ -366,7 +367,7 @@ class AI:
                     Profile.set(key, before)
                 return ""
 
-            from helpers import undo
+            from helpers.safety import undo
 
             undo.push(f"remembering '{fact}'", revert)
             return f"Remembered ({key}): {fact}"
@@ -429,7 +430,7 @@ class AI:
         Returns:
             str: What was found, grouped by where it came from.
         """
-        from helpers.memory_db import recent_turns, turns_on_date
+        from helpers.memory.memory_db import recent_turns, turns_on_date
 
         count = max(1, int(limit or 5))
         where = (scope or "all").strip().lower()
@@ -443,7 +444,7 @@ class AI:
                 f"No meeting notes match '{query}'." if query else "Say what to look for in the meetings."
             )
         if where == "person":
-            from helpers import people
+            from helpers.memory import people
 
             return people.about(query)
 
@@ -480,7 +481,7 @@ class AI:
 
     @staticmethod
     def _conversation_matches(query: str, count: int) -> str:
-        from helpers.memory_db import search_turns
+        from helpers.memory.memory_db import search_turns
 
         semantic_lines = AI._semantic_matches(query, count)
         if semantic_lines:
@@ -493,11 +494,11 @@ class AI:
 
     @staticmethod
     def _meeting_matches(query: str, count: int) -> str:
-        from helpers.config import Config
+        from helpers.core.config import Config
 
         if not Config.is_module_enabled("meetings"):
             return ""
-        from helpers import meetings
+        from helpers.voice import meetings
 
         return meetings.search(query, count, min_score=_MIN_RECALL_SCORE)
 
@@ -508,8 +509,8 @@ class AI:
         quiet: return "" instead of a "nothing found" sentence, for the combined
         search where another store may still have the answer.
         """
-        from helpers.memory_db import all_facts_with_source
-        from helpers.profile import Profile
+        from helpers.memory.memory_db import all_facts_with_source
+        from helpers.memory.profile import Profile
 
         Profile.all()  # seeds from config on a fresh database
         rows = all_facts_with_source()
@@ -533,7 +534,7 @@ class AI:
     def _semantic_matches(query: str, count: int) -> str:
         """Meaning-based hits from the embedding store, or "" when it is unavailable
         or finds nothing — the caller then falls back to a keyword search."""
-        from helpers import semantic as _sem
+        from helpers.memory import semantic as _sem
 
         if not _sem.is_available():
             return ""
@@ -548,7 +549,7 @@ class AI:
 
         # The turns themselves, not the embedded text: they carry the date, and
         # "when did we talk about that" is half of what recall is asked.
-        from helpers.memory_db import turns_by_ids
+        from helpers.memory.memory_db import turns_by_ids
 
         turns = turns_by_ids([result["ref_id"] for result in results])
         if not turns:
@@ -557,10 +558,10 @@ class AI:
 
     @staticmethod
     def _render_turns(turns: typing.List[typing.Dict], header: str) -> str:
-        from helpers import turn_context
-        from helpers.private_data import strip
-        from helpers.private_numbers import hide
-        from helpers.untrusted import OPEN, truncate
+        from helpers.safety import turn_context
+        from helpers.safety.private_data import strip
+        from helpers.safety.private_numbers import hide
+        from helpers.safety.untrusted import OPEN, truncate
 
         lines = [f"{header} ({len(turns)} exchange(s)):"]
         for turn in turns:
@@ -602,7 +603,7 @@ class AI:
             """
             import os
 
-            from helpers import doc_folders, semantic as _sem
+            from helpers.memory import doc_folders, semantic as _sem
 
             wanted = (action or "list").strip().lower()
 
@@ -631,7 +632,7 @@ class AI:
                     return doc_folders.add(path)
                 if not os.path.isfile(path):
                     return f"Error: File not found: '{path}'"
-                from helpers.text_extract import extract_file
+                from helpers.memory.text_extract import extract_file
                 from modules.desktop import _is_wony_secret
 
                 if _is_wony_secret(path):
@@ -647,7 +648,7 @@ class AI:
                 )
 
             if wanted in ("forget", "remove", "delete"):
-                from helpers.memory_db import delete_embeddings_by_key_prefix
+                from helpers.memory.memory_db import delete_embeddings_by_key_prefix
 
                 forgotten = doc_folders.forget(path)
                 if forgotten:
@@ -669,8 +670,8 @@ class AI:
     def _refresh_documents() -> None:
         """Read again the indexed files that changed since, so a search answers
         from what they say now and not from the version first added."""
-        from helpers import doc_folders, semantic as _sem
-        from helpers.text_extract import extract_file
+        from helpers.memory import doc_folders, semantic as _sem
+        from helpers.memory.text_extract import extract_file
 
         doc_folders.sync()
         for path in _sem.changed_documents(doc_folders.indexed_files()):
@@ -679,7 +680,7 @@ class AI:
                 if text:
                     _sem.store_doc(path, text, block=True)
             except Exception as e:
-                from helpers.logger import logger
+                from helpers.core.logger import logger
 
                 logger.log_error(str(e), "ai.refresh_documents")
 
@@ -688,7 +689,7 @@ class AI:
         """Passages from indexed documents, named by the file they came from."""
         import os
 
-        from helpers import semantic as _sem
+        from helpers.memory import semantic as _sem
 
         if not query:
             return "" if quiet else "Error: No query provided."
@@ -705,7 +706,7 @@ class AI:
                 "Add files with manage_documents."
             )
 
-        from helpers.untrusted import wrap
+        from helpers.safety.untrusted import wrap
 
         blocks = []
         for r in results:
@@ -815,7 +816,7 @@ def smarter_service() -> str:
     """The service the user chose for harder questions, when its key is saved;
     otherwise "" — and then `smarter_answer` does not exist at all, so the model
     never offers what cannot be done."""
-    from helpers.config import Config
+    from helpers.core.config import Config
 
     chosen = str(Config.get("ai.smarter_answers", "") or "")
     return chosen if chosen in helpers_model.smarter_services() else ""
@@ -836,9 +837,9 @@ def smarter_answer(question: str = "") -> str:
     Returns:
         str: SERVICE's answer, which is shown to the user as it is.
     """
-    from helpers import private_data, private_numbers
-    from helpers.config import Config
-    from helpers.untrusted import wrap
+    from helpers.core.config import Config
+    from helpers.safety import private_data, private_numbers
+    from helpers.safety.untrusted import wrap
 
     service = smarter_service()
     if not service:
@@ -865,7 +866,7 @@ def smarter_answer(question: str = "") -> str:
             service, _SMARTER_SYSTEM.format(name=Config.get("assistant.name", "Wony")), prompt
         )
     except Exception as e:
-        from helpers.errors import classify_api_error
+        from helpers.ai.errors import classify_api_error
 
         known = classify_api_error(e)
         return f"{name} couldn't answer: {known[0] if known else e}"

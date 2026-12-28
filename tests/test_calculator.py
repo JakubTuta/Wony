@@ -3,7 +3,7 @@ what it was handed."""
 import sys
 import unittest
 
-from helpers import edition
+from helpers.core import edition
 
 try:
     import pint  # noqa: F401
@@ -14,7 +14,7 @@ except ImportError:
 
 class TestSums(unittest.TestCase):
     def test_sums_are_exact_with_percentages_and_functions(self) -> None:
-        from helpers.calculator import evaluate
+        from helpers.info.calculator import evaluate
 
         self.assertEqual(evaluate("(12.5 * 3) + 8"), 45.5)
         self.assertEqual(evaluate("2 ** 100"), 1267650600228229401496703205376)
@@ -28,7 +28,7 @@ class TestSums(unittest.TestCase):
 
     def test_what_is_not_a_sum_or_is_too_big_is_refused_not_run(self) -> None:
         # Whatever a page or an email puts in a sum must never reach eval.
-        from helpers.calculator import evaluate
+        from helpers.info.calculator import evaluate
 
         for hostile in ("__import__('os').system('calc')", "open('x').read()", "().__class__", "[1][0]", "1 if 1 else 2", "lambda: 1"):
             with self.subTest(expression=hostile):
@@ -44,7 +44,7 @@ class TestSums(unittest.TestCase):
 @unittest.skipUnless(_HAVE_PINT, "pint is not installed")
 class TestConversions(unittest.TestCase):
     def test_units_convert_and_what_cannot_be_says_so(self) -> None:
-        from helpers.calculator import answer
+        from helpers.info.calculator import answer
 
         self.assertEqual(answer("5 miles to km"), "5 miles = 8.04672 km")
         self.assertEqual(answer("2 litres in ml"), "2 litres = 2000 ml")
@@ -71,7 +71,7 @@ class TestTheJob(unittest.TestCase):
     def test_without_pint_sums_still_work_and_units_say_what_to_do(self) -> None:
         from unittest import mock
 
-        from helpers import calculator
+        from helpers.info import calculator
         from modules.basics import calculate
 
         with mock.patch.dict(sys.modules, {"pint": None}):

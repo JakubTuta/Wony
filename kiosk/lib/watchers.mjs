@@ -1,4 +1,4 @@
-// What the user calls each watcher in helpers/triggers.py; the ids are internal.
+// What the user calls each watcher in helpers/automation/triggers.py; the ids are internal.
 const LABELS = {
     too_hot: "device running hot",
     disk_low: "disk nearly full",

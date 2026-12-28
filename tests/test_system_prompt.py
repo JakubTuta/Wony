@@ -7,17 +7,17 @@ class TestSystemPromptCapabilityClaims(unittest.TestCase):
         """The prompt claims Gmail and Calendar access only when they are on."""
         from unittest import mock
 
-        from helpers.settings import Capability
+        from helpers.core.settings import Capability
         from modules.ai import build_agent_system_prompt
 
         both = {"working": [Capability("gmail", "", "", ""), Capability("calendar", "", "", "")], "available": []}
         neither = {"working": [], "available": []}
 
-        with mock.patch("helpers.settings.capabilities", return_value=both):
+        with mock.patch("helpers.core.settings.capabilities", return_value=both):
             stable, _ = build_agent_system_prompt()
         self.assertIn("DO have access", stable)
 
-        with mock.patch("helpers.settings.capabilities", return_value=neither):
+        with mock.patch("helpers.core.settings.capabilities", return_value=neither):
             stable, _ = build_agent_system_prompt()
         self.assertNotIn("DO have access", stable)
 
@@ -26,12 +26,12 @@ class TestSystemPromptNamesWhatWorks(unittest.TestCase):
     def test_only_working_features_are_named(self) -> None:
         from unittest import mock
 
-        from helpers.settings import Capability
+        from helpers.core.settings import Capability
         from modules.ai import build_agent_system_prompt
 
         on = {"working": [Capability("outlook", "Outlook mail", "", ""),
                           Capability("todo", "Microsoft To Do", "", "")], "available": []}
-        with mock.patch("helpers.settings.capabilities", return_value=on):
+        with mock.patch("helpers.core.settings.capabilities", return_value=on):
             stable, _ = build_agent_system_prompt()
 
         self.assertIn("tools for Outlook mail, Microsoft To Do, persistent memory", stable)
@@ -46,7 +46,7 @@ class TestWindowTitleContext(unittest.TestCase):
         must also never be able to fail a turn."""
         from unittest import mock
 
-        from helpers.config import Config
+        from helpers.core.config import Config
         from modules import ai
 
         self.assertFalse(Config.get("modules.desktop.share_window_title", False))

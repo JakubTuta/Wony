@@ -8,14 +8,14 @@ import os
 import unittest
 from unittest import mock
 
-from helpers import edition
+from helpers.core import edition
 from tests import panel_only, patched_config
 from tests.test_accounts import AccountsTestCase
 
 
 class TestScopes(unittest.TestCase):
     def _wanted(self, modules, switches=None):
-        from helpers.microsoft_auth import scopes_wanted
+        from helpers.providers.microsoft_auth import scopes_wanted
 
         on, get = patched_config(modules, switches)
         with on, get:
@@ -38,7 +38,7 @@ class TestScopes(unittest.TestCase):
         self.assertFalse(scopes & {"openid", "profile", "offline_access", "email"})
 
     def test_a_write_scope_covers_the_read_one(self) -> None:
-        from helpers.microsoft_auth import _missing
+        from helpers.providers.microsoft_auth import _missing
 
         self.assertEqual(_missing(["Files.Read", "User.Read"], ["Files.ReadWrite", "User.Read"]), [])
         self.assertEqual(_missing(["Files.ReadWrite"], ["Files.Read"]), ["Files.ReadWrite"])
@@ -47,8 +47,8 @@ class TestScopes(unittest.TestCase):
 class AuthCase(AccountsTestCase):
     def setUp(self) -> None:
         super().setUp()
-        from helpers import microsoft_auth
-        from helpers.accounts import Accounts
+        from helpers.providers import microsoft_auth
+        from helpers.providers.accounts import Accounts
 
         Accounts.add_account("me", "microsoft")
         self.auth = microsoft_auth
@@ -72,7 +72,7 @@ class AuthCase(AccountsTestCase):
 
 class TestNoSurpriseBrowser(AuthCase):
     def test_background_code_never_opens_consent(self) -> None:
-        from helpers.accounts import SignInNeeded
+        from helpers.providers.accounts import SignInNeeded
 
         with mock.patch("msal.PublicClientApplication") as msal_app:
             with self.assertRaises(SignInNeeded) as raised:
@@ -81,8 +81,8 @@ class TestNoSurpriseBrowser(AuthCase):
         self.assertIn("authorize me", str(raised.exception))
 
     def test_a_chat_from_a_phone_is_told_to_come_to_the_pc(self) -> None:
-        from helpers.accounts import SignInNeeded
-        from helpers.turn_context import user_request
+        from helpers.providers.accounts import SignInNeeded
+        from helpers.safety.turn_context import user_request
 
         with user_request("check my mail", at_machine=False), mock.patch("msal.PublicClientApplication") as msal_app:
             with self.assertRaises(SignInNeeded) as raised:
@@ -91,8 +91,8 @@ class TestNoSurpriseBrowser(AuthCase):
         self.assertIn(edition.pick("at your PC", "at Wony's screen"), str(raised.exception))
 
     def test_a_user_request_may_open_it_and_what_comes_back_is_kept(self) -> None:
-        from helpers.accounts import Accounts
-        from helpers.turn_context import user_request
+        from helpers.providers.accounts import Accounts
+        from helpers.safety.turn_context import user_request
 
         app, cache = self._app()
         app.acquire_token_interactive.return_value = {
@@ -114,8 +114,8 @@ class TestNoSurpriseBrowser(AuthCase):
 
     @panel_only
     def test_a_chat_from_a_phone_is_told_to_come_to_the_screen(self) -> None:
-        from helpers.accounts import SignInNeeded
-        from helpers.turn_context import user_request
+        from helpers.providers.accounts import SignInNeeded
+        from helpers.safety.turn_context import user_request
 
         with user_request("check my mail", at_machine=False), mock.patch("msal.PublicClientApplication") as msal_app:
             with self.assertRaises(SignInNeeded) as raised:
@@ -126,7 +126,7 @@ class TestNoSurpriseBrowser(AuthCase):
 
 class TestExpiredSignIn(AuthCase):
     def test_an_expired_sign_in_is_announced_once(self) -> None:
-        from helpers.accounts import Accounts, SignInNeeded
+        from helpers.providers.accounts import Accounts, SignInNeeded
 
         path = Accounts.record("me")["token"]
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -135,7 +135,7 @@ class TestExpiredSignIn(AuthCase):
         app, cache = self._app(accounts=[{"username": "me@outlook.com"}])
         app.acquire_token_silent_with_error.return_value = {"error": "invalid_grant"}
         with mock.patch.object(self.auth, "_app", return_value=(app, cache)), \
-                mock.patch.object(self.auth, "_save_cache"), mock.patch("helpers.notify.notify") as notify:
+                mock.patch.object(self.auth, "_save_cache"), mock.patch("helpers.automation.notify.notify") as notify:
             for _ in range(3):
                 with self.assertRaises(SignInNeeded):
                     self.auth.token("me")
@@ -147,7 +147,7 @@ class TestExpiredSignIn(AuthCase):
 class TestTokenFile(AuthCase):
 
     def test_signing_out_deletes_the_file(self) -> None:
-        from helpers.accounts import Accounts
+        from helpers.providers.accounts import Accounts
 
         path = Accounts.record("me")["token"]
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -156,7 +156,7 @@ class TestTokenFile(AuthCase):
         self.assertFalse(os.path.exists(path))
 
     def test_the_accounts_page_never_prompts_and_notices_a_missing_permission(self) -> None:
-        from helpers.accounts import Accounts
+        from helpers.providers.accounts import Accounts
 
         self.assertTrue(self.auth.status("me")["needs_sign_in"])
         path = Accounts.record("me")["token"]
@@ -170,14 +170,14 @@ class TestTokenFile(AuthCase):
 
 class TestAvailability(unittest.TestCase):
     def test_a_missing_app_id_is_said_with_what_to_do(self) -> None:
-        from helpers import microsoft_auth
+        from helpers.providers import microsoft_auth
 
         on, get = patched_config({"outlook"})
         with on, get, mock.patch.object(microsoft_auth, "client_id", return_value=""):
             self.assertIn("MICROSOFT_CLIENT_ID", microsoft_auth.unavailable())
 
     def test_the_env_var_overrides_the_shipped_id(self) -> None:
-        from helpers import microsoft_auth
+        from helpers.providers import microsoft_auth
 
         with mock.patch.dict(os.environ, {"MICROSOFT_CLIENT_ID": " company-id "}):
             self.assertEqual(microsoft_auth.client_id(), "company-id")

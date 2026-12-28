@@ -1,14 +1,14 @@
 """Microsoft To Do: real to-dos with due dates, in a Microsoft account. Quick
-shopping lists stay in `notes`. The logic is helpers/tasks_core.py, shared with
+shopping lists stay in `notes`. The logic is helpers/providers/tasks_core.py, shared with
 Google Tasks.
 """
 import typing
 
-from helpers.decorators import capture_response
-from helpers.registry import method_job, register_service
-from helpers.requirements import Requirement
-from helpers.tasks_core import TasksCore
-from helpers.tasks_microsoft import GraphTasks
+from helpers.core.decorators import capture_response
+from helpers.core.registry import method_job, register_service
+from helpers.core.requirements import Requirement
+from helpers.providers.tasks_core import TasksCore
+from helpers.providers.tasks_microsoft import GraphTasks
 
 
 @register_service(

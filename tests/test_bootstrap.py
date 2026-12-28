@@ -15,12 +15,12 @@ class TestNoAiKeyStartup(unittest.TestCase):
     def test_get_ai_client_picks_up_a_key_added_after_the_first_failed_attempt(self) -> None:
         from unittest import mock
 
-        from helpers.bootstrap import get_ai_client
+        from helpers.system.bootstrap import get_ai_client
 
         fake_client = object()
         attempts = iter([None, mock.Mock(client=fake_client)])
-        with mock.patch("helpers.registry.ServiceRegistry.get_service_instance", side_effect=lambda name: next(attempts)), \
-                mock.patch("helpers.registry.ServiceRegistry.reinitialize_module"):
+        with mock.patch("helpers.core.registry.ServiceRegistry.get_service_instance", side_effect=lambda name: next(attempts)), \
+                mock.patch("helpers.core.registry.ServiceRegistry.reinitialize_module"):
             self.assertIs(get_ai_client(), fake_client)
 
     def test_the_employer_builds_without_an_ai_key(self) -> None:
@@ -29,12 +29,12 @@ class TestNoAiKeyStartup(unittest.TestCase):
 
         from modules.employer import Employer
 
-        with mock.patch("helpers.model.get_model", return_value=None):
+        with mock.patch("helpers.ai.model.get_model", return_value=None):
             Employer()
 
     def test_a_missing_ai_service_reads_as_a_setup_nudge_not_an_error(self) -> None:
-        from helpers.bootstrap import BootstrapError
-        from helpers.turn import describe_failure
+        from helpers.ai.turn import describe_failure
+        from helpers.system.bootstrap import BootstrapError
 
         message = describe_failure(BootstrapError("No AI service is set up yet."))
         self.assertNotIn("Something went wrong", message)
@@ -44,10 +44,10 @@ class TestNoAiKeyStartup(unittest.TestCase):
     def test_get_ai_client_retries_before_giving_up(self) -> None:
         from unittest import mock
 
-        from helpers.bootstrap import get_ai_client
+        from helpers.system.bootstrap import get_ai_client
 
-        with mock.patch("helpers.registry.ServiceRegistry.get_service_instance", return_value=None), \
-                mock.patch("helpers.registry.ServiceRegistry.reinitialize_module") as retry, \
+        with mock.patch("helpers.core.registry.ServiceRegistry.get_service_instance", return_value=None), \
+                mock.patch("helpers.core.registry.ServiceRegistry.reinitialize_module") as retry, \
                 mock.patch("dotenv.load_dotenv") as reload_env:
             with self.assertRaises(Exception) as ctx:
                 get_ai_client()
@@ -58,17 +58,17 @@ class TestNoAiKeyStartup(unittest.TestCase):
     def test_the_screen_is_told_once_not_on_every_restart(self) -> None:
         from unittest import mock
 
-        from helpers import bootstrap
+        from helpers.system import bootstrap
 
-        with mock.patch("helpers.memory_db.all_notifications", return_value=[]), \
-                mock.patch("helpers.notify.notify") as notify:
+        with mock.patch("helpers.memory.memory_db.all_notifications", return_value=[]), \
+                mock.patch("helpers.automation.notify.notify") as notify:
             bootstrap._announce_missing_ai()
         notify.assert_called_once()
         self.assertEqual(notify.call_args.args[0], bootstrap.NO_AI_MESSAGE)
 
         unread = [{"text": bootstrap.NO_AI_MESSAGE}]
-        with mock.patch("helpers.memory_db.all_notifications", return_value=unread), \
-                mock.patch("helpers.notify.notify") as notify:
+        with mock.patch("helpers.memory.memory_db.all_notifications", return_value=unread), \
+                mock.patch("helpers.automation.notify.notify") as notify:
             bootstrap._announce_missing_ai()
         notify.assert_not_called()
 
@@ -79,9 +79,9 @@ class TestOnlyTheChosenServiceLoads(unittest.TestCase):
 
         code = (
             "import sys\n"
-            "from helpers.config import Config\n"
+            "from helpers.core.config import Config\n"
             "Config.load('config.example.yaml')\n"
-            "import modules, helpers.agent, helpers.turn, helpers.web_app\n"
+            "import modules, helpers.ai.agent, helpers.ai.turn, helpers.web.web_app\n"
             "print([m for m in ('anthropic', 'google.genai', 'ollama') if m in sys.modules])\n"
         )
         done = subprocess.run([sys.executable, "-c", code], cwd=_REPO_ROOT, capture_output=True,

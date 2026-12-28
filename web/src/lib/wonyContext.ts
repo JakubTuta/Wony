@@ -24,7 +24,7 @@ export interface ChatMessage {
   /** callIndex -> what the user did with that call's inline confirm card. */
   callOutcomes?: Record<number, 'confirmed' | 'cancelled'>;
   /** Loaded from chat history on page load — its confirmation window (5 min,
-   * see helpers/confirm.py) has long since expired, so it renders inert. */
+   * see helpers/safety/confirm.py) has long since expired, so it renders inert. */
   fromHistory?: boolean;
 }
 

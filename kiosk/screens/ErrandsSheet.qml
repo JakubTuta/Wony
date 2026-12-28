@@ -3,7 +3,7 @@ import "../theme"
 import "../state"
 import "../components"
 
-// Long jobs running in the background (helpers/errands.py): how far each is,
+// Long jobs running in the background (helpers/automation/errands.py): how far each is,
 // what it asks before changing anything, and what it found.
 BottomSheet {
     id: root

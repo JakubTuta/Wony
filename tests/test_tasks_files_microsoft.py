@@ -23,7 +23,7 @@ class TodoCase(GraphCase):
             {"id": "t2", "title": "Buy a present"}]})
         self.graph.on("GET", "/me/todo/lists/L2/tasks", {"value": [{"id": "t3", "title": "Renew licence"}]})
         self.graph.on("GET", "/me/todo/lists", _LISTS)
-        patcher = mock.patch("helpers.undo.push")
+        patcher = mock.patch("helpers.safety.undo.push")
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -49,12 +49,12 @@ class TestTodo(TodoCase):
     def test_a_day_written_comes_back_as_the_same_day(self) -> None:
         from datetime import date
 
-        from helpers.tasks_microsoft import _due, _due_entry
+        from helpers.providers.tasks_microsoft import _due, _due_entry
 
         self.assertEqual(_due({"dueDateTime": _due_entry(date(2026, 12, 24))}), date(2026, 12, 24))
 
     def test_ticking_off_then_undoing_reopens_it(self) -> None:
-        from helpers import undo
+        from helpers.safety import undo
 
         self.graph.on("PATCH", "/me/todo/lists/L1/tasks/t1", {})
         self.assertTrue(self.todo.manage_todo("done", query="passport").startswith("Ticked off"))

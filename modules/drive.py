@@ -1,16 +1,16 @@
 """Google Drive: find files, read them, and — when "Change my Drive files" is
-on — create and edit Google Docs and Sheets. The logic is helpers/files_core.py,
-shared with OneDrive; what talks to Google is helpers/files_google.py.
+on — create and edit Google Docs and Sheets. The logic is helpers/providers/files_core.py,
+shared with OneDrive; what talks to Google is helpers/providers/files_google.py.
 """
 import typing
 
-from helpers import edition
-from helpers.accounts import CREDENTIALS_FILE, GOOGLE_SETUP_HINT
-from helpers.decorators import capture_response
-from helpers.files_core import FilesCore
-from helpers.files_google import GoogleFiles
-from helpers.registry import method_job, register_service
-from helpers.requirements import Requirement
+from helpers.core import edition
+from helpers.core.decorators import capture_response
+from helpers.core.registry import method_job, register_service
+from helpers.core.requirements import Requirement
+from helpers.providers.accounts import CREDENTIALS_FILE, GOOGLE_SETUP_HINT
+from helpers.providers.files_core import FilesCore
+from helpers.providers.files_google import GoogleFiles
 
 
 @register_service(

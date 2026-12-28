@@ -14,7 +14,7 @@ class TestStartupCrash(unittest.TestCase):
             with (
                 mock.patch.object(tray_app, "_run_tray", side_effect=ValueError("bad config line 3")),
                 mock.patch.object(tray_app, "_message_box") as box,
-                mock.patch("helpers.paths.repo_path", return_value=log),
+                mock.patch("helpers.core.paths.repo_path", return_value=log),
             ):
                 with self.assertRaises(ValueError):
                     tray_app.run_tray()

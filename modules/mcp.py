@@ -7,9 +7,9 @@ registered/unregistered in ServiceRegistry dynamically without a restart.
 import json
 import typing
 
-from helpers.decorators import capture_response
-from helpers.registry import register_job
-from helpers.requirements import Requirement
+from helpers.core.decorators import capture_response
+from helpers.core.registry import register_job
+from helpers.core.requirements import Requirement
 
 _MCP_REQUIREMENT = Requirement(
     pip_modules=["mcp"],
@@ -18,7 +18,7 @@ _MCP_REQUIREMENT = Requirement(
 
 
 def _client():
-    from helpers import mcp_client
+    from helpers.ai import mcp_client
 
     return mcp_client
 
@@ -32,7 +32,7 @@ def _tool_summary(name: str) -> str:
 def _connect(record: typing.Dict) -> str:
     """Connect a server and say how it went. A remote server that wants the user
     to sign in opens their browser, and finishes in the background."""
-    from helpers.mcp_oauth import SignInRequired
+    from helpers.ai.mcp_oauth import SignInRequired
 
     name = record["name"]
     try:
@@ -45,8 +45,8 @@ def _connect(record: typing.Dict) -> str:
 
 
 def _start_sign_in(record: typing.Dict) -> str:
-    from helpers.jobs import BackgroundJobs
-    from helpers.notify import notify
+    from helpers.automation.notify import notify
+    from helpers.core.jobs import BackgroundJobs
 
     name = record["name"]
 
@@ -65,7 +65,7 @@ def _start_sign_in(record: typing.Dict) -> str:
 
 
 def _install_allowed() -> bool:
-    from helpers.config import Config
+    from helpers.core.config import Config
 
     return bool(Config.module_settings("mcp").get("allow_install", False))
 
@@ -90,7 +90,7 @@ def _install_refusal(action: str, what: str) -> str:
     that changes something outside Wony. Echoing the command back means the
     answer is still useful: the user can read it and run it themselves.
     """
-    from helpers.settings import where
+    from helpers.core.settings import where
 
     return (
         f"MCP server '{action}' is switched off — it would have started: {what}\n"
@@ -143,7 +143,7 @@ def manage_mcp_server(
     Returns:
         str: Confirmation of what changed, or the reason it could not be done.
     """
-    from helpers.memory_db import delete_mcp_server, get_mcp_server, upsert_mcp_server
+    from helpers.memory.memory_db import delete_mcp_server, get_mcp_server, upsert_mcp_server
 
     wanted = (action or "list").strip().lower()
     if wanted == "list":
@@ -241,7 +241,7 @@ def manage_mcp_server(
 
 
 def _server_list() -> str:
-    from helpers.memory_db import all_mcp_servers
+    from helpers.memory.memory_db import all_mcp_servers
 
     records = all_mcp_servers()
     if not records:

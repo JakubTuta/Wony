@@ -11,8 +11,8 @@ user, never from something Wony read: `add` and `remove` confirm.
 
 import typing
 
-from helpers.decorators import capture_response
-from helpers.registry import register_job
+from helpers.core.decorators import capture_response
+from helpers.core.registry import register_job
 
 # The briefing that used to be a hardcoded `greeting` job. Seeded once, then it
 # belongs to the user: it is a row like any other, and "add my shopping list to
@@ -39,7 +39,7 @@ def _seed() -> None:
     Only when absent: a user who deleted the briefing on purpose must not get it
     back on the next restart.
     """
-    from helpers.memory_db import get_kv, save_routine, set_kv
+    from helpers.memory.memory_db import get_kv, save_routine, set_kv
 
     if get_kv("routines_seeded") == "1":
         return
@@ -78,7 +78,7 @@ def routine(
     Returns:
         str: The steps to carry out, the list of routines, or confirmation of a change.
     """
-    from helpers.memory_db import delete_routine
+    from helpers.memory.memory_db import delete_routine
 
     _seed()
     wanted = (action or "run").strip().lower()
@@ -118,7 +118,7 @@ def carries_steps(result: str) -> bool:
 def instructions(name: str) -> typing.Optional[str]:
     """The routine's steps as an instruction for the model, or None if there is
     no such routine. A timer runs a routine by handing this to a turn of its own."""
-    from helpers.memory_db import get_routine
+    from helpers.memory.memory_db import get_routine
 
     _seed()
     key = _normalize(name)
@@ -136,7 +136,7 @@ def instructions(name: str) -> typing.Optional[str]:
 
 
 def _add(key: str, raw_name: str, steps: str) -> str:
-    from helpers.memory_db import get_routine, save_routine
+    from helpers.memory.memory_db import get_routine, save_routine
 
     if not key:
         return "Error: what should the routine be called?"
@@ -155,7 +155,7 @@ def _add(key: str, raw_name: str, steps: str) -> str:
 
 
 def _list() -> str:
-    from helpers.memory_db import all_routines
+    from helpers.memory.memory_db import all_routines
 
     rows = all_routines()
     if not rows:
@@ -172,14 +172,14 @@ def _closest(key: str) -> typing.Optional[typing.Dict]:
     "run my good night one" and "good night routine" should both find the
     routine called "good night"; two candidates mean the caller has to be clearer.
     """
-    from helpers.memory_db import all_routines
+    from helpers.memory.memory_db import all_routines
 
     matches = [row for row in all_routines() if key in row["name"] or row["name"] in key]
     return matches[0] if len(matches) == 1 else None
 
 
 def _names_hint() -> str:
-    from helpers.memory_db import all_routines
+    from helpers.memory.memory_db import all_routines
 
     names = [row["name"] for row in all_routines()]
     return f"Known routines: {', '.join(names)}." if names else "There are none yet."
@@ -191,7 +191,7 @@ def snapshot() -> typing.Dict[str, typing.Any]:
     Not a job: `routine(action="list")` writes a sentence, and a tile per routine
     cannot be recovered from a sentence.
     """
-    from helpers.memory_db import all_routines
+    from helpers.memory.memory_db import all_routines
 
     _seed()
     return {"routines": [{"name": r["name"], "steps": r["steps"]} for r in all_routines()]}

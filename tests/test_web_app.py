@@ -62,7 +62,7 @@ class TestShellIsNeverStale(unittest.TestCase):
         with tempfile.TemporaryDirectory() as dist:
             with open(os.path.join(dist, "index.html"), "w", encoding="utf-8") as fh:
                 fh.write("<!doctype html><title>Wony</title>")
-            with mock.patch("helpers.web_app._DIST_DIR", dist):
+            with mock.patch("helpers.web.web_app._DIST_DIR", dist):
                 client = load_app()
             resp = client.get("/some/page")
 
@@ -77,7 +77,7 @@ class TestRestartEndpoint(unittest.TestCase):
         cls.client = load_app()
 
     def test_a_server_without_a_tray_says_it_cannot_restart(self) -> None:
-        with mock.patch("helpers.restart._handler", None):
+        with mock.patch("helpers.web.restart._handler", None):
             self.assertFalse(self.client.get("/api/config").json()["can_restart"])
             self.assertEqual(self.client.post("/api/restart").status_code, 409)
 
@@ -85,8 +85,8 @@ class TestRestartEndpoint(unittest.TestCase):
         import threading
 
         ran = threading.Event()
-        with mock.patch("helpers.restart._handler", ran.set), \
-                mock.patch("helpers.restart.time.sleep"):
+        with mock.patch("helpers.web.restart._handler", ran.set), \
+                mock.patch("helpers.web.restart.time.sleep"):
             self.assertTrue(self.client.get("/api/config").json()["can_restart"])
             self.assertEqual(self.client.post("/api/restart").status_code, 200)
             self.assertTrue(ran.wait(2))
@@ -113,7 +113,7 @@ class TestCapabilitiesEndpoint(unittest.TestCase):
 class TestPinsEndpoint(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        import helpers.memory_db as db
+        import helpers.memory.memory_db as db
 
         cls.db = db
         fresh_database(cls.addClassCleanup)
@@ -169,7 +169,7 @@ class TestPinsEndpoint(unittest.TestCase):
             return ""
 
         pin = {"id": "1", "kind": "run", "job": "search", "module": "web", "title": "Search", "args": {}}
-        with mock.patch("helpers.web_app.ServiceRegistry.get_all_jobs", return_value={"search": search}):
+        with mock.patch("helpers.web.web_app.ServiceRegistry.get_all_jobs", return_value={"search": search}):
             resp = self.client.post("/api/pins", json={"pins": [pin]})
             self.assertEqual(resp.status_code, 422)
             self.assertIn("query", resp.text)

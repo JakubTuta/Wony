@@ -37,8 +37,8 @@ class TestSwitches(unittest.TestCase):
         """Turning Wi-Fi off from a phone would cut the phone off."""
         from modules import pc
 
-        with mock.patch("helpers.turn_context.user_present", return_value=True), \
-                mock.patch("helpers.turn_context.at_machine", return_value=False), \
+        with mock.patch("helpers.safety.turn_context.user_present", return_value=True), \
+                mock.patch("helpers.safety.turn_context.at_machine", return_value=False), \
                 mock.patch.object(pc.asyncio, "run") as run:
             self.assertIn("at this computer", pc._radio("wifi", "off"))
         run.assert_not_called()

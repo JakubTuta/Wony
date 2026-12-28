@@ -9,7 +9,7 @@ from tests import fresh_database
 class TestMemoryDb(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        import helpers.memory_db as db
+        import helpers.memory.memory_db as db
 
         cls.db = db
         fresh_database(cls.addClassCleanup)
@@ -67,7 +67,7 @@ class TestMemoryDb(unittest.TestCase):
     def test_prompt_keeps_stated_and_newest_facts_not_the_first_letters(self) -> None:
         """The prompt's limit on facts must not cut by name, which would drop whatever
         sorts late, like 'writing_style'."""
-        from helpers import profile
+        from helpers.memory import profile
 
         conn = self.db._get_conn()
         for i in range(45):
@@ -85,7 +85,7 @@ class TestMemoryDb(unittest.TestCase):
         self.assertEqual(text.count("old guess"), profile._MAX_PROMPT_FACTS - 2)
 
     def test_a_fact_left_out_of_the_prompt_comes_back_when_asked_about(self) -> None:
-        from helpers import profile
+        from helpers.memory import profile
 
         for i in range(profile._MAX_PROMPT_FACTS):
             self.db.set_fact(f"pref_{i:02d}", "likes tea")
@@ -94,8 +94,8 @@ class TestMemoryDb(unittest.TestCase):
         conn.execute("UPDATE facts SET ts = '2020-01-01T00:00:00' WHERE key = 'dentist'")
         conn.commit()
 
-        with mock.patch("helpers.semantic.ready", return_value=False), \
-                mock.patch("helpers.semantic.warm"):
+        with mock.patch("helpers.memory.semantic.ready", return_value=False), \
+                mock.patch("helpers.memory.semantic.warm"):
             self.assertNotIn("Nowak", profile.Profile.as_text())
             self.assertIn("Nowak", profile.Profile.relevant("when is my dentist appointment"))
             self.assertEqual(profile.Profile.relevant("play some jazz"), "")
@@ -110,7 +110,7 @@ class TestMemoryDb(unittest.TestCase):
 
 class TestOldDataAndLogs(unittest.TestCase):
     def setUp(self) -> None:
-        from helpers import memory_db
+        from helpers.memory import memory_db
 
         fresh_database(self.addCleanup)
         self.db = memory_db
@@ -145,7 +145,7 @@ class TestOldDataAndLogs(unittest.TestCase):
     def test_a_search_still_says_what_it_found(self) -> None:
         import numpy as np
 
-        from helpers import semantic
+        from helpers.memory import semantic
 
         for key, vector in (("near", [1.0, 0.0]), ("far", [0.0, 1.0])):
             self.db.upsert_embedding("fact", None, key, f"about {key}", semantic._pack(vector))
@@ -154,7 +154,7 @@ class TestOldDataAndLogs(unittest.TestCase):
         self.assertEqual([(h["ref_key"], h["text"]) for h in found], [("near", "about near")])
 
     def test_the_side_files_are_as_private_as_the_database(self) -> None:
-        from helpers.paths import repo_path
+        from helpers.core.paths import repo_path
         from modules.desktop import _is_wony_secret
 
         for name in ("wony.db", "wony.db-wal", "wony.db-shm"):
@@ -165,7 +165,7 @@ class TestOldDataAndLogs(unittest.TestCase):
         import pathlib
         import tempfile
 
-        from helpers.logger import logger
+        from helpers.core.logger import logger
 
         with tempfile.TemporaryDirectory() as folder, \
                 mock.patch.object(logger, "get_logs_directory", return_value=pathlib.Path(folder)):

@@ -91,7 +91,7 @@ class TestFindingMail(MailCase):
         from tests.graph_fake import FakeResponse
 
         answers = iter([FakeResponse({"error": {"message": "expired"}}, 401), FakeResponse({"value": []})])
-        with mock.patch("helpers.net.request", side_effect=lambda *a, **k: next(answers)) as request:
+        with mock.patch("helpers.core.net.request", side_effect=lambda *a, **k: next(answers)) as request:
             self.outlook.find_outlook_emails()
         self.assertEqual(request.call_count, 2)
         self.assertFalse(self.token.call_args_list[0].kwargs["force_refresh"])
@@ -108,17 +108,17 @@ class TestFindingMail(MailCase):
                 return FakeResponse({"error": {"message": "busy"}}, 429, {"Retry-After": "1"})
             return FakeResponse({"value": []})
 
-        with mock.patch("helpers.net.request", side_effect=respond), mock.patch("time.sleep") as sleep:
+        with mock.patch("helpers.core.net.request", side_effect=respond), mock.patch("time.sleep") as sleep:
             self.outlook.find_outlook_emails()
         sleep.assert_called_once_with(1.0)
         self.assertEqual(len(calls), 2)
 
     def test_a_refusal_is_said_in_microsofts_words(self) -> None:
-        from helpers.graph import GraphError
+        from helpers.providers.graph import GraphError
 
         self.graph.on("GET", "/messages", {"error": {"message": "Access is denied."}}, status=403)
         with self.assertRaises(GraphError) as raised:
-            self.outlook.core.backend.search("me", __import__("helpers.mail_core", fromlist=["x"]).MailQuery(), 5)
+            self.outlook.core.backend.search("me", __import__("helpers.providers.mail_core", fromlist=["x"]).MailQuery(), 5)
         self.assertEqual(str(raised.exception), "Microsoft said: Access is denied.")
 
 
@@ -160,8 +160,8 @@ class TestSending(MailCase):
         self.assertEqual(forward.json["toRecipients"][0]["emailAddress"]["address"], "ola@x.com")
 
     def test_a_small_file_goes_inline_and_a_big_one_through_an_upload_session(self) -> None:
-        from helpers.local_files import OutFile
-        from helpers.mail_core import Outgoing
+        from helpers.providers.local_files import OutFile
+        from helpers.providers.mail_core import Outgoing
 
         self.graph.on("POST", "/createUploadSession", {"uploadUrl": "https://upload.example/session"})
         self.graph.on("PUT", "upload.example", {})
@@ -206,7 +206,7 @@ class TestChangingMail(MailCase):
 
 class TestBatches(unittest.TestCase):
     def test_a_batch_is_twenty_requests_at_most(self) -> None:
-        from helpers import graph
+        from helpers.providers import graph
 
         sent = []
 

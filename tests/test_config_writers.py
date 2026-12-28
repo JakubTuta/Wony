@@ -18,7 +18,7 @@ class TestEnvWriter(unittest.TestCase):
         return path
 
     def test_a_newline_in_a_value_is_refused(self) -> None:
-        from helpers import env_writer
+        from helpers.core import env_writer
 
         path = self._env_path()
         with self.assertRaises(ValueError):
@@ -27,14 +27,14 @@ class TestEnvWriter(unittest.TestCase):
         self.assertEqual(env_writer.read(path), {})
 
     def test_a_quote_in_a_value_is_refused(self) -> None:
-        from helpers import env_writer
+        from helpers.core import env_writer
 
         path = self._env_path()
         with self.assertRaises(ValueError):
             env_writer.update(path, {"API_KEY": 'abc"def'})
 
     def test_an_ordinary_value_round_trips(self) -> None:
-        from helpers import env_writer
+        from helpers.core import env_writer
 
         path = self._env_path()
         env_writer.update(path, {"API_KEY": "sk-abc123"})
@@ -49,27 +49,27 @@ class TestConfigWriterQuoting(unittest.TestCase):
         inside quotes."""
         import yaml
 
-        from helpers.config_writer import format_value
+        from helpers.core.config_writer import format_value
 
         for text in ("soft \U0001F380 and ł", "one" + chr(0x2028) + "two" + chr(0x85) + "three", "a: \U0001F380"):
             with self.subTest(text=ascii(text)):
                 self.assertEqual(yaml.safe_load("key: " + format_value(text))["key"], text)
 
     def test_control_characters_are_escaped_not_left_raw(self) -> None:
-        from helpers.config_writer import format_value
+        from helpers.core.config_writer import format_value
 
         rendered = format_value("line one\rline two")
         self.assertNotIn("\r", rendered)
         self.assertIn("\\r", rendered)
 
     def test_a_literal_backslash_and_quote_round_trip(self) -> None:
-        from helpers.config_writer import format_value
+        from helpers.core.config_writer import format_value
 
         rendered = format_value('a "quoted" path\\here')
         self.assertEqual(json.loads(rendered), 'a "quoted" path\\here')
 
     def test_a_plain_word_stays_unquoted(self) -> None:
-        from helpers.config_writer import format_value
+        from helpers.core.config_writer import format_value
 
         self.assertEqual(format_value("Wony"), "Wony")
 
@@ -108,7 +108,7 @@ class TestBlockScalars(unittest.TestCase):
             return yaml.safe_load(fh)
 
     def test_replacing_a_folded_value_replaces_its_text_lines_too(self) -> None:
-        from helpers import config_writer
+        from helpers.core import config_writer
 
         path = self._path(_FOLDED)
         config_writer.update(path, {"assistant.personality": "Be brief & kind."})
@@ -123,14 +123,14 @@ class TestBlockScalars(unittest.TestCase):
         self.assertIn("# kept: the comment above the next key", text)
 
     def test_an_edit_that_would_break_the_file_is_refused_and_changes_nothing(self) -> None:
-        from helpers import config_writer
+        from helpers.core import config_writer
 
         path = self._path(_FOLDED)
 
         def wreck(lines, key, value):
             lines.append("  *not: valid\n")
 
-        with mock.patch("helpers.config_writer.set_value", side_effect=wreck):
+        with mock.patch("helpers.core.config_writer.set_value", side_effect=wreck):
             with self.assertRaises(ValueError):
                 config_writer.update(path, {"assistant.name": "x"})
 

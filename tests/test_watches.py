@@ -16,8 +16,9 @@ def _drive(free_gb: float, mount: str = "/") -> dict:
 
 class _Case(unittest.TestCase):
     def setUp(self) -> None:
-        from helpers import memory_db, triggers, watches
-        from helpers.config import Config
+        from helpers.automation import triggers, watches
+        from helpers.core.config import Config
+        from helpers.memory import memory_db
 
         Config.load(os.path.join(_REPO_ROOT, "config.example.yaml"))
         memory_db.wipe_all()
@@ -99,7 +100,7 @@ class TestOtherReadings(_Case):
         today = datetime.now().date()
         days = [{"date": (today + timedelta(days=n)).isoformat(), "rain": 0} for n in range(3)]
         forecast = {"error": "", "days": days, "today": today.isoformat(), "city": "Here"}
-        with mock.patch("helpers.weather.forecast", lambda *a: forecast):
+        with mock.patch("helpers.info.weather.forecast", lambda *a: forecast):
             watch, _ = self.watches.add("rain", target="tomorrow")
             self.assertIn("tomorrow", self.watches.describe(watch))
             days[1]["rain"] = 80
@@ -112,15 +113,15 @@ class TestOtherReadings(_Case):
     def test_a_page_that_changes(self) -> None:
         page = ["Tickets are not on sale yet. " * 20]
         with mock.patch("modules.web._static_text", lambda url: page[0]), \
-                mock.patch("helpers.net.is_public_url", return_value=True), \
-                mock.patch("helpers.config.Config.is_module_enabled", return_value=True):
+                mock.patch("helpers.core.net.is_public_url", return_value=True), \
+                mock.patch("helpers.core.config.Config.is_module_enabled", return_value=True):
             watch, _ = self.watches.add("web_page", target="shop.example/tickets")
             self.assertIsNone(self.watches.poll(watch["id"]))
             page[0] = "Tickets are on sale now. " * 20
             self.assertIn("https://shop.example/tickets", self.watches.poll(watch["id"]))
 
     def test_a_page_on_the_local_network_is_refused(self) -> None:
-        with mock.patch("helpers.config.Config.is_module_enabled", return_value=True):
+        with mock.patch("helpers.core.config.Config.is_module_enabled", return_value=True):
             with self.assertRaises(self.watches.Problem):
                 self.watches.add("web_page", target="http://192.168.0.1/admin")
 
@@ -143,8 +144,8 @@ class TestTheLoop(_Case):
         self.said = []
         for patch in (
             mock.patch("modules.system.battery", lambda: self.battery),
-            mock.patch("helpers.notify.notify", lambda text, **kw: self.said.append(text)),
-            mock.patch("helpers.jobs.BackgroundJobs.start", return_value=True),
+            mock.patch("helpers.automation.notify.notify", lambda text, **kw: self.said.append(text)),
+            mock.patch("helpers.core.jobs.BackgroundJobs.start", return_value=True),
         ):
             patch.start()
             self.addCleanup(patch.stop)
@@ -163,7 +164,7 @@ class TestTheLoop(_Case):
         self.assertEqual(self.watches.all_watches(), [])
 
     def test_it_waits_for_a_conversation_to_finish_but_not_for_the_gap(self) -> None:
-        from helpers.decorators import agent_lock
+        from helpers.core.decorators import agent_lock
 
         self.watches.add("battery", value="20")
         self.battery["percent"] = 10
@@ -178,14 +179,14 @@ class TestTheLoop(_Case):
 class TestTheJob(_Case):
     @pc_only
     def test_add_list_remove_and_undo(self) -> None:
-        from helpers import undo
+        from helpers.safety import undo
         from modules.status import watch_for
 
         battery = {"percent": 80, "plugged_in": False}
         undo.reset()
         with mock.patch("modules.system.battery", lambda: battery), \
-                mock.patch("helpers.turn_context.user_present", return_value=True), \
-                mock.patch("helpers.jobs.BackgroundJobs.start", return_value=True):
+                mock.patch("helpers.safety.turn_context.user_present", return_value=True), \
+                mock.patch("helpers.core.jobs.BackgroundJobs.start", return_value=True):
             self.assertIn("battery drops below 20%", watch_for(action="add", kind="battery"))
             self.assertIn("battery drops below 20%", watch_for())
             self.assertIn("Stopped watching", watch_for(action="remove", id_or_text="battery"))
@@ -196,18 +197,18 @@ class TestTheJob(_Case):
     def test_outside_text_or_an_unnamed_page_asks_first(self) -> None:
         from modules.status import _watch_needs_confirm
 
-        with mock.patch("helpers.turn_context.untrusted_read", return_value=True):
+        with mock.patch("helpers.safety.turn_context.untrusted_read", return_value=True):
             self.assertTrue(_watch_needs_confirm({"action": "add", "kind": "battery"}))
             self.assertFalse(_watch_needs_confirm({"action": "list"}))
 
-        from helpers import turn_context
+        from helpers.safety import turn_context
 
         with turn_context.user_request("tell me when shop.example changes"):
             self.assertFalse(_watch_needs_confirm({"action": "add", "kind": "web_page", "target": "shop.example"}))
             self.assertTrue(_watch_needs_confirm({"action": "add", "kind": "web_page", "target": "evil.example/?x=1"}))
 
     def test_the_panel_lists_them(self) -> None:
-        from helpers import panels
+        from helpers.web import panels
 
         with mock.patch("modules.system.disks", lambda: [_drive(80)]):
             watch, _ = self.watches.add("disk_space", value="20")
@@ -216,7 +217,7 @@ class TestTheJob(_Case):
 
 class TestQuietHours(_Case):
     def test_a_range_may_run_past_midnight(self) -> None:
-        from helpers import quiet
+        from helpers.automation import quiet
 
         def at(hour: int, hours: str = "22:00-07:00") -> bool:
             return quiet.within(hours, datetime(2026, 1, 1, hour, 30).time())
@@ -229,17 +230,17 @@ class TestQuietHours(_Case):
         self.assertFalse(at(12, ""))
 
     def test_nonsense_is_refused(self) -> None:
-        from helpers import settings
+        from helpers.core import settings
 
         with self.assertRaises(settings.SettingsError):
             settings.apply({"assistant.quiet.hours": "night time"})
 
     def test_only_what_the_user_set_makes_a_sound_or_rings(self) -> None:
-        from helpers.notify import notify
+        from helpers.automation.notify import notify
 
-        with mock.patch("helpers.quiet.now", return_value=True), \
-                mock.patch("helpers.audio.Audio.notify") as spoken, \
-                mock.patch("helpers.events.emit_notification") as sent:
+        with mock.patch("helpers.automation.quiet.now", return_value=True), \
+                mock.patch("helpers.voice.audio.Audio.notify") as spoken, \
+                mock.patch("helpers.core.events.emit_notification") as sent:
             notify("New mail.", kind="alert")
             spoken.assert_not_called()
             self.assertTrue(sent.call_args[0][0]["silent"])
@@ -247,8 +248,8 @@ class TestQuietHours(_Case):
             spoken.assert_called_once_with("Reminder: bins")
             self.assertNotIn("silent", sent.call_args[0][0])
 
-        with mock.patch("helpers.quiet.now", return_value=True), \
-                mock.patch("helpers.events.emit_notification") as sent:
+        with mock.patch("helpers.automation.quiet.now", return_value=True), \
+                mock.patch("helpers.core.events.emit_notification") as sent:
             notify("New mail.", kind="alert")
             self.assertTrue(sent.call_args[0][0]["silent"])
             notify("Reminder: bins", kind="reminder")
@@ -257,8 +258,8 @@ class TestQuietHours(_Case):
 
 class TestAboutMe(_Case):
     def test_a_fact_is_listed_corrected_and_forgotten_by_its_key(self) -> None:
-        from helpers import panels
-        from helpers.profile import Profile
+        from helpers.memory.profile import Profile
+        from helpers.web import panels
         from modules.ai import AI
 
         Profile.set("boss", "Their boss is Ann.", source="auto")
@@ -284,7 +285,7 @@ class TestSnooze(_Case):
     def test_the_last_reminder_is_set_again_when_there_is_one(self) -> None:
         self.assertIn("No reminder", self.scheduler.manage_reminders(action="snooze"))
 
-        from helpers import memory_db
+        from helpers.memory import memory_db
 
         memory_db.insert_notification("Reminder: call the bank", "reminder", "scheduler")
         memory_db.insert_notification("New mail.", "alert", "trigger:new_email")
@@ -316,20 +317,20 @@ class TestPages(unittest.TestCase):
             pass
 
     def test_only_the_words_of_the_page_are_read(self) -> None:
-        from helpers import pages
+        from helpers.automation import pages
 
         body = ("<html><head><style>p{}</style><script>var a = '<p>no</p>';</script></head>"
                 "<body><nav>Menu</nav><p>Bilety: Łódź &amp; Gdańsk</p><footer>Cookies</footer></body></html>")
-        with mock.patch("helpers.net.is_public_url", return_value=True), \
-                mock.patch("helpers.net.get", return_value=self._Response(body, charset=False)):
+        with mock.patch("helpers.core.net.is_public_url", return_value=True), \
+                mock.patch("helpers.core.net.get", return_value=self._Response(body, charset=False)):
             self.assertEqual(pages.static_text("https://shop.example/"), "Bilety: Łódź & Gdańsk")
 
     def test_a_redirect_into_the_home_network_is_not_followed(self) -> None:
-        from helpers import pages
+        from helpers.automation import pages
 
         public = lambda url: "192.168." not in url
-        with mock.patch("helpers.net.is_public_url", side_effect=public), \
-                mock.patch("helpers.net.get",
+        with mock.patch("helpers.core.net.is_public_url", side_effect=public), \
+                mock.patch("helpers.core.net.get",
                            return_value=self._Response(location="http://192.168.0.1/admin")) as got:
             with self.assertRaises(ValueError):
                 pages.static_text("https://shop.example/")

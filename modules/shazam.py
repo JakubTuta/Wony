@@ -4,10 +4,10 @@ import os
 import tempfile
 import typing
 
-from helpers.decorators import capture_response
-from helpers.logger import logger
-from helpers.registry import register_job
-from helpers.requirements import Requirement
+from helpers.core.decorators import capture_response
+from helpers.core.logger import logger
+from helpers.core.registry import register_job
+from helpers.core.requirements import Requirement
 
 
 @register_job(
@@ -53,7 +53,7 @@ def identify_song(queue: bool = False) -> str:
 
 def _queue_on_spotify(track: typing.Dict[str, str]) -> str:
     """The hand-off that made 'what is this, and queue it' one request."""
-    from helpers.registry import ServiceRegistry
+    from helpers.core.registry import ServiceRegistry
 
     spotify = ServiceRegistry.get_service_instance("spotify")
     if spotify is None:
@@ -69,7 +69,7 @@ def _record_loopback_wav(seconds: int) -> typing.Optional[str]:
     try:
         import soundfile as sf
 
-        from helpers import loopback
+        from helpers.voice import loopback
 
         heard = loopback.record(seconds)
         if heard is None:

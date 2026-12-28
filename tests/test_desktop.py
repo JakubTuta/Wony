@@ -77,7 +77,7 @@ class TestOpenAsksBeforeRunningAFile(unittest.TestCase):
 class TestDesktopActionGate(unittest.TestCase):
     def test_focusing_a_window_is_gated(self) -> None:
         """Every window action but listing needs allow_actions."""
-        from helpers.config import Config
+        from helpers.core.config import Config
         from modules import desktop
 
         Config.load(os.path.join(_REPO_ROOT, "config.example.yaml"))
@@ -97,7 +97,7 @@ class TestDesktopActionGate(unittest.TestCase):
 
     def test_ascii_typing_leaves_the_clipboard_alone(self) -> None:
         """Typing plain ASCII must not overwrite what the user had copied."""
-        from helpers.config import Config
+        from helpers.core.config import Config
         from modules import desktop
 
         Config.load(os.path.join(_REPO_ROOT, "config.example.yaml"))
@@ -125,9 +125,9 @@ class TestClickText(unittest.TestCase):
         # A fake module: the real one needs a display, which CI does not have.
         pyautogui = mock.MagicMock()
         with mock.patch("modules.desktop._actions_allowed", return_value=True), \
-                mock.patch("helpers.screenReader.ScreenReader.take_screenshot",
+                mock.patch("helpers.system.screenReader.ScreenReader.take_screenshot",
                            return_value=object()), \
-                mock.patch("helpers.screenReader.ScreenReader.find_text_matches",
+                mock.patch("helpers.system.screenReader.ScreenReader.find_text_matches",
                            return_value=[{"caption": "Delete", "box": box},
                                          {"caption": "delete", "box": box}]), \
                 mock.patch.dict(sys.modules, {"pyautogui": pyautogui}):
@@ -145,7 +145,7 @@ class TestClickText(unittest.TestCase):
                 mock.patch.dict(sys.modules, {"pyautogui": pyautogui}):
             result = Desktop.click(Desktop.__new__(Desktop), "delete")
 
-        from helpers.settings import where
+        from helpers.core.settings import where
 
         pyautogui.click.assert_not_called()
         self.assertIn(where("modules.desktop.allow_actions"), result)
@@ -175,13 +175,13 @@ class TestFileJob(unittest.TestCase):
             path = os.path.join(folder, "new.txt")
             with mock.patch("modules.desktop._actions_allowed", return_value=False):
                 result = Desktop.file(Desktop.__new__(Desktop), "write", path, "hello")
-            from helpers.settings import where
+            from helpers.core.settings import where
 
             self.assertIn(where("modules.desktop.allow_actions"), result)
             self.assertFalse(os.path.exists(path))
 
     def test_wonys_own_files_are_refused(self) -> None:
-        from helpers.paths import repo_path
+        from helpers.core.paths import repo_path
         from modules.desktop import Desktop
 
         result = Desktop.file(Desktop.__new__(Desktop), "read", repo_path(".env"))
@@ -196,7 +196,7 @@ class TestFileJob(unittest.TestCase):
         self.assertIn("own config, credentials or logs", result)
 
     def test_unnamed_outside_paths_and_all_writes_need_a_confirm(self) -> None:
-        from helpers.turn_context import user_request
+        from helpers.safety.turn_context import user_request
         from modules.desktop import _file_needs_confirm
 
         with tempfile.TemporaryDirectory() as folder:
@@ -205,11 +205,11 @@ class TestFileJob(unittest.TestCase):
                 handle.write("x")
 
             with user_request("summarise the email"), \
-                    mock.patch("helpers.conversation.Conversation.get_messages", return_value=[]):
+                    mock.patch("helpers.memory.conversation.Conversation.get_messages", return_value=[]):
                 self.assertTrue(_file_needs_confirm({"action": "read", "path": path}))
 
             with user_request(f"read {path} for me"), \
-                    mock.patch("helpers.conversation.Conversation.get_messages", return_value=[]):
+                    mock.patch("helpers.memory.conversation.Conversation.get_messages", return_value=[]):
                 self.assertFalse(_file_needs_confirm({"action": "read", "path": path}))
 
         self.assertTrue(_file_needs_confirm({"action": "write", "path": "x.txt"}))

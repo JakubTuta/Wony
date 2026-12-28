@@ -12,13 +12,13 @@ def _device(device_id, name, active=False):
 class TestSpotifyDevice(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        from helpers.decorators import set_agent_active
+        from helpers.core.decorators import set_agent_active
 
         set_agent_active(True)
 
     @classmethod
     def tearDownClass(cls) -> None:
-        from helpers.decorators import set_agent_active
+        from helpers.core.decorators import set_agent_active
 
         set_agent_active(False)
 
@@ -94,7 +94,7 @@ class TestSpotifyDevice(unittest.TestCase):
 
     def test_choosing_while_playing_moves_the_music_and_remembers_it(self):
         self.spotify._get_playback_state = lambda: {"is_playing": True}
-        with mock.patch("helpers.settings.apply") as apply:
+        with mock.patch("helpers.core.settings.apply") as apply:
             said = self.spotify.choose_device("Kitchen speaker")
 
         apply.assert_called_once_with({"modules.spotify.device": "Kitchen speaker"})
@@ -105,14 +105,14 @@ class TestSpotifyDevice(unittest.TestCase):
     def test_choosing_while_paused_only_remembers_it(self):
         """Picking a device must not start music nobody asked for."""
         self.spotify._get_playback_state = lambda: {"is_playing": False}
-        with mock.patch("helpers.settings.apply") as apply:
+        with mock.patch("helpers.core.settings.apply") as apply:
             self.spotify.choose_device("Kitchen speaker")
 
         apply.assert_called_once()
         self.assertEqual(self.requests, [])
 
     def test_a_device_that_is_not_listed_is_refused(self):
-        with mock.patch("helpers.settings.apply") as apply:
+        with mock.patch("helpers.core.settings.apply") as apply:
             with self.assertRaises(Exception) as caught:
                 self.spotify.choose_device("Bedroom speaker")
 
@@ -139,13 +139,13 @@ class TestChooseDeviceEndpoint(unittest.TestCase):
     def setUp(self) -> None:
         from fastapi.testclient import TestClient
 
-        from helpers.web_app import build_app
+        from helpers.web.web_app import build_app
 
         self.client = TestClient(build_app(), base_url="http://127.0.0.1:8123")
 
     def _with_service(self, service):
         return mock.patch(
-            "helpers.registry.ServiceRegistry.get_service_instance", return_value=service
+            "helpers.core.registry.ServiceRegistry.get_service_instance", return_value=service
         )
 
     def test_the_pick_reaches_spotify_and_failures_are_said(self):
@@ -174,7 +174,7 @@ class TestChooseDeviceEndpoint(unittest.TestCase):
 
 class TestSpotifyDeviceSetting(unittest.TestCase):
     def test_the_page_offers_this_device_and_every_open_one(self):
-        from helpers import settings
+        from helpers.core import settings
 
         field = settings._field_by_key("modules.spotify.device")
         self.assertIsNotNone(field)
@@ -190,12 +190,12 @@ class TestSpotifyDeviceSetting(unittest.TestCase):
                 settings._coerce(field, "Not a device")
 
     def test_spotify_being_closed_leaves_the_page_working(self):
-        from helpers import settings
+        from helpers.core import settings
 
-        with mock.patch("helpers.registry.ServiceRegistry.get_service_instance", return_value=None):
+        with mock.patch("helpers.core.registry.ServiceRegistry.get_service_instance", return_value=None):
             self.assertEqual(settings._spotify_devices(), [])
 
         broken = mock.Mock()
         broken.device_names.side_effect = Exception("offline")
-        with mock.patch("helpers.registry.ServiceRegistry.get_service_instance", return_value=broken):
+        with mock.patch("helpers.core.registry.ServiceRegistry.get_service_instance", return_value=broken):
             self.assertEqual(settings._spotify_devices(), [])

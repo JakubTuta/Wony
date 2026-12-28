@@ -34,7 +34,7 @@ class TestJobsContract(unittest.TestCase):
 
     def test_a_job_with_gate_words_lists_them(self) -> None:
         # background_jobs lives in `employer`, one of the always-on modules
-        # (helpers.config.ALWAYS_ON) — guaranteed registered whichever config
+        # (helpers.core.config.ALWAYS_ON) — guaranteed registered whichever config
         # another test in this process loaded first.
         job = self.jobs["background_jobs"]
         self.assertTrue(job["confirms"])
@@ -49,7 +49,7 @@ class TestJobsContract(unittest.TestCase):
 class TestNotificationsContract(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        import helpers.memory_db as db
+        import helpers.memory.memory_db as db
 
         cls.db = db
         fresh_database(cls.addClassCleanup)
@@ -82,11 +82,11 @@ class TestUnexpectedErrors(unittest.TestCase):
         'That did not work.'"""
         from fastapi.testclient import TestClient
 
-        from helpers.config import Config
+        from helpers.core.config import Config
 
         Config.load(os.path.join(_REPO_ROOT, "config.example.yaml"))
         import modules  # noqa: F401
-        from helpers.web_app import build_app
+        from helpers.web.web_app import build_app
 
         app = build_app()
 
@@ -122,10 +122,10 @@ class TestConfirmButton(unittest.TestCase):
     def test_the_click_spends_the_armed_call_and_tells_the_history(self) -> None:
         from unittest import mock
 
-        from helpers import confirm
-        from helpers.conversation import Conversation
-        from helpers.registry import ServiceRegistry
-        from helpers.turn_context import user_request
+        from helpers.core.registry import ServiceRegistry
+        from helpers.memory.conversation import Conversation
+        from helpers.safety import confirm
+        from helpers.safety.turn_context import user_request
 
         sent = []
 
@@ -138,7 +138,7 @@ class TestConfirmButton(unittest.TestCase):
         with mock.patch.dict(ServiceRegistry._jobs, {"send_note": send_note}), \
                 mock.patch.dict(ServiceRegistry._job_confirms, {"send_note": True}), \
                 mock.patch.object(Conversation, "_turns", []), \
-                mock.patch("helpers.conversation._try_persist", return_value=None):
+                mock.patch("helpers.memory.conversation._try_persist", return_value=None):
             confirm.begin_turn()
             with user_request("send it"):
                 self.assertIsNotNone(confirm.check("send_note", args))
@@ -166,9 +166,9 @@ class TestConfirmNormalizesArgs(unittest.TestCase):
     def test_a_blank_or_default_argument_does_not_make_it_ask_again(self) -> None:
         from unittest import mock
 
-        from helpers import confirm
-        from helpers.registry import ServiceRegistry
-        from helpers.turn_context import user_request
+        from helpers.core.registry import ServiceRegistry
+        from helpers.safety import confirm
+        from helpers.safety.turn_context import user_request
 
         def mail(to: str, cc: str = "", urgent: bool = False) -> str:
             """Mails."""

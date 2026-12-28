@@ -10,18 +10,18 @@ from tests import fresh_database
 
 
 def _turn(text: str):
-    from helpers.turn import run_turn
+    from helpers.ai.turn import run_turn
 
-    with mock.patch("helpers.bootstrap.get_ai_client", return_value=None), \
+    with mock.patch("helpers.system.bootstrap.get_ai_client", return_value=None), \
             mock.patch("modules.ai.build_agent_system_prompt", return_value=""), \
-            mock.patch("helpers.conversation.Conversation.get_messages", return_value=[]):
+            mock.patch("helpers.memory.conversation.Conversation.get_messages", return_value=[]):
         return run_turn(text)
 
 
 class TestYesAndNo(unittest.TestCase):
     def setUp(self) -> None:
-        from helpers import confirm
-        from helpers.registry import ServiceRegistry
+        from helpers.core.registry import ServiceRegistry
+        from helpers.safety import confirm
 
         confirm.reset()
         self.sent = []
@@ -34,7 +34,7 @@ class TestYesAndNo(unittest.TestCase):
         self.model_turns = []
 
         def fake_agent(**kwargs):
-            from helpers.agent import AgentResult
+            from helpers.ai.agent import AgentResult
 
             self.model_turns.append(kwargs["user_input"])
             if kwargs["user_input"] == "send anna a note":
@@ -45,7 +45,7 @@ class TestYesAndNo(unittest.TestCase):
         for patcher in (
             mock.patch.dict(ServiceRegistry._jobs, {"send_note": send_note}),
             mock.patch.dict(ServiceRegistry._job_confirms, {"send_note": True}),
-            mock.patch("helpers.agent.run_agent", fake_agent),
+            mock.patch("helpers.ai.agent.run_agent", fake_agent),
         ):
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -77,20 +77,20 @@ class TestYesAndNo(unittest.TestCase):
 class TestUndo(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        import helpers.memory_db as db
+        import helpers.memory.memory_db as db
 
         cls.db = db
         fresh_database(cls.addClassCleanup)
 
     def setUp(self) -> None:
-        from helpers import undo
+        from helpers.safety import undo
 
         undo.reset()
         self.db.wipe_all()
 
     def test_undo_takes_a_list_item_back(self) -> None:
-        from helpers import undo
-        from helpers.turn_context import user_request
+        from helpers.safety import undo
+        from helpers.safety.turn_context import user_request
         from modules import notes
 
         with user_request("add milk"):
@@ -101,7 +101,7 @@ class TestUndo(unittest.TestCase):
         self.assertIn("nothing", undo.undo())
 
     def test_a_change_nobody_asked_for_is_not_undoable(self) -> None:
-        from helpers import undo
+        from helpers.safety import undo
         from modules import notes
 
         notes.note("add", "milk", "shopping")
@@ -109,7 +109,7 @@ class TestUndo(unittest.TestCase):
 
     def test_adding_to_a_list_no_longer_asks_after_reading_mail(self) -> None:
         """Reversible now, so the untrusted-read gate stays on what is not."""
-        from helpers import confirm
+        from helpers.safety import confirm
         from modules import notes
 
         declared = notes.note._job_confirms
@@ -120,8 +120,8 @@ class TestUndo(unittest.TestCase):
 class TestHomeUndo(unittest.TestCase):
     def test_switching_back_restores_each_previous_state(self) -> None:
         os.environ.setdefault("HOME_ASSISTANT_TOKEN", "test-token")
-        from helpers import undo
-        from helpers.turn_context import user_request
+        from helpers.safety import undo
+        from helpers.safety.turn_context import user_request
         from modules import home_assistant as ha
 
         E = ha._Entity

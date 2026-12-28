@@ -10,12 +10,12 @@ _SECRET = "secret plan"
 
 
 def _switch(on: bool):
-    return mock.patch("helpers.private_data.on", return_value=on)
+    return mock.patch("helpers.safety.private_data.on", return_value=on)
 
 
 def find_emails() -> str:
     """Finds email."""
-    from helpers.untrusted import wrap
+    from helpers.safety.untrusted import wrap
 
     return "Emails:\n" + wrap(_MAIL, "email")
 
@@ -27,8 +27,8 @@ def weather() -> str:
 
 class TestAgentWithholds(unittest.TestCase):
     def _run(self, jobs, calls, replies=("Done.",)):
-        from helpers import agent
-        from helpers.registry import ServiceRegistry
+        from helpers.ai import agent
+        from helpers.core.registry import ServiceRegistry
 
         sent = []
         steps = iter([("", calls)] + [(reply, []) for reply in replies])
@@ -41,7 +41,7 @@ class TestAgentWithholds(unittest.TestCase):
             return text, tool_calls
 
         streamed = []
-        with mock.patch("helpers.model.stream_agent_step", side_effect=step), \
+        with mock.patch("helpers.ai.model.stream_agent_step", side_effect=step), \
                 mock.patch.dict(ServiceRegistry._job_modules, {"find_emails": "gmail", "weather": "weather"}):
             result = agent.run_agent(
                 client=None, user_input="read my mail", available_jobs=jobs,
@@ -83,17 +83,17 @@ class TestAgentWithholds(unittest.TestCase):
 
 class TestKeptTurns(unittest.TestCase):
     def setUp(self) -> None:
-        from helpers.conversation import Conversation
+        from helpers.memory.conversation import Conversation
 
-        patcher = mock.patch("helpers.conversation._try_persist", return_value=None)
+        patcher = mock.patch("helpers.memory.conversation._try_persist", return_value=None)
         patcher.start()
         self.addCleanup(patcher.stop)
         Conversation.clear()
         self.addCleanup(Conversation.clear)
 
     def test_history_leaves_it_out_and_the_chat_shows_it(self) -> None:
-        from helpers import private_data
-        from helpers.conversation import Conversation
+        from helpers.memory.conversation import Conversation
+        from helpers.safety import private_data
 
         text = "Emails:\n" + _MAIL + "\n\nIt's sunny."
         Conversation.record_turn(
@@ -106,14 +106,14 @@ class TestKeptTurns(unittest.TestCase):
         self.assertEqual(private_data.show(Conversation._turns[-1]["assistant"]), text)
 
     def test_a_result_that_is_not_found_hides_the_whole_reply(self) -> None:
-        from helpers import private_data
+        from helpers.safety import private_data
 
         kept = private_data.fence("Reworded: " + _SECRET, [{"result": _MAIL, "private": True}])
         self.assertNotIn(_SECRET, private_data.strip(kept))
 
     def test_a_confirm_button_result_stays_out(self) -> None:
-        from helpers.conversation import Conversation
-        from helpers.registry import ServiceRegistry
+        from helpers.core.registry import ServiceRegistry
+        from helpers.memory.conversation import Conversation
 
         Conversation.record_turn(
             "reply to Anna", "Should I send it?",
@@ -127,26 +127,26 @@ class TestKeptTurns(unittest.TestCase):
 
 class TestOtherPaths(unittest.TestCase):
     def test_new_mail_is_said_as_is_without_the_model(self) -> None:
-        from helpers import triggers
+        from helpers.automation import triggers
 
-        with _switch(True), mock.patch("helpers.notify.notify") as notify, \
-                mock.patch("helpers.turn.run_turn") as run_turn:
+        with _switch(True), mock.patch("helpers.automation.notify.notify") as notify, \
+                mock.patch("helpers.ai.turn.run_turn") as run_turn:
             triggers._fire(triggers._by_name("new_email"), "New mail: 'The secret plan' from Anna.")
         run_turn.assert_not_called()
         self.assertTrue(notify.call_args.kwargs["private"])
 
     def test_who_is_anna_leaves_out_mail(self) -> None:
-        from helpers import people
+        from helpers.memory import people
 
-        with _switch(True), mock.patch("helpers.config.Config.is_module_enabled", return_value=True), \
+        with _switch(True), mock.patch("helpers.core.config.Config.is_module_enabled", return_value=True), \
                 mock.patch.object(people, "recent_mail") as recent_mail:
             line = people._mail("Anna", [])
         recent_mail.assert_not_called()
         self.assertIn("privacy setting", line)
 
     def test_outlook_is_kept_from_the_ai_like_gmail(self) -> None:
-        from helpers import private_data
-        from helpers.registry import ServiceRegistry
+        from helpers.core.registry import ServiceRegistry
+        from helpers.safety import private_data
 
         modules = {"find_outlook_emails": "outlook", "find_outlook_events": "outlook_calendar", "manage_todo": "todo"}
         with _switch(True), mock.patch.dict(ServiceRegistry._job_modules, modules):

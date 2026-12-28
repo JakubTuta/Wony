@@ -1,6 +1,6 @@
 """Browsers do not apply CORS to WebSockets, so any website open on a machine that
 can reach the server could open /api/ws, read every turn and send chat messages
-— or post to the password-less API. helpers/local_only.py is the one check both
+— or post to the password-less API. helpers/web/local_only.py is the one check both
 the web page and the wall panel use.
 """
 import unittest
@@ -18,7 +18,7 @@ def _scope(host: str, origin: str = "", **headers: str) -> dict:
 
 class TestLocalOnly(unittest.TestCase):
     def _allowed(self, scope: dict, hosts="loopback") -> bool:
-        from helpers import local_only
+        from helpers.web import local_only
 
         return local_only.allowed(scope, local_only.LOOPBACK_NAMES if hosts == "loopback" else hosts)
 
@@ -61,10 +61,10 @@ class TestServedHosts(unittest.TestCase):
     def _hosts(self, configured):
         from unittest import mock
 
-        from helpers.web_app import _allowed_hosts
+        from helpers.web.web_app import _allowed_hosts
 
         with mock.patch(
-            "helpers.config.Config.get",
+            "helpers.core.config.Config.get",
             side_effect=lambda key, default=None: configured if key == "server.host" else default,
         ):
             return _allowed_hosts()

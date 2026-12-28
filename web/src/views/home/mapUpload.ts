@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { uploadMapImage } from '../../api';
 import type { DeviceMap } from '../../api';
 
-// Mirrors helpers/home_map.py, which is the one that enforces it.
+// Mirrors helpers/web/home_map.py, which is the one that enforces it.
 const MAX_BYTES = 15 * 1024 * 1024;
 export const IMAGE_TYPES = 'image/png,image/jpeg,image/webp';
 

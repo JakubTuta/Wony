@@ -71,7 +71,7 @@ export function samePin(a: Pin, b: Pin): boolean {
   return a.job === b.job && JSON.stringify(a.args) === JSON.stringify(b.args);
 }
 
-/** A toggle pin turns one watcher (helpers/triggers.py) on or off; its live
+/** A toggle pin turns one watcher (helpers/automation/triggers.py) on or off; its live
  * state comes from health.triggers. */
 export function isToggleOn(pin: Pin, triggers: Record<string, boolean> | undefined): boolean {
   return Boolean(triggers?.[String(pin.args.name ?? '')]);

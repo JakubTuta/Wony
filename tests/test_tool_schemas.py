@@ -15,11 +15,11 @@ _DOCUMENTED_ARG = re.compile(r"^[ \t]*(\w+)[ \t]*\([^)]*\)[ \t]*:", re.MULTILINE
 
 
 def _load_jobs() -> dict:
-    from helpers.config import Config
+    from helpers.core.config import Config
 
     Config.load(os.path.join(_REPO_ROOT, "config.example.yaml"))
     import modules  # noqa: F401  (import triggers discover_services)
-    from helpers.registry import ServiceRegistry
+    from helpers.core.registry import ServiceRegistry
 
     return ServiceRegistry.get_all_jobs()
 
@@ -33,7 +33,7 @@ class TestToolSchemas(unittest.TestCase):
         """@register_job registers the callable directly beneath it, so
         @capture_response must sit under it or the job loses error capture, logging and
         outcome recording. `_quiet_success` is the marker capture_response leaves."""
-        from helpers.registry import ServiceRegistry
+        from helpers.core.registry import ServiceRegistry
 
         # exit() ends in SystemExit, which is a BaseException and so escapes
         # capture_response entirely; it prints its own farewell instead.
@@ -57,7 +57,7 @@ class TestToolSchemas(unittest.TestCase):
     def test_documented_params_reach_the_schema(self) -> None:
         """A parameter documented in the docstring must carry that text, not the
         fallback — the symptom of a broken Args parse."""
-        from helpers.tools import _parse_signature
+        from helpers.ai.tools import _parse_signature
 
         broken = []
         for name, func in self.jobs.items():
@@ -86,7 +86,7 @@ class TestToolSchemas(unittest.TestCase):
         )
 
     def test_required_params_have_no_default(self) -> None:
-        from helpers.tools import _parse_signature
+        from helpers.ai.tools import _parse_signature
 
         wrong = []
         for name, func in self.jobs.items():
@@ -105,7 +105,7 @@ class TestToolSchemas(unittest.TestCase):
         value must be one of the declared choices. "" is the not-provided
         sentinel and is left out of the enum (Gemini rejects it there)."""
 
-        from helpers.tools import _parse_signature
+        from helpers.ai.tools import _parse_signature
 
         for name, func in self.jobs.items():
             try:
@@ -135,7 +135,7 @@ class TestToolSchemas(unittest.TestCase):
         """"" is how an optional Literal says "not provided". It stays out of the
         schema enum, but validate_args must still accept it where the type
         declares it, and must not accept it for a required choice."""
-        from helpers.tools import validate_args
+        from helpers.ai.tools import validate_args
         from modules.spotify import Spotify
 
         self.assertIsNone(validate_args(Spotify.set_volume, {"direction": ""}))
@@ -149,8 +149,8 @@ class TestToolSchemas(unittest.TestCase):
         rejects every other spelling: with a plain str the model can pass a
         synonym the job understands and the gate does not list."""
 
-        from helpers.registry import ServiceRegistry
-        from helpers.tools import _literal_values
+        from helpers.ai.tools import _literal_values
+        from helpers.core.registry import ServiceRegistry
 
         for name, declared in ServiceRegistry.get_job_confirms().items():
             if not isinstance(declared, (set, frozenset, list, tuple)):
@@ -170,7 +170,7 @@ class TestToolSchemas(unittest.TestCase):
                 )
 
     def test_schema_builds_for_every_provider(self) -> None:
-        from helpers.tools import (
+        from helpers.ai.tools import (
             function_to_schema_anthropic,
             function_to_schema_gemini,
             function_to_schema_ollama,
@@ -196,11 +196,11 @@ class TestToolSchemas(unittest.TestCase):
 
         import anthropic
 
-        from helpers import model
+        from helpers.ai import model
 
         func = next(iter(self.jobs.values()))
         with mock.patch.dict(os.environ, {"GEMINI_API_KEY": "x"}), \
-                mock.patch("helpers.config.Config.get", side_effect=lambda key, default=None: "gemini" if key == "ai.provider" else default):
+                mock.patch("helpers.core.config.Config.get", side_effect=lambda key, default=None: "gemini" if key == "ai.provider" else default):
             schema = model._tool_schemas(anthropic.Anthropic(api_key="test"), [func])[0]
         self.assertIn("input_schema", schema)
 
@@ -208,7 +208,7 @@ class TestToolSchemas(unittest.TestCase):
     def test_power_rejects_a_synonym_the_gate_does_not_list(self) -> None:
         """"reboot" and "power off" are what a person says, and what the job once
         accepted, but the confirm gate only lists the declared words."""
-        from helpers.tools import validate_args
+        from helpers.ai.tools import validate_args
 
         power = self.jobs["power"]
         for word in ("reboot", "off", "power off", "shut down", "doze", "rest"):

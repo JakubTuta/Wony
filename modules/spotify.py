@@ -13,13 +13,14 @@ import webbrowser
 
 import requests
 
-from helpers import browser, edition, net
-from helpers.cache import Cache
-from helpers.config import Config
-from helpers.decorators import capture_response, retry_on_unauthorized, treat_as_answer
-from helpers.logger import logger
-from helpers.registry import method_job, register_service
-from helpers.requirements import Requirement
+from helpers.ai import browser
+from helpers.core import edition, net
+from helpers.core.cache import Cache
+from helpers.core.config import Config
+from helpers.core.decorators import capture_response, retry_on_unauthorized, treat_as_answer
+from helpers.core.logger import logger
+from helpers.core.registry import method_job, register_service
+from helpers.core.requirements import Requirement
 
 auth_code = None
 
@@ -108,7 +109,7 @@ class Spotify:
         self.access_token, self.refresh_token = self._get_tokens_from_cache()
 
         if not self.access_token or not self.refresh_token:
-            from helpers.registry import ServiceRegistry
+            from helpers.core.registry import ServiceRegistry
             if not ServiceRegistry.interactive_allowed():
                 raise Exception("Spotify needs interactive OAuth — run a Spotify command to authorize.")
 
@@ -457,7 +458,7 @@ class Spotify:
                 json={"device_ids": [match["id"]], "play": True},
             )
 
-        from helpers import settings
+        from helpers.core import settings
 
         settings.apply({"modules.spotify.device": name})
         return f"Music plays on {name}."
@@ -681,7 +682,7 @@ class Spotify:
         adding = wanted == "add"
         said = self._change_tracks(playlist, uris, track_label, adding)
 
-        from helpers import undo
+        from helpers.safety import undo
 
         undo.push(
             f"{'adding' if adding else 'removing'} {track_label}",

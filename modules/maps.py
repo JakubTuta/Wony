@@ -13,11 +13,11 @@ import typing
 import urllib.parse
 from datetime import datetime
 
-from helpers import edition
-from helpers.decorators import capture_response
-from helpers.logger import logger
-from helpers.registry import register_job
-from helpers.untrusted import wrap
+from helpers.core import edition
+from helpers.core.decorators import capture_response
+from helpers.core.logger import logger
+from helpers.core.registry import register_job
+from helpers.safety.untrusted import wrap
 
 _PLACES_URL = "https://places.googleapis.com/v1/places:searchText"
 _ROUTES_URL = "https://routes.googleapis.com/directions/v2:computeRoutes"
@@ -178,7 +178,7 @@ def find_places(
 
     if center is None:
         return f"I couldn't find '{near}' on the map."
-    from helpers import osm
+    from helpers.info import osm
 
     try:
         places = _osm_places(query, center, count)
@@ -261,7 +261,7 @@ def _google_key() -> str:
 
 
 def _here_or_none() -> typing.Optional[typing.Tuple[float, float]]:
-    from helpers.location import here
+    from helpers.info.location import here
 
     place = here()
     return (place.lat, place.lon) if place else None
@@ -272,7 +272,7 @@ def _search_center(
 ) -> typing.Tuple[typing.Optional[typing.Tuple[float, float]], str, bool]:
     """(lat, lon) to search around, how to describe it, and whether it is a rough guess."""
     if near:
-        from helpers import osm
+        from helpers.info import osm
 
         try:
             hits = osm.geocode(near)
@@ -282,7 +282,7 @@ def _search_center(
             return (float(hits[0]["lat"]), float(hits[0]["lon"])), f"near {near}", False
         return None, f"near {near}", False
 
-    from helpers.location import here
+    from helpers.info.location import here
 
     place = here()
     if place is None:
@@ -291,7 +291,7 @@ def _search_center(
 
 
 def _travel_mode(spoken: str) -> str:
-    from helpers.config import Config
+    from helpers.core.config import Config
 
     wanted = (
         (spoken or str(Config.get("modules.maps.travel_mode", "car"))).strip().lower()
@@ -311,7 +311,7 @@ def _metres_between(
 
 
 def _distance(metres: float) -> str:
-    from helpers.units import current
+    from helpers.info.units import current
 
     if current().miles:
         miles = metres / 1609.344
@@ -355,7 +355,7 @@ def _render_places(
     approximate: bool,
     osm: bool,
 ) -> str:
-    from helpers import osm as osm_mod
+    from helpers.info import osm as osm_mod
 
     if not places:
         text = f"I found no '{query}' {where}."
@@ -400,7 +400,7 @@ def _osm_category(query: str) -> typing.Optional[str]:
 def _osm_places(
     query: str, center: typing.Tuple[float, float], count: int
 ) -> typing.List[typing.Dict[str, typing.Any]]:
-    from helpers import osm
+    from helpers.info import osm
 
     tags = _osm_category(query)
     if tags is None:
@@ -459,7 +459,7 @@ def _osm_route(
     destination: str,
     how: str,
 ) -> str:
-    from helpers import osm
+    from helpers.info import osm
 
     if how == "transit":
         return (
@@ -483,7 +483,7 @@ def _osm_route(
 
 
 def _osm_point(text: str) -> typing.Optional[typing.Tuple[float, float]]:
-    from helpers import osm
+    from helpers.info import osm
 
     hits = osm.geocode(text, near=_here_or_none()) or osm.geocode(text)
     return (float(hits[0]["lat"]), float(hits[0]["lon"])) if hits else None
@@ -501,14 +501,14 @@ def _month() -> str:
 
 
 def _within_allowance(api: str, tier: str) -> bool:
-    from helpers.memory_db import get_kv
+    from helpers.memory.memory_db import get_kv
 
     used = int(get_kv(f"maps.billing.{_month()}.{api}.{tier}", "0") or 0)
     return used < _FREE_PER_MONTH[tier] * _SAFE_SHARE
 
 
 def _count_request(api: str, tier: str) -> None:
-    from helpers.memory_db import get_kv, set_kv
+    from helpers.memory.memory_db import get_kv, set_kv
 
     key = f"maps.billing.{_month()}.{api}.{tier}"
     set_kv(key, str(int(get_kv(key, "0") or 0) + 1))
@@ -516,7 +516,7 @@ def _count_request(api: str, tier: str) -> None:
 
 def usage_this_month() -> typing.Dict[str, int]:
     """Requests counted per API and tier this month, for doctor."""
-    from helpers.memory_db import get_kv
+    from helpers.memory.memory_db import get_kv
 
     out = {}
     for api in ("places", "routes"):
@@ -530,7 +530,7 @@ def usage_this_month() -> typing.Dict[str, int]:
 def _google_post(
     url: str, body: typing.Dict[str, typing.Any], fields: str
 ) -> typing.Dict[str, typing.Any]:
-    from helpers import net
+    from helpers.core import net
 
     headers = {"X-Goog-Api-Key": _google_key(), "X-Goog-FieldMask": fields}
     try:
@@ -652,8 +652,8 @@ class Trip(typing.NamedTuple):
 
 def travel_time(destination: str) -> typing.Optional[Trip]:
     """How long it takes from here the user's usual way, or None when that can't
-    be told. For helpers/triggers.py; the job is `directions`."""
-    from helpers.location import here
+    be told. For helpers/automation/triggers.py; the job is `directions`."""
+    from helpers.info.location import here
 
     place = here()
     if place is None:
@@ -672,7 +672,7 @@ def travel_time(destination: str) -> typing.Optional[Trip]:
     if not seconds:
         if how == "transit":
             return None  # no timetables without Google
-        from helpers import osm
+        from helpers.info import osm
 
         try:
             end = _osm_point(destination)
@@ -694,8 +694,8 @@ def _google_route(
     arrive_by: str,
 ) -> typing.Optional[str]:
     """A route summary from Google, or None when this month's allowance is spent."""
-    from helpers.timeutil import parse_when
-    from helpers.units import current
+    from helpers.core.timeutil import parse_when
+    from helpers.info.units import current
 
     note = ""
     times: typing.Dict[str, str] = {}

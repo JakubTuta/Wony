@@ -16,7 +16,7 @@ class TestSpeechGate(unittest.TestCase):
     def setUp(self) -> None:
         import numpy as np
 
-        from helpers import wakeword
+        from helpers.voice import wakeword
 
         self.wakeword = wakeword
         self.gate = wakeword._SpeechGate()

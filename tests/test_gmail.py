@@ -13,7 +13,7 @@ def _parsed(built: dict):
 
 
 def _original(**fields):
-    from helpers.mail_core import Msg
+    from helpers.providers.mail_core import Msg
 
     base = dict(
         id="m1", thread_id="t1", sender="Marta K. <marta@x.com>", recipient="Me <me@x.com>, Ola <ola@x.com>",
@@ -26,7 +26,7 @@ def _original(**fields):
 
 class TestMime(unittest.TestCase):
     def test_a_reply_carries_the_headers_that_keep_it_in_the_thread(self) -> None:
-        from helpers.mail_google import _build_mime_raw
+        from helpers.providers.mail_google import _build_mime_raw
 
         built = _build_mime_raw(
             "me@x.com", "marta@x.com", "Re: Plan", "ok", thread_id="t1",
@@ -38,7 +38,7 @@ class TestMime(unittest.TestCase):
         self.assertEqual(message["References"], "<first@x.com> <abc@x.com>")
 
     def test_message_id_and_reply_to_are_read_from_the_headers(self) -> None:
-        from helpers.mail_google import _parse_raw
+        from helpers.providers.mail_google import _parse_raw
 
         msg = _parse_raw({"id": "1", "payload": {"headers": [
             {"name": "Message-ID", "value": "<abc@x.com>"},
@@ -48,7 +48,7 @@ class TestMime(unittest.TestCase):
         self.assertEqual((msg.message_id, msg.references, msg.reply_to), ("<abc@x.com>", "<first@x.com>", "list@x.com"))
 
     def test_unread_and_starred_come_from_the_labels_and_system_labels_are_dropped(self) -> None:
-        from helpers.mail_google import _parse_raw
+        from helpers.providers.mail_google import _parse_raw
 
         msg = _parse_raw(
             {"id": "1", "labelIds": ["INBOX", "UNREAD", "STARRED", "CATEGORY_PROMOTIONS", "L1"]},
@@ -60,7 +60,7 @@ class TestMime(unittest.TestCase):
 
 
 def _gmail_with(service):
-    from helpers.mail_google import GoogleMail
+    from helpers.providers.mail_google import GoogleMail
 
     backend = GoogleMail()
     backend._svc = lambda account: service
@@ -69,13 +69,13 @@ def _gmail_with(service):
 
 class TestSend(unittest.TestCase):
     def setUp(self) -> None:
-        patcher = mock.patch("helpers.mail_google.Accounts")
+        patcher = mock.patch("helpers.providers.mail_google.Accounts")
         accounts = patcher.start()
         self.addCleanup(patcher.stop)
         accounts.record.return_value = {"email": "me@x.com"}
 
     def test_a_reply_saved_as_a_draft_keeps_its_thread_and_headers(self) -> None:
-        from helpers.mail_core import Outgoing
+        from helpers.providers.mail_core import Outgoing
 
         service = mock.MagicMock()
         service.users().drafts().create().execute.return_value = {"id": "d7"}
@@ -90,7 +90,7 @@ class TestSend(unittest.TestCase):
         service.users().messages().send.assert_not_called()
 
     def test_an_attachment_too_big_to_carry_is_counted_not_dropped_silently(self) -> None:
-        from helpers.mail_core import Attachment, Outgoing
+        from helpers.providers.mail_core import Attachment, Outgoing
 
         service = mock.MagicMock()
         original = _original(attachments=[Attachment("huge.bin", "application/zip", 99 * 1024 * 1024, "att1")])
@@ -102,7 +102,7 @@ class TestSend(unittest.TestCase):
 
 class TestDrafts(unittest.TestCase):
     def setUp(self) -> None:
-        patcher = mock.patch("helpers.mail_google.Accounts")
+        patcher = mock.patch("helpers.providers.mail_google.Accounts")
         accounts = patcher.start()
         self.addCleanup(patcher.stop)
         accounts.record.return_value = {"email": "me@x.com"}
@@ -143,7 +143,7 @@ class TestDrafts(unittest.TestCase):
 
 class TestLocalFiles(unittest.TestCase):
     def _files(self):
-        from helpers.local_files import read_many
+        from helpers.providers.local_files import read_many
 
         return read_many("report.txt", 10 ** 9)
 

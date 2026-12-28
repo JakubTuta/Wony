@@ -5,7 +5,7 @@ from pathlib import Path
 
 def discover_services():
     """Automatically import all service modules in this package."""
-    from helpers.settings import modules_elsewhere
+    from helpers.core.settings import modules_elsewhere
 
     current_dir = Path(__file__).parent
     # A module of the other edition is not loaded at all, so the AI never
@@ -24,16 +24,16 @@ def discover_services():
         try:
             importlib.import_module(full_module_name)
         except Exception as e:
-            from helpers.registry import ModuleStatus, ServiceRegistry
+            from helpers.core.registry import ModuleStatus, ServiceRegistry
 
             if module_name not in ServiceRegistry._module_status:
                 ServiceRegistry._module_status[module_name] = (
                     ModuleStatus.ERROR,
                     str(e),
                 )
-            import helpers.diagnostics
+            import helpers.core.diagnostics
 
-            helpers.diagnostics.add(
+            helpers.core.diagnostics.add(
                 "warning", "Modules", f"Could not load module '{module_name}': {e}"
             )
 

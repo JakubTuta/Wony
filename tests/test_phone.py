@@ -15,7 +15,7 @@ def _people(*people):
 
 class TestCallPerson(unittest.TestCase):
     def setUp(self) -> None:
-        from helpers.registry import ServiceRegistry
+        from helpers.core.registry import ServiceRegistry
         from modules.contacts import Person, Phone
 
         self.tom = Person("Tom Nowak", ["tom@x.com"], [Phone("mobile", f"+48 {_DIGITS}")])
@@ -30,7 +30,7 @@ class TestCallPerson(unittest.TestCase):
             self.addCleanup(patcher.stop)
 
     def _call(self, **kwargs) -> str:
-        from helpers.turn_context import user_request
+        from helpers.safety.turn_context import user_request
         from modules import phone
 
         with user_request("call tom"):
@@ -65,7 +65,7 @@ class TestCallPerson(unittest.TestCase):
         self.assertEqual(self.opened, [])
 
     def test_not_from_a_phone_chat(self) -> None:
-        from helpers.turn_context import user_request
+        from helpers.safety.turn_context import user_request
         from modules import phone
 
         with user_request("call tom", at_machine=False):
@@ -81,7 +81,7 @@ class TestCallPerson(unittest.TestCase):
 
 class TestAddNumber(unittest.TestCase):
     def setUp(self) -> None:
-        from helpers import undo
+        from helpers.safety import undo
         from modules import contacts
 
         undo.reset()
@@ -91,21 +91,21 @@ class TestAddNumber(unittest.TestCase):
         self.people = self.api.people.return_value
         self.people.get.return_value.execute.return_value = {"etag": "e1", "phoneNumbers": []}
         for patcher in (
-            mock.patch("helpers.google_auth.service", return_value=self.api),
-            mock.patch("helpers.config.Config.get",
+            mock.patch("helpers.providers.google_auth.service", return_value=self.api),
+            mock.patch("helpers.core.config.Config.get",
                        side_effect=lambda key, default=None: True if key == "modules.contacts.allow_write" else default),
         ):
             patcher.start()
             self.addCleanup(patcher.stop)
 
     def _add(self, **kwargs) -> str:
-        from helpers.turn_context import user_request
+        from helpers.safety.turn_context import user_request
 
         with user_request("add ann's phone"):
             return self.contacts.Contacts.contact(self.service, "add_number", **kwargs)
 
     def test_a_new_person_is_created_and_undo_removes_them(self) -> None:
-        from helpers import undo
+        from helpers.safety import undo
 
         self.people.searchContacts.return_value.execute.return_value = {}
         self.people.createContact.return_value.execute.return_value = {"resourceName": "people/1"}
@@ -118,7 +118,7 @@ class TestAddNumber(unittest.TestCase):
 
     @pc_only
     def test_off_until_the_user_allows_it(self) -> None:
-        with mock.patch("helpers.config.Config.get", return_value=False):
+        with mock.patch("helpers.core.config.Config.get", return_value=False):
             self.assertIn("not allowed", self._add(name="Ann", number=_DIGITS))
         self.people.createContact.assert_not_called()
 
@@ -128,9 +128,9 @@ class TestDictatedNumbersStayLocal(unittest.TestCase):
     and the job gets the digits back."""
 
     def test_the_model_sees_a_placeholder_and_the_job_the_digits(self) -> None:
-        from helpers.agent import AgentResult
-        from helpers.registry import ServiceRegistry
-        from helpers.turn import run_turn
+        from helpers.ai.agent import AgentResult
+        from helpers.ai.turn import run_turn
+        from helpers.core.registry import ServiceRegistry
 
         seen = {}
 
@@ -141,21 +141,21 @@ class TestDictatedNumbersStayLocal(unittest.TestCase):
 
         def fake_agent(**kwargs):
             seen["prompt"] = kwargs["user_input"]
-            from helpers import agent
+            from helpers.ai import agent
 
             planned = [agent._plan({"id": "1", "name": "save", "args": {"name": "Ann", "number": "[number 1]"}},
                                    {"save": save}, lambda *a: None, True, lambda *a: None, "")]
             agent._run_planned(planned, True, lambda *a: None, None)
-            from helpers import private_numbers
+            from helpers.safety import private_numbers
 
             seen["to_model"] = private_numbers.conceal(planned[0]["result"])
             return AgentResult(text="Saved [number 1] for Ann.", calls=[])
 
-        with mock.patch("helpers.agent.run_agent", fake_agent), \
+        with mock.patch("helpers.ai.agent.run_agent", fake_agent), \
                 mock.patch.dict(ServiceRegistry._jobs, {"save": save}), \
-                mock.patch("helpers.bootstrap.get_ai_client", return_value=None), \
+                mock.patch("helpers.system.bootstrap.get_ai_client", return_value=None), \
                 mock.patch("modules.ai.build_agent_system_prompt", return_value=""), \
-                mock.patch("helpers.conversation.Conversation.get_messages", return_value=[]):
+                mock.patch("helpers.memory.conversation.Conversation.get_messages", return_value=[]):
             result = run_turn("add Ann's phone as +48 600 700 800")
 
         self.assertEqual(seen["prompt"], "add Ann's phone as [number 1]")
@@ -164,7 +164,7 @@ class TestDictatedNumbersStayLocal(unittest.TestCase):
         self.assertEqual(result.text, "Saved +48 600 700 800 for Ann.")
 
     def test_history_goes_out_without_numbers_and_dates_survive(self) -> None:
-        from helpers.private_numbers import hide
+        from helpers.safety.private_numbers import hide
 
         self.assertEqual(hide("call +48 600-700-800 on 2026-10-08 at 10:30"), "call [a number] on 2026-10-08 at 10:30")
         self.assertEqual(hide("set a timer for 25 minutes"), "set a timer for 25 minutes")
@@ -240,7 +240,7 @@ class TestNumberMasking(unittest.TestCase):
     ]
 
     def test_numbers_are_hidden(self) -> None:
-        from helpers.private_numbers import hide
+        from helpers.safety.private_numbers import hide
 
         for said, expected in self.HIDDEN:
             with self.subTest(said=said):
@@ -256,8 +256,8 @@ class TestTwoPeopleOneName(unittest.TestCase):
             {"person": {"resourceName": "people/1", "names": [{"displayName": "Anna Nowak"}]}},
             {"person": {"resourceName": "people/2", "names": [{"displayName": "Anna Nowak"}]}},
         ]}
-        with mock.patch("helpers.google_auth.service", return_value=service), \
-                mock.patch("helpers.config.Config.get", return_value=True):
+        with mock.patch("helpers.providers.google_auth.service", return_value=service), \
+                mock.patch("helpers.core.config.Config.get", return_value=True):
             out = Contacts.__new__(Contacts)._add_number("Anna Nowak", "+48 600 100 200", "mobile", "")
         self.assertIn("2 contacts called Anna Nowak", out)
         service.people().updateContact.assert_not_called()

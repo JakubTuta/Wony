@@ -1,12 +1,14 @@
-"""Automations (helpers/automations.py), with made-up devices, mail and calendar."""
+"""Automations (helpers/automation/automations.py), with made-up devices, mail and calendar."""
 import datetime
 import types
 import typing
 from unittest import mock
 
-from helpers import approvals, automations, confirm, errands, memory_db, private_data, turn_context, watches
-from helpers.registry import ServiceRegistry
-from helpers.timeutil import now_local
+from helpers.automation import automations, errands, watches
+from helpers.core.registry import ServiceRegistry
+from helpers.core.timeutil import now_local
+from helpers.memory import memory_db
+from helpers.safety import approvals, confirm, private_data, turn_context
 from modules.home_assistant import _Entity
 from modules.status import automation
 from tests.test_errands import _Errands
@@ -44,12 +46,12 @@ class _Automations(_Errands):
             mock.patch.dict(ServiceRegistry._jobs, {"control_home_device": control_home_device}),
             mock.patch.dict(ServiceRegistry._job_modules, {"control_home_device": "home_assistant"}),
             mock.patch("modules.home_assistant._fetch_index", fetch_index),
-            mock.patch("helpers.watches._switched_on", return_value=True),
-            mock.patch("helpers.watches._need"),
-            mock.patch("helpers.mail_core.services", return_value=[core]),
-            mock.patch("helpers.calendar_core.services", return_value=[object()]),
-            mock.patch("helpers.calendar_core.agenda_all", lambda days=2: {"events": self.events}),
-            mock.patch("helpers.automations.sync"),
+            mock.patch("helpers.automation.watches._switched_on", return_value=True),
+            mock.patch("helpers.automation.watches._need"),
+            mock.patch("helpers.providers.mail_core.services", return_value=[core]),
+            mock.patch("helpers.providers.calendar_core.services", return_value=[object()]),
+            mock.patch("helpers.providers.calendar_core.agenda_all", lambda days=2: {"events": self.events}),
+            mock.patch("helpers.automation.automations.sync"),
         ):
             patcher.start()
             self.addCleanup(patcher.stop)

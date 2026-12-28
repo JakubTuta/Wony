@@ -8,8 +8,8 @@ class TestKioskTileStorage(unittest.TestCase):
     arbitrary text into it."""
 
     def setUp(self) -> None:
-        from helpers import kiosk
-        from helpers.memory_db import set_kv
+        from helpers.memory.memory_db import set_kv
+        from helpers.panel import kiosk
 
         self.kiosk = kiosk
         set_kv(kiosk._TILES_KV_KEY, "")

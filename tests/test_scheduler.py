@@ -9,8 +9,8 @@ import unittest
 from datetime import datetime, timedelta
 from unittest import mock
 
-from helpers.decorators import capture_response, set_agent_active
-from helpers.registry import register_job
+from helpers.core.decorators import capture_response, set_agent_active
+from helpers.core.registry import register_job
 from tests import fresh_database
 
 # Same switch the agent loop uses: stops capture_response echoing every job's
@@ -114,7 +114,7 @@ class TestReminders(unittest.TestCase):
         # Reminders persist to wony.db — a test run must not leave rows in the
         # user's real database.
         for name in ("save_reminder", "delete_reminder"):
-            patcher = mock.patch(f"helpers.memory_db.{name}")
+            patcher = mock.patch(f"helpers.memory.memory_db.{name}")
             patcher.start()
             self.addCleanup(patcher.stop)
         notify_patch = mock.patch("modules.scheduler.notify")
@@ -169,7 +169,7 @@ class TestReminders(unittest.TestCase):
         self.assertIn("Cancelled", Scheduler.manage_reminders(self.sched, "cancel", "_fake_device"))
 
     def test_action_waits_for_the_agent_lock(self) -> None:
-        from helpers.decorators import agent_lock
+        from helpers.core.decorators import agent_lock
 
         # A timer firing mid-turn must not run its job inside another agent's run.
         with agent_lock:
@@ -188,14 +188,14 @@ class TestReminders(unittest.TestCase):
 
     def test_a_scheduled_routine_runs_as_a_turn(self) -> None:
         """A routine timer runs the steps rather than reading the instructions aloud."""
-        from helpers.registry import ServiceRegistry
-        from helpers.turn import TurnResult
+        from helpers.ai.turn import TurnResult
+        from helpers.core.registry import ServiceRegistry
 
         job = mock.Mock(return_value="The user's saved 'briefing' routine says: weather")
         done = TurnResult(text="Morning! 14 degrees, two meetings.", calls=[], timed_out=False, error=None)
         with mock.patch.object(ServiceRegistry, "get_all_jobs", return_value={"routine": job}), \
              mock.patch("modules.routines.instructions", return_value="The user's saved 'briefing' routine says: weather"), \
-             mock.patch("helpers.turn.run_turn", return_value=done) as turn:
+             mock.patch("helpers.ai.turn.run_turn", return_value=done) as turn:
             self.sched._run_action({"job": "routine", "args": {"name": "briefing"}})
 
         job.assert_not_called()
@@ -210,10 +210,10 @@ class TestRepeatingReminders(unittest.TestCase):
     def setUp(self) -> None:
         _fired.clear()
         self.saved: dict = {}
-        patcher = mock.patch("helpers.memory_db.save_reminder", side_effect=lambda meta: self.saved.update({meta["id"]: dict(meta)}))
+        patcher = mock.patch("helpers.memory.memory_db.save_reminder", side_effect=lambda meta: self.saved.update({meta["id"]: dict(meta)}))
         patcher.start()
         self.addCleanup(patcher.stop)
-        patcher = mock.patch("helpers.memory_db.delete_reminder")
+        patcher = mock.patch("helpers.memory.memory_db.delete_reminder")
         patcher.start()
         self.addCleanup(patcher.stop)
         notify_patch = mock.patch("modules.scheduler.notify")
@@ -256,7 +256,7 @@ class TestRepeatingReminders(unittest.TestCase):
             "due": (datetime.now() - timedelta(hours=3)).isoformat(timespec="seconds"),
         }
         self.sched._missed = []
-        with mock.patch("helpers.memory_db.all_reminders", return_value=[stored]):
+        with mock.patch("helpers.memory.memory_db.all_reminders", return_value=[stored]):
             Scheduler._load_and_restore(self.sched)
         self.assertEqual([m["id"] for m, _ in self.sched._missed], ["r1"])
         self.assertIn("r1", self.sched._reminders)
@@ -279,7 +279,7 @@ class TestRepeatingReminders(unittest.TestCase):
 class TestReminderStorage(unittest.TestCase):
     def test_how_a_reminder_repeats_survives_a_restart(self) -> None:
 
-        import helpers.memory_db as db
+        import helpers.memory.memory_db as db
 
         fresh_database(self.addCleanup)
         db.save_reminder({
@@ -297,7 +297,7 @@ class TestAddReminderConfirms(unittest.TestCase):
         turn and no model in the loop to ask — consent has to be given when
         the timer is set, or never at all."""
         import modules.scheduler  # noqa: F401  (registers add_reminder)
-        from helpers.registry import ServiceRegistry
+        from helpers.core.registry import ServiceRegistry
 
         declared = ServiceRegistry.get_job_confirms()["add_reminder"]
         self.assertTrue(declared({"when": "in 1 hour", "action_job": "power", "action_args": {"action": "shutdown"}}))
@@ -310,7 +310,7 @@ class TestSleptThrough(unittest.TestCase):
     def setUp(self) -> None:
         _fired.clear()
         for name in ("save_reminder", "delete_reminder"):
-            patcher = mock.patch(f"helpers.memory_db.{name}")
+            patcher = mock.patch(f"helpers.memory.memory_db.{name}")
             patcher.start()
             self.addCleanup(patcher.stop)
         notify = mock.patch("modules.scheduler.notify")
@@ -378,7 +378,7 @@ class TestUndoingReminderChanges(unittest.TestCase):
 
     def setUp(self) -> None:
         TestReminders.setUp(self)
-        from helpers import undo
+        from helpers.safety import undo
 
         undo.reset()
         self.addCleanup(undo.reset)
@@ -389,8 +389,8 @@ class TestUndoingReminderChanges(unittest.TestCase):
         return Scheduler.manage_reminders(self.sched)
 
     def test_cancel_all_and_an_edit_are_taken_back(self) -> None:
-        from helpers import undo
-        from helpers.turn_context import user_request
+        from helpers.safety import undo
+        from helpers.safety.turn_context import user_request
         from modules.scheduler import Scheduler
 
         self._add(when="in 5 minutes", text="tea")
@@ -410,7 +410,7 @@ class TestUndoingReminderChanges(unittest.TestCase):
         self.assertEqual(self._listing(), before)
 
     def test_it_asks_only_where_undo_is_no_answer(self) -> None:
-        from helpers import turn_context
+        from helpers.safety import turn_context
         from modules.scheduler import _reminder_needs_confirm as asks
 
         with turn_context.user_request("x"):
@@ -439,11 +439,11 @@ class TestMissedReminders(unittest.TestCase):
             "action": {"job": "control_home_device", "args": {"target": "lamp"}},
         }
 
-        # modules.scheduler holds its own reference: patching helpers.notify
+        # modules.scheduler holds its own reference: patching helpers.automation.notify
         # let every test run write "lights off" into the real bell and history.
         with mock.patch.object(Scheduler, "_run_action") as run_action, \
                 mock.patch("modules.scheduler.notify"), \
-                mock.patch("helpers.memory_db.delete_reminder"):
+                mock.patch("helpers.memory.memory_db.delete_reminder"):
             sched._fire_missed_reminder(meta, due)
 
         run_action.assert_called_once_with(meta["action"])
@@ -464,8 +464,8 @@ class TestMissedReminders(unittest.TestCase):
 
         with mock.patch.object(Scheduler, "_run_action") as run_action, \
                 mock.patch("modules.scheduler.notify") as notify, \
-                mock.patch("helpers.memory_db.save_reminder"), \
-                mock.patch("helpers.memory_db.delete_reminder"):
+                mock.patch("helpers.memory.memory_db.save_reminder"), \
+                mock.patch("helpers.memory.memory_db.delete_reminder"):
             sched._fire_missed_reminder(meta, due)
 
         run_action.assert_not_called()

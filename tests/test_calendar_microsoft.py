@@ -29,7 +29,7 @@ class CalendarCase(GraphCase):
 
         self.calendar = OutlookCalendar()
         # The clock the code reads, fixed so the test does not depend on where it runs.
-        for target in ("helpers.calendar_microsoft.local_tz", "helpers.timeutil.local_tz"):
+        for target in ("helpers.providers.calendar_microsoft.local_tz", "helpers.core.timeutil.local_tz"):
             patcher = mock.patch(target, return_value=_WARSAW)
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -50,7 +50,7 @@ class TestReading(CalendarCase):
         self.assertIn("Start: 2026-10-09\n", out + "\n")
 
     def test_only_what_blocks_time_is_busy(self) -> None:
-        from helpers.calendar_microsoft import _event
+        from helpers.providers.calendar_microsoft import _event
 
         def busy(**fields):
             return _event(_raw(**fields), "me", "", "me@outlook.com").busy
@@ -74,9 +74,9 @@ class TestWriting(CalendarCase):
         self.graph.on("GET", "/me/calendar", {"defaultOnlineMeetingProvider": "unknown"})
         self.graph.on("POST", "/me/calendar/events", {
             "start": {"dateTime": "2026-10-09T08:00:00.0000000", "timeZone": "UTC"}, "onlineMeeting": None})
-        with mock.patch("helpers.calendar_core.now_local", return_value=datetime(2026, 10, 8, 10, tzinfo=_WARSAW)), \
-                mock.patch("helpers.timeutil.now_local", return_value=datetime(2026, 10, 8, 10, tzinfo=_WARSAW)), \
-                mock.patch("helpers.calendar_core.local_tz", return_value=_WARSAW), \
+        with mock.patch("helpers.providers.calendar_core.now_local", return_value=datetime(2026, 10, 8, 10, tzinfo=_WARSAW)), \
+                mock.patch("helpers.core.timeutil.now_local", return_value=datetime(2026, 10, 8, 10, tzinfo=_WARSAW)), \
+                mock.patch("helpers.providers.calendar_core.local_tz", return_value=_WARSAW), \
                 mock.patch("modules.contacts.resolve_addresses", return_value=(["tom@x.com"], "")):
             out = self.calendar.manage_outlook_event(
                 title="Sync", date="2026-10-09", start_time="10am", attendees="tom@x.com", add_teams_link=True,
@@ -90,9 +90,9 @@ class TestWriting(CalendarCase):
     def test_a_repeating_event_uses_the_mailboxs_time_zone_and_a_recurrence(self) -> None:
         self.graph.on("GET", "/me/mailboxSettings", {"timeZone": "Central European Standard Time"})
         self.graph.on("POST", "/me/calendar/events", {"start": {"dateTime": "2026-10-09T08:00:00.0000000"}})
-        with mock.patch("helpers.calendar_core.now_local", return_value=datetime(2026, 10, 8, 10, tzinfo=_WARSAW)), \
-                mock.patch("helpers.timeutil.now_local", return_value=datetime(2026, 10, 8, 10, tzinfo=_WARSAW)), \
-                mock.patch("helpers.calendar_core.local_tz", return_value=_WARSAW):
+        with mock.patch("helpers.providers.calendar_core.now_local", return_value=datetime(2026, 10, 8, 10, tzinfo=_WARSAW)), \
+                mock.patch("helpers.core.timeutil.now_local", return_value=datetime(2026, 10, 8, 10, tzinfo=_WARSAW)), \
+                mock.patch("helpers.providers.calendar_core.local_tz", return_value=_WARSAW):
             self.calendar.manage_outlook_event(
                 title="Standup", date="2026-10-09", start_time="9am", repeat="weekdays", repeat_until="2026-12-31",
             )
@@ -128,7 +128,7 @@ class TestWriting(CalendarCase):
         self.assertEqual(self.graph.to("DELETE", "/me/events/e1"), [])
 
     def test_changing_guests_keeps_the_ones_on_it_already(self) -> None:
-        from helpers.calendar_core import Event, EventChange
+        from helpers.providers.calendar_core import Event, EventChange
 
         self.graph.on("GET", "/me/events/e1", {"attendees": [
             {"emailAddress": {"address": "boss@x.com"}, "type": "required"},
@@ -143,13 +143,13 @@ class TestWriting(CalendarCase):
 
 class TestFreeTimeAcrossProviders(CalendarCase):
     def test_a_microsoft_calendar_is_read_from_its_events_not_from_getschedule(self) -> None:
-        from helpers import calendar_core
+        from helpers.providers import calendar_core
 
         self.graph.on("GET", "/calendarView", {"value": [_raw(start="2026-10-09T13:00:00.0000000", end="2026-10-09T14:00:00.0000000")]})
         with mock.patch.object(calendar_core, "_accounts_on", return_value=[(self.calendar.core, "me")]), \
-                mock.patch("helpers.calendar_core.local_tz", return_value=_WARSAW), \
-                mock.patch("helpers.calendar_core.now_local", return_value=datetime(2026, 10, 9, 8, tzinfo=_WARSAW)), \
-                mock.patch("helpers.timeutil.now_local", return_value=datetime(2026, 10, 9, 8, tzinfo=_WARSAW)):
+                mock.patch("helpers.providers.calendar_core.local_tz", return_value=_WARSAW), \
+                mock.patch("helpers.providers.calendar_core.now_local", return_value=datetime(2026, 10, 9, 8, tzinfo=_WARSAW)), \
+                mock.patch("helpers.core.timeutil.now_local", return_value=datetime(2026, 10, 9, 8, tzinfo=_WARSAW)):
             out = calendar_core.free_time("2026-10-09", "14:30", "15:30")
         self.assertIn("BUSY", out)
         self.assertIn("me: busy — 15:00–16:00", out)

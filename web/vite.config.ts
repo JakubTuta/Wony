@@ -7,7 +7,7 @@ import { fileURLToPath } from 'url'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 
-// Wony picks its port at startup and writes it here (helpers/server_address.py).
+// Wony picks its port at startup and writes it here (helpers/web/server_address.py).
 function backendPort(): number {
   const runtimeFile = resolve(__dirname, '../.wony_server')
   if (!existsSync(runtimeFile)) return 8000
@@ -23,7 +23,7 @@ export default defineConfig({
         target: `http://127.0.0.1:${backendPort()}`,
         changeOrigin: true,
         ws: true,
-        // Wony's backend only accepts same-origin requests (helpers/local_only.py)
+        // Wony's backend only accepts same-origin requests (helpers/web/local_only.py)
         // and has no notion of the Vite dev server, so the proxy — not the
         // backend — is what makes the dev page's requests look same-origin.
         rewriteWsOrigin: true,

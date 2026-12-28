@@ -40,12 +40,12 @@ class TestHomeAssistant(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         os.environ.setdefault("HOME_ASSISTANT_TOKEN", "test-token")
-        from helpers.config import Config
+        from helpers.core.config import Config
 
         Config.load(os.path.join(_REPO_ROOT, "config.example.yaml"))
 
         import modules.home_assistant as ha
-        from helpers.decorators import set_agent_active
+        from helpers.core.decorators import set_agent_active
 
         # Same switch the agent loop uses: stops capture_response echoing every
         # job's return value into the test output.
@@ -65,7 +65,7 @@ class TestHomeAssistant(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls) -> None:
-        from helpers.decorators import set_agent_active
+        from helpers.core.decorators import set_agent_active
 
         set_agent_active(False)
 
@@ -147,7 +147,7 @@ class TestHomeAssistant(unittest.TestCase):
                 self.calls.clear()
                 result = self.ha.control_home_device(target=target, action="open")
                 self.assertEqual(self.calls, [])
-                from helpers.settings import where
+                from helpers.core.settings import where
 
                 self.assertIn(where("modules.home_assistant.allow_locks"), result)
 
@@ -169,7 +169,7 @@ class TestHomeAssistant(unittest.TestCase):
 
     def test_only_guarded_devices_ask_first(self) -> None:
         """'Turn off the kitchen light' must just happen; a lock asks once it is allowed."""
-        from helpers import confirm
+        from helpers.safety import confirm
 
         declared = self.ha.control_home_device._job_confirms
         light = {"target": "kitchen lights", "action": "off"}

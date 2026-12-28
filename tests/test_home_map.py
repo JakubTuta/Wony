@@ -25,15 +25,15 @@ def _png(width: int = 40, height: int = 20) -> bytes:
 class TestHomeMapEndpoints(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        import helpers.memory_db as db
+        import helpers.memory.memory_db as db
 
         cls.db = db
         fresh_database(cls.addClassCleanup)
         cls.client = load_app()
 
     def setUp(self) -> None:
-        from helpers import home_map
-        from helpers.config import Config
+        from helpers.core.config import Config
+        from helpers.web import home_map
 
         self.home_map = home_map
         patcher = mock.patch.object(Config, "enabled_modules", return_value={"home_assistant"})
@@ -52,7 +52,7 @@ class TestHomeMapEndpoints(unittest.TestCase):
     # Gate
 
     def test_every_route_is_refused_while_home_assistant_is_off(self) -> None:
-        from helpers.config import Config
+        from helpers.core.config import Config
 
         with mock.patch.object(Config, "enabled_modules", return_value=set()):
             self.assertEqual(self.client.get("/api/devices/map").status_code, 503)
@@ -274,7 +274,7 @@ class TestHomeMapEndpoints(unittest.TestCase):
 class TestHomeMapWipe(unittest.TestCase):
     def test_wipe_removes_the_floor_plan(self) -> None:
         """A floor plan is the layout of a home. Wipe has to mean it."""
-        from helpers import memory_db
+        from helpers.memory import memory_db
 
         conn = sqlite3.connect(":memory:", check_same_thread=False)
         conn.row_factory = sqlite3.Row

@@ -19,7 +19,7 @@ def _claude(model_id: str, created: str):
 
 class TestPickFlash(unittest.TestCase):
     def test_newest_stable_flash_wins_by_version_not_alphabet(self) -> None:
-        from helpers.model import pick_flash
+        from helpers.ai.model import pick_flash
 
         models = [
             _gemini("gemini-3.8-flash"),
@@ -36,7 +36,7 @@ class TestPickFlash(unittest.TestCase):
 
 class TestPickHaiku(unittest.TestCase):
     def test_newest_haiku_not_newest_model(self) -> None:
-        from helpers.model import pick_haiku
+        from helpers.ai.model import pick_haiku
 
         models = [
             _claude("claude-opus-5-5", "2026-08-01"),
@@ -51,17 +51,17 @@ class TestGetModelAutoDetect(unittest.TestCase):
     def test_anthropic_wins_when_both_keys_are_set_and_no_provider_chosen(self) -> None:
         """With both keys and no choice made, Anthropic wins: it does not train on API
         data, and Gemini's free tier does."""
-        from helpers.model import get_model
+        from helpers.ai.model import get_model
 
-        with mock.patch("helpers.config.Config.get", return_value=None), \
+        with mock.patch("helpers.core.config.Config.get", return_value=None), \
                 mock.patch.dict(os.environ, {"GEMINI_API_KEY": "g-key", "ANTHROPIC_API_KEY": "a-key"}):
             self.assertEqual(get_model(), ["anthropic", "a-key"])
 
 
 class TestProviderDetails(unittest.TestCase):
     def test_readiness_names_the_provider_that_is_used(self) -> None:
-        from helpers import model
-        from helpers.config import Config
+        from helpers.ai import model
+        from helpers.core.config import Config
 
         keys = {"ANTHROPIC_API_KEY": "a", "GEMINI_API_KEY": "g"}
         with mock.patch.dict(os.environ, keys), \
@@ -70,7 +70,7 @@ class TestProviderDetails(unittest.TestCase):
             self.assertIn("Anthropic", model.describe_readiness()[1])
 
     def test_a_failed_model_list_is_not_asked_again_at_once(self) -> None:
-        from helpers import model
+        from helpers.ai import model
 
         client = mock.Mock()
         client.models.list.side_effect = OSError("offline")
@@ -81,7 +81,7 @@ class TestProviderDetails(unittest.TestCase):
         client.models.list.assert_called_once()
 
     def test_a_failed_tool_call_is_marked_for_claude(self) -> None:
-        from helpers import model
+        from helpers.ai import model
 
         sent = model._to_anthropic_messages([
             {"role": "tool_call", "id": "1", "name": "x", "args": {}},

@@ -8,7 +8,7 @@ import sys
 import threading
 import typing
 
-from helpers import instance
+from helpers.system import instance
 
 # pythonw.exe has no console; redirect stdout/stderr to a UTF-8 null sink so
 # print() calls don't raise AttributeError or UnicodeEncodeError.
@@ -102,7 +102,7 @@ def run_tray() -> None:
     except Exception as exc:
         import traceback
 
-        from helpers.paths import repo_path
+        from helpers.core.paths import repo_path
 
         path = repo_path("logs", "startup_error.txt")
         try:
@@ -137,7 +137,7 @@ def _run_tray() -> None:
         return
 
     # Determine run flags from config (must call Config.load before import Employer)
-    from helpers.config import Config
+    from helpers.core.config import Config
 
     Config.load()
 
@@ -149,7 +149,7 @@ def _run_tray() -> None:
     open_browser_on_start = bool(Config.get("tray.open_browser_on_start", False))
 
     # Bootstrap: starts Employer + registers atexit(shutdown)
-    from helpers.bootstrap import BootstrapError, bootstrap
+    from helpers.system.bootstrap import BootstrapError, bootstrap
 
     try:
         employer = bootstrap(
@@ -164,28 +164,28 @@ def _run_tray() -> None:
 
     # Hook the exit job so "exit" spoken via wake word properly tears down the tray
     # Build web server (app is built now; employer + jobs are registered)
-    from helpers.web_app import build_app
+    from helpers.web.web_app import build_app
     from modules.employer import Employer
 
     app = build_app()
-    from helpers import server_address
-    from helpers.web_runner import WebServerController
+    from helpers.web import server_address
+    from helpers.web.web_runner import WebServerController
 
     web = WebServerController(app, server_address.HOST, server_address.pick_port())
     web_url = web.url
 
-    from helpers.wakeword import WakeWordListener
+    from helpers.voice.wakeword import WakeWordListener
 
     wakeword = WakeWordListener(employer)
 
     if (audio_mode or wakeword._enabled) and Config.get("models.preload", False):
-        from helpers.audio import preload_tts
-        from helpers.recognizer import preload_model
+        from helpers.voice.audio import preload_tts
+        from helpers.voice.recognizer import preload_model
 
         preload_model()
         preload_tts()
 
-    from helpers.assistant_controller import AssistantController
+    from helpers.system.assistant_controller import AssistantController
 
     controller = AssistantController(employer, web, wakeword)
 
@@ -206,7 +206,7 @@ def _run_tray() -> None:
     Employer.set_exit_hook(_tray_exit_hook)
 
     # Push-to-talk: tray "Listen now" and the global hotkey
-    from helpers.push_to_talk import do_speak, hotkey_label, start_hotkey, stop_hotkey
+    from helpers.voice.push_to_talk import do_speak, hotkey_label, start_hotkey, stop_hotkey
 
     def _do_listen_now() -> None:
         do_speak(employer, wakeword, _tray_exit_hook, "listen_now")
@@ -243,7 +243,7 @@ def _run_tray() -> None:
 
     def _on_check_updates(icon, item) -> None:
         def _check() -> None:
-            from helpers.updates import check
+            from helpers.system.updates import check
 
             try:
                 message = check()
@@ -258,13 +258,13 @@ def _run_tray() -> None:
         threading.Thread(target=_check, daemon=True, name="update-check").start()
 
     def _update_visible(item) -> bool:
-        from helpers.updates import available
+        from helpers.system.updates import available
 
         return available()
 
     def _on_update(icon, item) -> None:
         def _update() -> None:
-            from helpers.updates import apply
+            from helpers.system.updates import apply
 
             _toast("Updating — this can take a few minutes. Wony restarts when it is done.", "update")
             worked, message = apply()
@@ -278,7 +278,7 @@ def _run_tray() -> None:
 
     def _accounts_needing_sign_in() -> typing.List[str]:
         try:
-            from helpers.accounts import Accounts, auth_for
+            from helpers.providers.accounts import Accounts, auth_for
 
             return [n for n in Accounts.names() if auth_for(n).status(n)["needs_sign_in"]]
         except Exception:
@@ -289,8 +289,8 @@ def _run_tray() -> None:
 
     def _on_sign_in(icon, item) -> None:
         def _sign_in() -> None:
-            from helpers.accounts import auth_for
-            from helpers.turn_context import user_request
+            from helpers.providers.accounts import auth_for
+            from helpers.safety.turn_context import user_request
 
             for name in _accounts_needing_sign_in():
                 try:
@@ -312,12 +312,12 @@ def _run_tray() -> None:
         icon.update_menu()
 
     def _on_stop_speaking(icon, item) -> None:
-        from helpers.events import request_cancel
+        from helpers.core.events import request_cancel
 
         request_cancel()
 
     def _on_mute_toggle(icon, item) -> None:
-        from helpers.cache import Cache
+        from helpers.core.cache import Cache
 
         Cache.set_audio(not Cache.get_audio())
         icon.update_menu()
@@ -326,7 +326,7 @@ def _run_tray() -> None:
         return "Pause assistant" if controller.is_running() else "Resume assistant"
 
     def _mute_label(item) -> str:
-        from helpers.cache import Cache
+        from helpers.core.cache import Cache
 
         return "Mute" if Cache.get_audio() else "Unmute"
 
@@ -351,7 +351,7 @@ def _run_tray() -> None:
         # port and the instance lock. icon.stop() runs the normal exit path.
         _stop_hotkey()
         controller.shutdown()
-        from helpers.media_pause import resume_all
+        from helpers.voice.media_pause import resume_all
 
         resume_all()
         instance.release()
@@ -362,7 +362,7 @@ def _run_tray() -> None:
     def _on_restart(icon, item) -> None:
         threading.Thread(target=_do_restart, daemon=True, name="restart").start()
 
-    from helpers import restart as _web_restart
+    from helpers.web import restart as _web_restart
 
     _web_restart.set_handler(_do_restart)
 
@@ -423,7 +423,7 @@ def _run_tray() -> None:
         except Exception:
             pass  # some shells have no balloon support; the bell still has it
 
-    from helpers.events import subscribe, unsubscribe
+    from helpers.core.events import subscribe, unsubscribe
 
     subscribe(_on_event)
 
@@ -438,7 +438,7 @@ def _run_tray() -> None:
     # after that the user's own open_browser_on_start choice decides.
     first_run = False
     try:
-        from helpers.memory_db import get_kv, recent_turns, set_kv
+        from helpers.memory.memory_db import get_kv, recent_turns, set_kv
 
         if not get_kv("first_run_browser_opened", ""):
             set_kv("first_run_browser_opened", "1")
@@ -483,7 +483,7 @@ def _run_tray() -> None:
     _stop_hotkey()
     controller.shutdown()
     # os._exit below bypasses atexit — resume paused media explicitly first.
-    from helpers.media_pause import resume_all
+    from helpers.voice.media_pause import resume_all
 
     resume_all()
     import os as _os

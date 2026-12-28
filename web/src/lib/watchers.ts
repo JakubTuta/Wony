@@ -1,4 +1,4 @@
-// What the user calls each watcher in helpers/triggers.py; the names are internal.
+// What the user calls each watcher in helpers/automation/triggers.py; the names are internal.
 const WATCHER_LABELS: Record<string, string> = {
   event_soon: 'meeting reminder',
   leave_time: 'time to leave',

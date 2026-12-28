@@ -11,7 +11,7 @@
 
 cd "$(dirname "$0")" || exit 1
 
-# This launcher is the touch panel's (helpers/edition.py); the PC has Wony.bat.
+# This launcher is the touch panel's (helpers/core/edition.py); the PC has Wony.bat.
 WONY_EDITION="${WONY_EDITION:-panel}"
 export WONY_EDITION
 

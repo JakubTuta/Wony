@@ -4,7 +4,7 @@ Record yourself saying the wake word, for training/my_recordings/.
     python training/record_wake_word.py
     python training/record_wake_word.py "hey wony" --count 20
 
-Uses the same VAD capture Wony itself uses for commands (helpers.mic), so
+Uses the same VAD capture Wony itself uses for commands (helpers.voice.mic), so
 each clip is auto-trimmed to the speech (silence before/after dropped) with
 no editing needed — say the phrase after the prompt, then stop; a short
 pause ends the clip automatically. Run this from the Wony repo's own
@@ -30,7 +30,7 @@ OUTDIR_DEFAULT = os.path.join(ROOT, "training", "my_recordings")
 
 def _default_phrase() -> str:
     try:
-        from helpers.config import Config
+        from helpers.core.config import Config
         Config.load()
         phrase = str(Config.get("voice.wake_word.phrase", "") or "").strip()
         return phrase or "hey wony"
@@ -58,7 +58,7 @@ def main() -> None:
     try:
         import soundfile as sf
 
-        from helpers import mic
+        from helpers.voice import mic
     except ImportError as e:
         print(f"Missing dependency ({e}). This needs the Voice I/O feature installed —"
               " run 'python setup.py', select it, and try again.")

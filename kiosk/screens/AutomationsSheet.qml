@@ -3,7 +3,7 @@ import "../theme"
 import "../state"
 import "../components"
 
-// Things Wony does on its own when something happens (helpers/automations.py):
+// Things Wony does on its own when something happens (helpers/automation/automations.py):
 // switch one off, or run it now. They are made by asking in words.
 BottomSheet {
     id: root

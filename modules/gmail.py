@@ -1,12 +1,12 @@
 import typing
 
-from helpers import edition
-from helpers.accounts import CREDENTIALS_FILE, GOOGLE_SETUP_HINT
-from helpers.decorators import capture_response
-from helpers.mail_core import MailCore
-from helpers.mail_google import GoogleMail
-from helpers.registry import method_job, register_service
-from helpers.requirements import Requirement
+from helpers.core import edition
+from helpers.core.decorators import capture_response
+from helpers.core.registry import method_job, register_service
+from helpers.core.requirements import Requirement
+from helpers.providers.accounts import CREDENTIALS_FILE, GOOGLE_SETUP_HINT
+from helpers.providers.mail_core import MailCore
+from helpers.providers.mail_google import GoogleMail
 
 
 @register_service(
@@ -18,8 +18,8 @@ from helpers.requirements import Requirement
     ),
 )
 class Gmail:
-    """Gmail: the jobs only. The logic is helpers/mail_core.py, shared with Outlook;
-    what talks to Google is helpers/mail_google.py."""
+    """Gmail: the jobs only. The logic is helpers/providers/mail_core.py, shared with Outlook;
+    what talks to Google is helpers/providers/mail_google.py."""
 
     def __init__(self):
         self.core = MailCore(GoogleMail(), "gmail")

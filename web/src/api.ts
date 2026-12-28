@@ -10,7 +10,7 @@ export interface Job {
   module: string;
   summary: string;
   description: string;
-  /** The job has a confirm gate (see helpers/confirm.py). */
+  /** The job has a confirm gate (see helpers/safety/confirm.py). */
   confirms: boolean;
   /** Which values of `args.action` ask first — null when every call does. */
   confirm_words: string[] | null;
@@ -49,7 +49,7 @@ export interface HealthResponse {
   compute?: Compute;
   diagnostics?: Diagnostic[];
   background: string[];
-  /** Whether each watcher (helpers/triggers.py) is on, by trigger name. */
+  /** Whether each watcher (helpers/automation/triggers.py) is on, by trigger name. */
   triggers: Record<string, boolean>;
 }
 

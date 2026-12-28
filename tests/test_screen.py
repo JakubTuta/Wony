@@ -6,7 +6,7 @@ fails on any QML warning; then taps a few things and checks what reached the API
 Needs PySide6 (requirements/dev-screen.txt) and the fastapi/uvicorn the server
 already uses; without PySide6 the Qt tests skip.
 
-Also covers how the panel is found and launched (helpers/screen.py).
+Also covers how the panel is found and launched (helpers/panel/screen.py).
 """
 import importlib.util
 import os
@@ -321,7 +321,7 @@ class TestPanel(unittest.TestCase):
         )
 
     def test_a_routine_runs_over_the_socket_the_guard_lets_through(self) -> None:
-        """The fixture applies helpers/local_only.py. If the panel's WebSocket sent
+        """The fixture applies helpers/web/local_only.py. If the panel's WebSocket sent
         an Origin the real server refuses, it would never connect and say
         'Not connected' instead of sending the sentence."""
         self.tap(ROUTINE_TILE)
@@ -581,19 +581,19 @@ class TestPanel(unittest.TestCase):
 
 class TestFindingThePanel(unittest.TestCase):
     def test_the_qml_tool_wins_and_gets_the_api_after_a_double_dash(self) -> None:
-        from helpers import screen
+        from helpers.panel import screen
 
-        with mock.patch("helpers.screen.shutil.which", return_value="/usr/bin/qml6"):
+        with mock.patch("helpers.panel.screen.shutil.which", return_value="/usr/bin/qml6"):
             command = screen.panel_command("http://127.0.0.1:8000", windowed=True)
         self.assertEqual(command[0], "/usr/bin/qml6")
         self.assertTrue(command[1].endswith("Main.qml"))
         self.assertEqual(command[2:], ["--", "--api", "http://127.0.0.1:8000", "--windowed"])
 
     def test_a_dev_machine_falls_back_to_the_pyside_launcher(self) -> None:
-        from helpers import screen
+        from helpers.panel import screen
 
-        with mock.patch("helpers.screen._qml_tool", return_value=None), mock.patch(
-            "helpers.screen.importlib.util.find_spec", return_value=object()
+        with mock.patch("helpers.panel.screen._qml_tool", return_value=None), mock.patch(
+            "helpers.panel.screen.importlib.util.find_spec", return_value=object()
         ):
             command = screen.panel_command("http://127.0.0.1:8000")
         self.assertEqual(command[0], sys.executable)
@@ -601,19 +601,19 @@ class TestFindingThePanel(unittest.TestCase):
         self.assertEqual(command[2:], ["--api", "http://127.0.0.1:8000"])
 
     def test_nothing_to_run_it_with_says_so(self) -> None:
-        from helpers import screen
+        from helpers.panel import screen
 
-        with mock.patch("helpers.screen._qml_tool", return_value=None), mock.patch(
-            "helpers.screen.importlib.util.find_spec", return_value=None
+        with mock.patch("helpers.panel.screen._qml_tool", return_value=None), mock.patch(
+            "helpers.panel.screen.importlib.util.find_spec", return_value=None
         ):
             self.assertIsNone(screen.panel_command("http://127.0.0.1:8000"))
 
     def test_only_packages_dpkg_does_not_know_are_missing(self) -> None:
-        from helpers import screen
+        from helpers.panel import screen
 
         have = {"qml-qt6", "labwc"}
-        with mock.patch("helpers.screen.shutil.which", return_value="/usr/bin/dpkg-query"), mock.patch(
-            "helpers.screen.installed", side_effect=lambda package: package in have
+        with mock.patch("helpers.panel.screen.shutil.which", return_value="/usr/bin/dpkg-query"), mock.patch(
+            "helpers.panel.screen.installed", side_effect=lambda package: package in have
         ):
             missing = screen.missing_packages()
         self.assertNotIn("labwc", missing)
@@ -621,13 +621,13 @@ class TestFindingThePanel(unittest.TestCase):
         self.assertEqual(len(missing), len(screen.APT_PACKAGES) - len(have))
 
     def test_off_debian_nothing_is_reported_missing(self) -> None:
-        from helpers import screen
+        from helpers.panel import screen
 
-        with mock.patch("helpers.screen.shutil.which", return_value=None):
+        with mock.patch("helpers.panel.screen.shutil.which", return_value=None):
             self.assertEqual(screen.missing_packages(), [])
 
     def test_the_install_command_names_every_package(self) -> None:
-        from helpers import screen
+        from helpers.panel import screen
 
         command = screen.install_command(screen.APT_PACKAGES)
         self.assertTrue(command.startswith("sudo apt-get install -y "))

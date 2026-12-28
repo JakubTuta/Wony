@@ -12,14 +12,14 @@ _NOW = datetime(2026, 9, 30, 10, 0).astimezone()
 def _at(hour: int) -> str:
     """That hour on the test day, in the clock the code under test reads (a
     fixed offset taken today, which differs from _NOW's across a clock change)."""
-    from helpers.timeutil import local_tz
+    from helpers.core.timeutil import local_tz
 
     return datetime(2026, 9, 30, hour, tzinfo=local_tz()).isoformat()
 
 
 def _calendar(service=None, write=True):
-    from helpers.calendar_core import CalendarCore
-    from helpers.calendar_google import GoogleCalendar
+    from helpers.providers.calendar_core import CalendarCore
+    from helpers.providers.calendar_google import GoogleCalendar
 
     backend = GoogleCalendar()
     backend._svc = lambda account: service
@@ -30,15 +30,15 @@ def _calendar(service=None, write=True):
 
 def _patches():
     return (
-        mock.patch("helpers.calendar_core.now_local", return_value=_NOW),
-        mock.patch("helpers.timeutil.now_local", return_value=_NOW),
-        mock.patch("helpers.calendar_core.Accounts.resolve", return_value="main"),
+        mock.patch("helpers.providers.calendar_core.now_local", return_value=_NOW),
+        mock.patch("helpers.core.timeutil.now_local", return_value=_NOW),
+        mock.patch("helpers.providers.calendar_core.Accounts.resolve", return_value="main"),
     )
 
 
 class TestBusyTime(unittest.TestCase):
     def test_free_and_cancelled_events_and_declined_invitations_do_not_block_time(self) -> None:
-        from helpers.calendar_google import _event
+        from helpers.providers.calendar_google import _event
 
         def busy(raw):
             return _event(raw, "main", "primary").busy
@@ -52,15 +52,15 @@ class TestBusyTime(unittest.TestCase):
     def test_an_all_day_birthday_does_not_take_the_whole_working_day(self) -> None:
         """Every all-day event filled the day, so 'when am I free' answered
         'never' on anyone's birthday."""
-        from helpers import calendar_core
-        from helpers.calendar_google import _event
+        from helpers.providers import calendar_core
+        from helpers.providers.calendar_google import _event
 
         birthday = _event({"summary": "Anna's birthday", "transparency": "transparent",
                            "start": {"date": "2026-09-30"}, "end": {"date": "2026-10-01"}}, "main", "primary")
         service = mock.MagicMock()
         core = _calendar(service)
         with mock.patch.object(core.backend, "events", return_value=[birthday]), \
-                mock.patch("helpers.calendar_core.Config.module_settings",
+                mock.patch("helpers.providers.calendar_core.Config.module_settings",
                            return_value={"work_start_hour": 9, "work_end_hour": 18}):
             out = calendar_core._free_slots(_NOW, 30, [(core, "main")])
         self.assertIn("09:00 – 18:00", out)
@@ -68,8 +68,8 @@ class TestBusyTime(unittest.TestCase):
     def test_free_time_covers_every_providers_account(self) -> None:
         """Microsoft cannot answer free/busy for a personal account, so both
         providers are read the same way: from their events."""
-        from helpers import calendar_core
-        from helpers.calendar_core import Event
+        from helpers.providers import calendar_core
+        from helpers.providers.calendar_core import Event
 
         google, microsoft = _calendar(), _calendar()
         busy = Event(id="1", start=_at(15), end=_at(16))
@@ -122,7 +122,7 @@ class TestRepeating(unittest.TestCase):
 
 class TestAnsweringInvitations(unittest.TestCase):
     def _invitation(self):
-        from helpers.calendar_core import Attendee, Event
+        from helpers.providers.calendar_core import Attendee, Event
 
         return Event(id="e1", title="Review", calendar_id="primary", attendees=[
             Attendee(email="boss@x.com", response="accepted"),
@@ -158,7 +158,7 @@ class TestAnsweringInvitations(unittest.TestCase):
 
 class TestChangingGuests(unittest.TestCase):
     def test_a_guest_added_to_an_event_keeps_the_ones_already_on_it(self) -> None:
-        from helpers.calendar_core import Attendee, Event, EventChange
+        from helpers.providers.calendar_core import Attendee, Event, EventChange
 
         service = mock.MagicMock()
         service.events().get().execute.return_value = {"attendees": [
@@ -178,14 +178,14 @@ class TestCalendarAmbiguity(unittest.TestCase):
         "move the standup" rewrote whichever standup came back first."""
         import inspect
 
-        from helpers.calendar_core import CalendarCore
+        from helpers.providers.calendar_core import CalendarCore
 
         for name in ("_edit", "_delete", "_respond"):
             with self.subTest(job=name):
                 self.assertIn("_resolve_one", inspect.getsource(getattr(CalendarCore, name)))
 
     def test_the_resolver_reports_both_failures(self) -> None:
-        from helpers.calendar_core import CalendarCore, Event
+        from helpers.providers.calendar_core import CalendarCore, Event
 
         core = CalendarCore(mock.Mock(), "calendar")
         two = [Event(id="1", title="standup"), Event(id="2", title="standup")]

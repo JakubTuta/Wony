@@ -10,8 +10,8 @@ import tempfile
 import unittest
 from unittest import mock
 
-from helpers import guide, lookup, settings
-from helpers.config import Config
+from helpers.core import guide, lookup, settings
+from helpers.core.config import Config
 from tests import panel_only, pc_only
 
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -153,7 +153,7 @@ class TestNoKeyLeaks(unittest.TestCase):
     def test_no_key_value_reaches_the_assistant(self) -> None:
         """Keys live in .env, so the settings never hold one — but a feature's state
         names the variable it is waiting for, and that must stay a name."""
-        from helpers.registry import ServiceRegistry
+        from helpers.core.registry import ServiceRegistry
 
         names = {"ANTHROPIC_API_KEY", "GEMINI_API_KEY"}
         for requirement in ServiceRegistry.get_module_requirements().values():
@@ -172,7 +172,7 @@ class TestFeatureState(unittest.TestCase):
     """What a feature is waiting for, said from the registry — never a list kept here."""
 
     def _state(self, enabled: set, status: dict, requirements: dict, hints: dict = None) -> str:
-        from helpers.registry import ServiceRegistry
+        from helpers.core.registry import ServiceRegistry
 
         with mock.patch.object(ServiceRegistry, "get_module_status", return_value=status), \
                 mock.patch.object(ServiceRegistry, "get_module_hints", return_value=hints or {}), \
@@ -188,7 +188,7 @@ class TestFeatureState(unittest.TestCase):
 
         self.assertIn("restarts", self._state({"demo"}, {"demo": ("disabled", "not in enabled_modules")}, {}))
 
-        from helpers.requirements import Requirement
+        from helpers.core.requirements import Requirement
 
         needs = Requirement(env_vars=["WONY_TEST_NO_SUCH_VAR"], setup_hint="Run install.bat again.")
         text = self._state(set(), {}, {"demo": needs})
@@ -215,8 +215,8 @@ class TestWhere(unittest.TestCase):
 
     @pc_only
     def test_a_switch_that_is_off_points_at_the_page_not_the_file(self) -> None:
-        from helpers.calendar_core import CalendarCore
-        from helpers.mail_core import MailCore
+        from helpers.providers.calendar_core import CalendarCore
+        from helpers.providers.mail_core import MailCore
         from modules import desktop, mcp
 
         Config.load()
@@ -235,8 +235,8 @@ class TestWhere(unittest.TestCase):
 
     @panel_only
     def test_a_switch_that_is_off_points_at_the_screen_not_the_file(self) -> None:
-        from helpers.calendar_core import CalendarCore
-        from helpers.mail_core import MailCore
+        from helpers.providers.calendar_core import CalendarCore
+        from helpers.providers.mail_core import MailCore
         from modules import basics, home_assistant
 
         Config.load()

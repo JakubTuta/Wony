@@ -22,7 +22,7 @@ import uvicorn
 from fastapi import FastAPI, HTTPException, Response, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 
-from helpers import local_only
+from helpers.web import local_only
 
 DEFAULT_TILES = ["device:light.lamp", "device:cover.blinds", "device:lock.front",
                  "routine:good night", "timer:10", "volume"]
@@ -139,7 +139,7 @@ def _plan_png(width: int = 800, height: int = 600) -> bytes:
 
 
 class _LocalOnly:
-    """The guard the real server has (helpers/local_only.py), so the panel is
+    """The guard the real server has (helpers/web/local_only.py), so the panel is
     tested against it: a QML request that sent a foreign Origin would be refused
     here as it would be on the device. Also records every path asked for."""
 

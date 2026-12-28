@@ -4,11 +4,11 @@ import threading
 import typing
 from datetime import datetime
 
-from helpers import edition
-from helpers.config import Config
-from helpers.decorators import capture_response
-from helpers.logger import logger
-from helpers.registry import register_job
+from helpers.core import edition
+from helpers.core.config import Config
+from helpers.core.decorators import capture_response
+from helpers.core.logger import logger
+from helpers.core.registry import register_job
 
 # Seconds before a shutdown or restart, so the spoken reply finishes and there is
 # time to say "cancel". Wony does the waiting itself: any delay handed to
@@ -60,7 +60,7 @@ def weather(city: str = "", when: typing.Literal["now", "today", "tomorrow", "we
     Returns:
         str: The weather report.
     """
-    from helpers import weather as service
+    from helpers.info import weather as service
 
     return service.report(city, when)
 
@@ -79,7 +79,7 @@ def calculate(expression: str) -> str:
     Returns:
         str: The answer, or why it could not be worked out.
     """
-    from helpers import calculator
+    from helpers.info import calculator
 
     try:
         return calculator.answer(expression)
@@ -152,7 +152,7 @@ else:
         Returns:
             str: What happened, or why it did not.
         """
-        from helpers import lowpower
+        from helpers.panel import lowpower
 
         # Only the four declared words reach here from the agent (validate_args
         # rejects the rest), which is what keeps the confirm gate's list complete.
@@ -187,7 +187,7 @@ def _run_power_command(verb: str, systemctl_action: str) -> str:
     console on this device, and a touch screen cannot answer input(). The UI
     confirms before it ever gets here."""
     if not bool(Config.get("modules.basics.allow_power_off", False)):
-        from helpers.settings import where
+        from helpers.core.settings import where
 
         logger.log_system_event(f"{systemctl_action}_refused", "Power control is disabled.")
         return (

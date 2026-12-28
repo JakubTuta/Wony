@@ -10,11 +10,11 @@ import re
 import typing
 from datetime import datetime
 
-from helpers.config import Config
-from helpers.decorators import capture_response
-from helpers.registry import register_job
-from helpers.requirements import Requirement
-from helpers.untrusted import wrap
+from helpers.core.config import Config
+from helpers.core.decorators import capture_response
+from helpers.core.registry import register_job
+from helpers.core.requirements import Requirement
+from helpers.safety.untrusted import wrap
 
 # Folders that hold the app's own files and the bin, not notes.
 _SKIP_DIRS = {".obsidian", ".trash", ".git", "node_modules"}
@@ -129,7 +129,7 @@ def _add(root: str, text: str, note: str) -> str:
     if not text.strip():
         return "Error: What should I add?"
     if not Config.get("modules.vault.allow_write", False):
-        from helpers.settings import where
+        from helpers.core.settings import where
 
         return f"Adding to your notes is switched off. Turn on {where('modules.vault.allow_write')} to allow it."
     if note.strip():
@@ -198,8 +198,8 @@ def _find(root: str, words: str) -> str:
 
 
 def _sync(root: str) -> str:
-    from helpers import semantic
-    from helpers.jobs import BackgroundJobs
+    from helpers.core.jobs import BackgroundJobs
+    from helpers.memory import semantic
 
     if not semantic.is_available():
         return "Searching notes by meaning needs Better memory. Run install.bat again and tick Better memory."
@@ -208,8 +208,8 @@ def _sync(root: str) -> str:
         return "Every note is already read in."
 
     def work() -> None:
-        from helpers.notify import notify
-        from helpers.text_extract import extract_file
+        from helpers.automation.notify import notify
+        from helpers.memory.text_extract import extract_file
 
         for path in todo:
             text = extract_file(path)

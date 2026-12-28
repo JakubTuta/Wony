@@ -10,9 +10,9 @@ import subprocess
 import sys
 import typing
 
-from helpers.decorators import capture_response
-from helpers.registry import register_job
-from helpers.requirements import Requirement
+from helpers.core.decorators import capture_response
+from helpers.core.registry import register_job
+from helpers.core.requirements import Requirement
 
 _PC_REQ = Requirement(
     pip_modules=["pycaw", "winrt"],
@@ -239,7 +239,7 @@ def _focus(value: str) -> str:
 # Wi-Fi and Bluetooth
 
 def _radio(kind: str, value: str) -> str:
-    from helpers.turn_context import at_machine, user_present
+    from helpers.safety.turn_context import at_machine, user_present
 
     wanted = _on_off(value)
     if wanted is None:
@@ -306,7 +306,7 @@ def _now_playing() -> str:
 
 
 async def _describe_player() -> str:
-    from helpers.untrusted import wrap
+    from helpers.safety.untrusted import wrap
 
     session = await _session()
     if session is None:

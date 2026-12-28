@@ -12,7 +12,7 @@ from pydantic import BaseModel
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 _KEY_CALL = re.compile(r"""Config\.get\(\s*["']([A-Za-z0-9_.]+)["']""")
-_SEARCH_DIRS = ("helpers", "modules", ".")
+_SEARCH_PATTERNS = ("helpers/**/*.py", "modules/**/*.py", "*.py")
 
 _MISSING = object()
 
@@ -31,8 +31,8 @@ def _dead_keys(node: dict, model: type, prefix: str = "") -> list:
 
 def _all_keys() -> dict:
     keys: dict = {}
-    for directory in _SEARCH_DIRS:
-        for path in glob.glob(os.path.join(_REPO_ROOT, directory, "*.py")):
+    for pattern in _SEARCH_PATTERNS:
+        for path in glob.glob(os.path.join(_REPO_ROOT, pattern), recursive=True):
             with open(path, "r", encoding="utf-8") as fh:
                 source = fh.read()
             for match in _KEY_CALL.finditer(source):
@@ -52,7 +52,7 @@ def _leaves(node: dict, prefix: tuple = ()):
 
 class TestConfigKeys(unittest.TestCase):
     def test_every_key_resolves(self) -> None:
-        from helpers.config import Config
+        from helpers.core.config import Config
 
         Config.load(os.path.join(_REPO_ROOT, "config.example.yaml"))
 
@@ -75,7 +75,7 @@ class TestConfigKeys(unittest.TestCase):
         """Deleting a line from config.yaml must not change behaviour."""
         import yaml
 
-        from helpers.config import AppSettings
+        from helpers.core.config import AppSettings
 
         with open(os.path.join(_REPO_ROOT, "config.example.yaml"), encoding="utf-8") as fh:
             example = yaml.safe_load(fh) or {}
@@ -83,7 +83,7 @@ class TestConfigKeys(unittest.TestCase):
         try:
             defaults = AppSettings().model_dump()
         finally:
-            from helpers.config import Config
+            from helpers.core.config import Config
 
             Config.load()
 
@@ -99,7 +99,7 @@ class TestConfigKeys(unittest.TestCase):
     def _assert_no_dead_keys(self, filename: str) -> None:
         import yaml
 
-        from helpers.config import AppSettings
+        from helpers.core.config import AppSettings
 
         with open(os.path.join(_REPO_ROOT, filename), encoding="utf-8") as fh:
             raw = yaml.safe_load(fh) or {}

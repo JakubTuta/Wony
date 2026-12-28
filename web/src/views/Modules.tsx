@@ -148,7 +148,7 @@ export function Modules({
   );
 }
 
-/** A module's own settings fields (see helpers/settings.py's `module=`),
+/** A module's own settings fields (see helpers/core/settings.py's `module=`),
  * so turning a module on and configuring what it needs both happen on this
  * one page instead of sending the user to Settings for half of it. */
 function ModuleConfigFields({ fields }: { fields: SettingField[] }) {

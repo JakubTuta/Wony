@@ -11,8 +11,9 @@ _NOON = datetime(2026, 3, 2, 12, 0, tzinfo=timezone.utc)
 
 class TestTimeToLeave(unittest.TestCase):
     def setUp(self) -> None:
-        from helpers import memory_db, triggers
-        from helpers.config import Config
+        from helpers.automation import triggers
+        from helpers.core.config import Config
+        from helpers.memory import memory_db
         from modules.maps import Trip
 
         Config.load(os.path.join(_REPO_ROOT, "config.example.yaml"))
@@ -32,9 +33,9 @@ class TestTimeToLeave(unittest.TestCase):
             return Trip(self.minutes * 60, "by car", False)
 
         for patch in (
-            mock.patch("helpers.timeutil.now_local", lambda: self.now),
-            mock.patch("helpers.calendar_core.services", return_value=[object()]),
-            mock.patch("helpers.calendar_core.agenda_all", lambda days=2: {"events": [self.event]}),
+            mock.patch("helpers.core.timeutil.now_local", lambda: self.now),
+            mock.patch("helpers.providers.calendar_core.services", return_value=[object()]),
+            mock.patch("helpers.providers.calendar_core.agenda_all", lambda days=2: {"events": [self.event]}),
             mock.patch("modules.maps.travel_time", travel),
             mock.patch.object(triggers, "_module_on", return_value=True),
         ):
@@ -79,17 +80,17 @@ class TestTimeToLeave(unittest.TestCase):
 
 class TestTravelTime(unittest.TestCase):
     def setUp(self) -> None:
-        from helpers.config import Config
+        from helpers.core.config import Config
 
         Config.load(os.path.join(_REPO_ROOT, "config.example.yaml"))
 
     def test_without_google_the_open_map_answers(self) -> None:
-        from helpers.location import Place
+        from helpers.info.location import Place
         from modules import maps
 
-        with mock.patch("helpers.location.here", return_value=Place(1.0, 2.0, "", "windows")), \
+        with mock.patch("helpers.info.location.here", return_value=Place(1.0, 2.0, "", "windows")), \
                 mock.patch.object(maps, "_google_key", return_value=""), \
                 mock.patch.object(maps, "_osm_point", return_value=(1.1, 2.1)), \
-                mock.patch("helpers.osm.route", return_value={"seconds": 900, "meters": 8000}):
+                mock.patch("helpers.info.osm.route", return_value={"seconds": 900, "meters": 8000}):
             trip = maps.travel_time("Main Street 5")
         self.assertEqual((trip.seconds, trip.rough), (900.0, False))

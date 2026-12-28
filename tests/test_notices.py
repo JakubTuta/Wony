@@ -12,15 +12,15 @@ class _NoticeTest(unittest.TestCase):
     """A throwaway database, no speaker, no log files, and every event caught."""
 
     def setUp(self) -> None:
-        from helpers import events
-        from helpers.conversation import Conversation
+        from helpers.core import events
+        from helpers.memory.conversation import Conversation
 
         fresh_database(self.addCleanup)
         for patcher in (
-            mock.patch("helpers.audio.Audio"),
-            mock.patch("helpers.logger.logger"),
-            mock.patch("helpers.triggers.logger"),
-            mock.patch("helpers.semantic.is_available", return_value=False),
+            mock.patch("helpers.voice.audio.Audio"),
+            mock.patch("helpers.core.logger.logger"),
+            mock.patch("helpers.automation.triggers.logger"),
+            mock.patch("helpers.memory.semantic.is_available", return_value=False),
             # Wide enough that nothing is trimmed, so no summary call is made.
             mock.patch.object(Conversation, "_max_turns", return_value=50),
         ):
@@ -33,7 +33,7 @@ class _NoticeTest(unittest.TestCase):
         self.addCleanup(events.unsubscribe, self.events.append)
 
     def history(self):
-        from helpers.conversation import Conversation
+        from helpers.memory.conversation import Conversation
 
         return Conversation.get_messages()
 
@@ -41,7 +41,7 @@ class _NoticeTest(unittest.TestCase):
 class TestTheNextTurnSeesIt(_NoticeTest):
 
     def test_a_browse_result_arrives_fenced(self) -> None:
-        from helpers import browser
+        from helpers.ai import browser
         from modules import web
 
         def run_now(name, target, pass_stop_event=False, user_task=False):
@@ -50,8 +50,8 @@ class TestTheNextTurnSeesIt(_NoticeTest):
 
         with mock.patch.object(browser, "available", return_value=True), \
                 mock.patch.object(web, "_run_task", return_value="The battery is 5000 mAh."), \
-                mock.patch("helpers.jobs.BackgroundJobs.is_running", return_value=False), \
-                mock.patch("helpers.jobs.BackgroundJobs.start", side_effect=run_now):
+                mock.patch("helpers.core.jobs.BackgroundJobs.is_running", return_value=False), \
+                mock.patch("helpers.core.jobs.BackgroundJobs.start", side_effect=run_now):
             web._start_task("https://example.com", "find the battery size")
 
         _, assistant = self.history()
@@ -59,8 +59,8 @@ class TestTheNextTurnSeesIt(_NoticeTest):
         self.assertIn('<<<untrusted source="browse"', assistant["content"])
 
     def test_a_job_that_notifies_mid_turn_does_not_wait_for_its_own_turn(self) -> None:
-        from helpers.decorators import agent_lock
-        from helpers.notify import notify
+        from helpers.automation.notify import notify
+        from helpers.core.decorators import agent_lock
 
         def job_inside_a_turn() -> None:
             with agent_lock:
@@ -73,12 +73,12 @@ class TestTheNextTurnSeesIt(_NoticeTest):
         self.assertEqual(len(self.history()), 2)
 
     def test_the_calendar_watchers_message_is_in_the_history(self) -> None:
-        from helpers import triggers
-        from helpers.turn import TurnResult
+        from helpers.ai.turn import TurnResult
+        from helpers.automation import triggers
 
         said = "A new calendar entry: a PKP Intercity trip from Kraków to Warszawa."
         watcher = triggers.Trigger("new_event", "", lambda: None, 0.0, 0.0, trusted=False)
-        with mock.patch("helpers.turn.run_turn", return_value=TurnResult(said, [], False, None)):
+        with mock.patch("helpers.ai.turn.run_turn", return_value=TurnResult(said, [], False, None)):
             triggers._fire(watcher, "New on the calendar: 'Podróż z PKP Intercity'.")
 
         user, assistant = self.history()
@@ -93,8 +93,8 @@ class TestTheNextTurnSeesIt(_NoticeTest):
         self.assertEqual(turn["source"], "trigger:new_event")
 
     def test_a_reminder_reads_as_wonys_own_words_and_outlives_a_restart(self) -> None:
-        from helpers.memory_db import visible_turns
-        from helpers.notify import notify
+        from helpers.automation.notify import notify
+        from helpers.memory.memory_db import visible_turns
 
         notify("Reminder: call Anna", kind="reminder", source="scheduler")
 
@@ -110,36 +110,36 @@ class TestWatcherWithoutTheModel(_NoticeTest):
     it found, not "Something went wrong" and not nothing."""
 
     def _fire(self, result) -> str:
-        from helpers import triggers
+        from helpers.automation import triggers
 
         watcher = triggers.Trigger("new_event", "", lambda: None, 0.0, 0.0, trusted=False)
         fact = "New on the calendar: 'Train to Warszawa' (2026-10-17 12:16)."
-        with mock.patch("helpers.turn.run_turn", return_value=result):
+        with mock.patch("helpers.ai.turn.run_turn", return_value=result):
             triggers._fire(watcher, fact)
         (sent,) = [e["text"] for e in self.events if e.get("type") == "notification"]
         self.assertIn(fact, self.history()[-1]["content"])
         return sent
 
     def test_a_failed_ai_call_sends_the_fact(self) -> None:
-        from helpers.turn import TurnResult
+        from helpers.ai.turn import TurnResult
 
         failure = "Something went wrong: provider unreachable"
         sent = self._fire(TurnResult(failure, [], False, failure))
         self.assertEqual(sent, "New on the calendar: 'Train to Warszawa' (2026-10-17 12:16).")
 
     def test_a_turn_that_ran_out_of_time_sends_the_fact(self) -> None:
-        from helpers.turn import TurnResult
+        from helpers.ai.turn import TurnResult
 
         sent = self._fire(TurnResult("Sorry, that took too long — I'm stopping there.", [], True, None))
         self.assertIn("Train to Warszawa", sent)
 
     def test_a_new_event_says_when_it_is(self) -> None:
-        from helpers import triggers
-        from helpers.calendar_core import Event
+        from helpers.automation import triggers
+        from helpers.providers.calendar_core import Event
 
         cal = mock.Mock()
         cal.new_events.return_value = [Event(id="e1", title="Train to Warszawa", start="2026-10-17T12:16:00+02:00")]
-        with mock.patch("helpers.calendar_core.services", return_value=[cal]):
+        with mock.patch("helpers.providers.calendar_core.services", return_value=[cal]):
             self.assertIsNone(triggers._new_event())  # the first poll only records
             self.assertEqual(triggers._new_event(), "New on the calendar: 'Train to Warszawa' (2026-10-17 12:16).")
 
@@ -161,8 +161,8 @@ class TestPrivateStaysOffTheModel(_NoticeTest):
 
 class TestNoticesAreNotTheUsersWords(_NoticeTest):
     def test_learning_and_the_person_lookup_skip_them(self) -> None:
-        from helpers import learn, people
-        from helpers.notify import notify
+        from helpers.automation.notify import notify
+        from helpers.memory import learn, people
 
         for i in range(learn._MIN_NEW_TURNS):
             notify(f"Reminder {i}: send Anna the budget", kind="reminder", source="scheduler")
@@ -175,7 +175,7 @@ class TestNoticesAreNotTheUsersWords(_NoticeTest):
 
 class TestNoticeContext(_NoticeTest):
     def test_the_model_reads_it_and_nobody_else_does(self) -> None:
-        from helpers.notify import notify
+        from helpers.automation.notify import notify
 
         notify("I missed the lights.", source="scheduler", context="job lights off, id abc")
 
@@ -187,7 +187,7 @@ class TestNotifications(unittest.TestCase):
     def test_wipe_erases_everything_but_the_web_port(self) -> None:
         """'Erase everything you know about me' covers reminders that already fired, but
         not web.port, which is not user data."""
-        from helpers import memory_db
+        from helpers.memory import memory_db
 
         fresh_database(self.addCleanup)
         memory_db.set_kv("web.port", "54321")
@@ -207,15 +207,16 @@ class TestNotifications(unittest.TestCase):
     def test_notify_survives_a_dead_database(self) -> None:
         """A poller must not die because the DB is locked — the message still
         has to reach a connected client."""
-        from helpers import events, notify as notify_mod
+        from helpers.automation import notify as notify_mod
+        from helpers.core import events
 
         seen = []
         events.subscribe(seen.append)
         try:
             with mock.patch(
-                "helpers.memory_db.insert_notification",
+                "helpers.memory.memory_db.insert_notification",
                 side_effect=OSError("database is locked"),
-            ), mock.patch("helpers.conversation.Conversation.record_notice",
+            ), mock.patch("helpers.memory.conversation.Conversation.record_notice",
                           side_effect=OSError("database is locked")):
                 notify_mod.notify("Timer done", kind="reminder", source="scheduler")
         finally:
@@ -228,10 +229,10 @@ class TestNotifications(unittest.TestCase):
     def test_several_messages_arrive_as_one(self) -> None:
         """The pollers hand over a list; passing it straight through would put
         the word 'list' on the screen."""
-        from helpers import notify as notify_mod
+        from helpers.automation import notify as notify_mod
 
-        with mock.patch("helpers.memory_db.insert_notification") as insert, \
-                mock.patch("helpers.conversation.Conversation.record_notice"):
+        with mock.patch("helpers.memory.memory_db.insert_notification") as insert, \
+                mock.patch("helpers.memory.conversation.Conversation.record_notice"):
             insert.side_effect = lambda text, kind, source: {
                 "id": 1, "ts": "", "kind": kind, "source": source,
                 "text": text, "acknowledged": False,
@@ -245,10 +246,10 @@ class TestNotifications(unittest.TestCase):
     def test_odd_messages_do_not_raise(self) -> None:
         # kind reaches the UI as a style name; an unknown one must not throw inside a background
         # thread.
-        from helpers import notify as notify_mod
+        from helpers.automation import notify as notify_mod
 
-        with mock.patch("helpers.memory_db.insert_notification") as insert, \
-                mock.patch("helpers.conversation.Conversation.record_notice"):
+        with mock.patch("helpers.memory.memory_db.insert_notification") as insert, \
+                mock.patch("helpers.memory.conversation.Conversation.record_notice"):
             insert.side_effect = lambda text, kind, source: {
                 "id": 1, "ts": "", "kind": kind, "source": source,
                 "text": text, "acknowledged": False,
@@ -259,7 +260,7 @@ class TestNotifications(unittest.TestCase):
         # An empty list from a poller that found nothing must not become a blank row in the
         # notifications screen.
 
-        with mock.patch("helpers.memory_db.insert_notification") as insert:
+        with mock.patch("helpers.memory.memory_db.insert_notification") as insert:
             notify_mod.notify([])
             notify_mod.notify("   ")
             insert.assert_not_called()

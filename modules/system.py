@@ -10,17 +10,17 @@ the temperature.
 
 import typing
 
-from helpers import edition
-from helpers.decorators import capture_response
-from helpers.registry import register_job
-from helpers.requirements import Requirement
+from helpers.core import edition
+from helpers.core.decorators import capture_response
+from helpers.core.registry import register_job
+from helpers.core.requirements import Requirement
 
 # Below this, a warning is worth saying out loud rather than just reading the number back.
 LOW_BATTERY_PERCENT = 20
 
 # A Pi 4 starts throttling itself at 80 °C and is already struggling before
 # that; 70 is the point where saying something is still useful. The panel's
-# temperature trigger fires on it too (helpers/triggers.py).
+# temperature trigger fires on it too (helpers/automation/triggers.py).
 HIGH_TEMPERATURE_C = 70
 
 # How long cpu_percent() samples for. The first call with no interval always

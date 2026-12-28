@@ -27,7 +27,7 @@ os.environ["WONY_CACHE_FILE"] = os.path.join(_scratch, "cache.json")
 # Registered first, so it runs after the database and log files are closed.
 atexit.register(shutil.rmtree, _scratch, ignore_errors=True)
 
-from helpers import edition  # noqa: E402
+from helpers.core import edition  # noqa: E402
 
 # For what only one edition has. CI runs the whole suite once as each
 # (WONY_EDITION=pc and WONY_EDITION=panel).
@@ -36,7 +36,7 @@ from helpers import edition  # noqa: E402
 def fresh_database(add_cleanup) -> None:
     """Point memory_db at an empty database until the cleanups run: pass
     self.addCleanup, or cls.addClassCleanup from setUpClass."""
-    from helpers import memory_db
+    from helpers.memory import memory_db
 
     original = memory_db._DB_FILE
 
@@ -53,11 +53,11 @@ def load_app():
     """A test client on the web server, with the example config and every module."""
     from fastapi.testclient import TestClient
 
-    from helpers.config import Config
+    from helpers.core.config import Config
 
     Config.load(os.path.join(_REPO_ROOT, "config.example.yaml"))
     import modules  # noqa: F401  (import triggers discover_services)
-    from helpers.web_app import build_app
+    from helpers.web.web_app import build_app
 
     return TestClient(build_app(), base_url="http://127.0.0.1:8123")
 
@@ -74,8 +74,8 @@ def patched_config(modules, switches=None):
     """Patches for Config so `modules` are on and `switches` (dotted key -> bool) set."""
     switches = switches or {}
     return (
-        mock.patch("helpers.config.Config.is_module_enabled", side_effect=lambda m: m in modules),
-        mock.patch("helpers.config.Config.get", side_effect=lambda key, default=None: switches.get(key, default)),
+        mock.patch("helpers.core.config.Config.is_module_enabled", side_effect=lambda m: m in modules),
+        mock.patch("helpers.core.config.Config.get", side_effect=lambda key, default=None: switches.get(key, default)),
     )
 
 

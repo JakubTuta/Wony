@@ -25,13 +25,13 @@ class TestPaths(unittest.TestCase):
         # fresh process: this one imported the module with it set.
         environment = {k: v for k, v in os.environ.items() if k != "WONY_DB_FILE"}
         done = subprocess.run(
-            [sys.executable, "-c", "import helpers.memory_db as db; print(db._DB_FILE)"],
+            [sys.executable, "-c", "import helpers.memory.memory_db as db; print(db._DB_FILE)"],
             cwd=_REPO_ROOT, env=environment, capture_output=True, text=True, check=True,
         )
         self._assert_in_repo(done.stdout.strip(), "wony.db")
 
     def test_credentials_are_repo_anchored(self) -> None:
-        import helpers.accounts as accounts
+        import helpers.providers.accounts as accounts
 
         self.assertTrue(os.path.isabs(accounts._ACCOUNTS_FILE))
         self.assertTrue(
@@ -44,7 +44,7 @@ class TestPaths(unittest.TestCase):
     def test_audio_flag_is_process_state(self) -> None:
         """Muting is not written to disk, where it would silence a running tray through
         the shared cache file."""
-        from helpers.cache import Cache
+        from helpers.core.cache import Cache
 
         before = Cache.get_audio()
         persisted = dict(Cache._values)
@@ -62,7 +62,7 @@ class TestPaths(unittest.TestCase):
 class TestConfigIsRepoAnchored(unittest.TestCase):
     def test_config_found_from_any_working_directory(self) -> None:
         """config.yaml is found from any working directory."""
-        from helpers.config import _resolve_yaml_path
+        from helpers.core.config import _resolve_yaml_path
 
         original = os.getcwd()
         with tempfile.TemporaryDirectory() as elsewhere:

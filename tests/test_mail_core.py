@@ -11,7 +11,7 @@ from tests.test_accounts import AccountsTestCase
 
 
 def _msg(id, date, sender="Marta K. <marta@x.com>", subject="Plan", **fields):
-    from helpers.mail_core import Msg
+    from helpers.providers.mail_core import Msg
 
     return Msg(id=id, date=date, sender=sender, subject=subject, plain=fields.pop("plain", "See you at 5."), **fields)
 
@@ -51,7 +51,7 @@ class FakeMail:
         return ["Work"]
 
     def modify(self, account, ids, action, label=""):
-        from helpers.mail_core import LabelMissing
+        from helpers.providers.mail_core import LabelMissing
 
         if action in ("label", "unlabel") and label != "Work":
             raise LabelMissing(label)
@@ -59,13 +59,13 @@ class FakeMail:
         return len(ids)
 
     def send(self, account, out, draft_only):
-        from helpers.mail_core import Sent
+        from helpers.providers.mail_core import Sent
 
         self.sent.append((account, out, draft_only))
         return Sent(draft_id="d1")
 
     def drafts(self, account):
-        from helpers.mail_core import Draft
+        from helpers.providers.mail_core import Draft
 
         return [Draft("d1", "a@x.com", "Hello")]
 
@@ -88,8 +88,8 @@ def _copy(msg):
 class CoreCase(AccountsTestCase):
     def setUp(self) -> None:
         super().setUp()
-        from helpers.accounts import Accounts
-        from helpers.mail_core import MailCore
+        from helpers.providers.accounts import Accounts
+        from helpers.providers.mail_core import MailCore
 
         Accounts.add_account("work", "google")
         Accounts.add_account("home", "google")
@@ -101,9 +101,9 @@ class CoreCase(AccountsTestCase):
         })
         self.core = MailCore(self.backend, "gmail")
         for patch in (
-            mock.patch("helpers.config.Config.module_settings", side_effect=lambda m: {"allow_write": self.write}),
-            mock.patch("helpers.cache.Cache.get_audio", return_value=False),
-            mock.patch("helpers.private_data.covers", return_value=False),
+            mock.patch("helpers.core.config.Config.module_settings", side_effect=lambda m: {"allow_write": self.write}),
+            mock.patch("helpers.core.cache.Cache.get_audio", return_value=False),
+            mock.patch("helpers.safety.private_data.covers", return_value=False),
         ):
             patch.start()
             self.addCleanup(patch.stop)
@@ -121,13 +121,13 @@ class TestReading(CoreCase):
         self.assertIn('<<<untrusted source="email">>>', out)
 
     def test_a_list_the_user_keeps_from_the_ai_has_no_bodies(self) -> None:
-        with mock.patch("helpers.private_data.covers", return_value=True):
+        with mock.patch("helpers.safety.private_data.covers", return_value=True):
             out = self.core.find()
         self.assertIn("Lunch", out)
         self.assertNotIn("See you at 5", out)
 
     def test_a_name_that_belongs_to_the_other_provider_is_refused(self) -> None:
-        from helpers.accounts import Accounts
+        from helpers.providers.accounts import Accounts
 
         Accounts.add_account("outlook_home", "microsoft")
         with self.assertRaises(RuntimeError) as raised:
@@ -143,20 +143,20 @@ class TestReading(CoreCase):
 class TestWatchers(CoreCase):
 
     def test_the_panel_of_every_mail_module_is_one_list(self) -> None:
-        from helpers import mail_core
+        from helpers.providers import mail_core
 
         other = mail_core.MailCore(FakeMail({"work": [_msg("9", "2026-02-01T10:00:00", subject="Newest")]}), "outlook")
-        with mock.patch("helpers.mail_core.services", return_value=[self.core, other]):
+        with mock.patch("helpers.providers.mail_core.services", return_value=[self.core, other]):
             merged = mail_core.inbox_all()
         self.assertEqual(merged["unread_total"], 4)
         self.assertEqual(merged["messages"][0]["subject"], "Newest")
 
     def test_a_search_across_modules_skips_one_that_is_down(self) -> None:
-        from helpers import mail_core
+        from helpers.providers import mail_core
 
         broken = mail_core.MailCore(FakeMail(), "outlook")
         broken.search_messages = mock.Mock(side_effect=RuntimeError("down"))
-        with mock.patch("helpers.mail_core.services", return_value=[broken, self.core]):
+        with mock.patch("helpers.providers.mail_core.services", return_value=[broken, self.core]):
             found = mail_core.search_all(mail_core.MailQuery(folder="sent"), max_results=2)
         self.assertEqual([m.id for m in found], ["3", "1"])
 
@@ -211,7 +211,7 @@ class TestReplying(CoreCase):
     @pc_only
     def test_contacts_are_only_looked_up_in_google_for_a_google_account(self) -> None:
         self.backend.provider = "microsoft"
-        from helpers.accounts import Accounts
+        from helpers.providers.accounts import Accounts
 
         Accounts.add_account("outlook_me", "microsoft")
         with mock.patch("modules.contacts.resolve_addresses", return_value=(["a@x.com"], "")) as resolve:
@@ -220,7 +220,7 @@ class TestReplying(CoreCase):
 
     @pc_only
     def test_an_attachment_too_big_to_carry_is_mentioned(self) -> None:
-        from helpers.mail_core import Sent
+        from helpers.providers.mail_core import Sent
 
         self.backend.send = mock.Mock(return_value=Sent(left_out=2))
         with mock.patch("modules.contacts.resolve_addresses", return_value=(["ola@x.com"], "")):
@@ -245,14 +245,14 @@ class TestReplyRecipients(unittest.TestCase):
         )
 
     def test_reply_to_wins_over_the_sender(self) -> None:
-        from helpers.mail_core import reply_recipients
+        from helpers.providers.mail_core import reply_recipients
 
         to, _ = reply_recipients(self._original(reply_to="desk@x.com"), "me@x.com", False)
         self.assertEqual(to, "desk@x.com")
 
     def test_reply_all_adds_everyone_but_the_user(self) -> None:
         """Replies went to the sender only, so the people copied were dropped."""
-        from helpers.mail_core import reply_recipients
+        from helpers.providers.mail_core import reply_recipients
 
         to, cc = reply_recipients(self._original(), "me@x.com", True)
         self.assertEqual(to, "Marta K. <marta@x.com>, Ola <ola@x.com>")
@@ -261,7 +261,7 @@ class TestReplyRecipients(unittest.TestCase):
 
 class TestWriteNote(unittest.TestCase):
     def test_a_switch_that_is_off_points_at_the_page_for_its_own_module(self) -> None:
-        from helpers.mail_core import MailCore
+        from helpers.providers.mail_core import MailCore
 
         note = MailCore(FakeMail(), "outlook")._write_disabled_note("Sending email")
         self.assertIn("under Settings →", note)

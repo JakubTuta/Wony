@@ -8,14 +8,14 @@ import ast
 import os
 import typing
 
-from helpers import edition
-from helpers.settings import modules_elsewhere
+from helpers.core import edition
+from helpers.core.settings import modules_elsewhere
 
 _MODULES_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "modules")
 
 
 def load() -> typing.Tuple[typing.Dict[str, typing.Callable], typing.Dict[str, str]]:
-    """(jobs, module of each job), as helpers.registry.ServiceRegistry keeps them."""
+    """(jobs, module of each job), as helpers.core.registry.ServiceRegistry keeps them."""
     jobs: typing.Dict[str, typing.Callable] = {}
     modules: typing.Dict[str, str] = {}
     elsewhere = modules_elsewhere()

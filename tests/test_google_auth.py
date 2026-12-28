@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from unittest import mock
 
-from helpers import edition
+from helpers.core import edition
 from tests import panel_only, patched_config
 
 _API = "https://www.googleapis.com/auth/"
@@ -18,7 +18,7 @@ _API = "https://www.googleapis.com/auth/"
 
 class TestScopes(unittest.TestCase):
     def _wanted(self, modules, switches=None):
-        from helpers.google_auth import scopes_wanted
+        from helpers.providers.google_auth import scopes_wanted
 
         on, get = patched_config(modules, switches)
         with on, get:
@@ -35,7 +35,7 @@ class TestScopes(unittest.TestCase):
 
 class AccountsTestCase(unittest.TestCase):
     def setUp(self) -> None:
-        from helpers import accounts
+        from helpers.providers import accounts
 
         self.dir = tempfile.mkdtemp()
         self._patches = [
@@ -51,8 +51,8 @@ class AccountsTestCase(unittest.TestCase):
 
 class TestNoSurpriseBrowser(AccountsTestCase):
     def test_background_code_never_opens_consent(self) -> None:
-        from helpers import google_auth
-        from helpers.accounts import Accounts
+        from helpers.providers import google_auth
+        from helpers.providers.accounts import Accounts
 
         Accounts.add_account("work")
         on, get = patched_config({"gmail"})
@@ -63,9 +63,9 @@ class TestNoSurpriseBrowser(AccountsTestCase):
         self.assertIn("authorize work", str(raised.exception))
 
     def test_a_chat_from_a_phone_never_opens_it_on_an_empty_desk(self) -> None:
-        from helpers import google_auth
-        from helpers.accounts import Accounts
-        from helpers.turn_context import user_request
+        from helpers.providers import google_auth
+        from helpers.providers.accounts import Accounts
+        from helpers.safety.turn_context import user_request
 
         Accounts.add_account("work")
         on, get = patched_config({"gmail"})
@@ -77,9 +77,9 @@ class TestNoSurpriseBrowser(AccountsTestCase):
         self.assertIn(edition.pick("at your PC", "at Wony's screen"), str(raised.exception))
 
     def test_a_user_request_may_open_it(self) -> None:
-        from helpers import google_auth
-        from helpers.accounts import Accounts
-        from helpers.turn_context import user_request
+        from helpers.providers import google_auth
+        from helpers.providers.accounts import Accounts
+        from helpers.safety.turn_context import user_request
 
         Accounts.add_account("work")
         on, get = patched_config({"gmail"})
@@ -100,9 +100,9 @@ class TestNoSurpriseBrowser(AccountsTestCase):
 
     @panel_only
     def test_a_chat_from_a_phone_never_opens_it_on_an_empty_room(self) -> None:
-        from helpers import google_auth
-        from helpers.accounts import Accounts
-        from helpers.turn_context import user_request
+        from helpers.providers import google_auth
+        from helpers.providers.accounts import Accounts
+        from helpers.safety.turn_context import user_request
 
         Accounts.add_account("work")
         on, get = patched_config({"gmail"})
@@ -117,9 +117,9 @@ class TestNoSurpriseBrowser(AccountsTestCase):
     def test_authorizing_from_a_phone_is_sent_to_the_screen(self) -> None:
         """The accounts job calls sign_in directly, past credentials()' check, and
         would hold every other request while a browser waited on an empty room."""
-        from helpers import google_auth
-        from helpers.accounts import Accounts
-        from helpers.turn_context import user_request
+        from helpers.providers import google_auth
+        from helpers.providers.accounts import Accounts
+        from helpers.safety.turn_context import user_request
         from modules.accounts import AccountsService
 
         Accounts.add_account("work")
@@ -142,7 +142,7 @@ class TestClientIsKept(AccountsTestCase):
                        "client_secret": "s", "scopes": [_API + "gmail.readonly"]}, fh)
 
     def test_one_client_until_the_token_file_changes(self) -> None:
-        from helpers import google_auth
+        from helpers.providers import google_auth
 
         path = os.path.join(self.dir, "token.json")
         self._write_token(path, "first")
@@ -160,7 +160,7 @@ class TestClientIsKept(AccountsTestCase):
 
         from google.oauth2.credentials import Credentials
 
-        from helpers import google_auth
+        from helpers.providers import google_auth
 
         api = google_auth._build("gmail", "v1", Credentials(token="t"))
         mine = api.users().getProfile(userId="me").http

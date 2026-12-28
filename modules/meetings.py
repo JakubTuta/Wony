@@ -1,9 +1,9 @@
-"""Meeting notes (helpers/meetings.py): "take notes" and "stop the notes"."""
+"""Meeting notes (helpers/voice/meetings.py): "take notes" and "stop the notes"."""
 import typing
 
-from helpers.decorators import capture_response
-from helpers.registry import register_job
-from helpers.requirements import Requirement
+from helpers.core.decorators import capture_response
+from helpers.core.registry import register_job
+from helpers.core.requirements import Requirement
 
 
 def _needs_confirm(args: typing.Dict[str, typing.Any]) -> bool:
@@ -12,7 +12,7 @@ def _needs_confirm(args: typing.Dict[str, typing.Any]) -> bool:
         return True
     if action != "start":
         return False
-    from helpers import turn_context
+    from helpers.safety import turn_context
 
     # Recording people is never something a page or a mail gets to start.
     return turn_context.untrusted_read() or not turn_context.user_present()
@@ -23,7 +23,7 @@ def _read_back(args: typing.Dict[str, typing.Any]) -> str:
     action = str(args.get("action", "")).strip().lower()
     if action not in ("add_actions", "delete"):
         return ""
-    from helpers import meetings
+    from helpers.voice import meetings
 
     meeting = meetings.find(args.get("which", ""))
     if meeting is None:
@@ -70,8 +70,8 @@ def meeting(
     Returns:
         str: What happened, or the notes.
     """
-    from helpers import meetings
-    from helpers.untrusted import wrap
+    from helpers.safety.untrusted import wrap
+    from helpers.voice import meetings
 
     wanted = (action or "list").strip().lower()
     try:

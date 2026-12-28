@@ -7,7 +7,7 @@ try:
     import numpy as np
     import webrtcvad  # noqa: F401  (record_until_silence falls back to the real mic without it)
 
-    from helpers import audio, mic
+    from helpers.voice import audio, mic
 except ImportError as e:  # voice dependencies are optional
     raise unittest.SkipTest(f"voice stack not installed: {e}")
 

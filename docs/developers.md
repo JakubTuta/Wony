@@ -10,7 +10,7 @@ One codebase builds two programs: `pc`, the Windows app, and `panel`, the
 Raspberry Pi touch panel, which has no microphone, speaker or keyboard and
 controls no desktop. Each device runs its own, with its own settings and memory.
 
-`helpers/edition.py` decides which one this is: `WONY_EDITION`, else the
+`helpers/core/edition.py` decides which one this is: `WONY_EDITION`, else the
 `edition` that setup wrote to `.wony_setup`, else a `kiosk:` section in
 `config.yaml` or a Raspberry Pi board (both mean panel), else `pc`. It is fixed
 for the life of the process, because modules and settings register at import.
@@ -25,8 +25,9 @@ What differs is said in one of these places, not in copied files:
   docstring.
 - Wording and defaults use `edition.pick(pc, panel)`; behaviour uses
   `edition.is_pc()` / `is_panel()`.
-- Whole concerns of one edition have their own file: `helpers/*_panel.py`,
-  `installer/pc.py`, `installer/panel.py`, `kiosk/`, `web/`.
+- Whole concerns of one edition have their own place: `helpers/panel/`,
+  `helpers/web/web_app_panel.py`, `installer/pc.py`, `installer/panel.py`,
+  `kiosk/`, `web/`.
 
 Run the tests once for each: `WONY_EDITION=pc` and `WONY_EDITION=panel`. A test of
 something only one edition has is marked `pc_only` or `panel_only` (from
@@ -42,12 +43,28 @@ something only one edition has is marked `pc_only` or `panel_only` (from
 | `setup.py`             | Installer and `configure`, the steps both editions share. Stdlib only until it has installed packages |
 | `installer/`           | `pc.py`, `panel.py` steps and the shared `catalogue.py`; stdlib only  |
 | `kiosk/`               | The touch panel: Qt Quick (QML), run by `qml6`; see "The panel app"   |
-| `helpers/`             | Shared machinery: agent loop, registry, confirm gate, config, web API |
+| `helpers/`             | Shared machinery, grouped by what it does (below)                     |
 | `modules/`             | One file per switchable feature; each registers jobs                  |
 | `web/`                 | React + Vite chat UI, built to `web/dist` (not in the repo)           |
 | `requirements/`        | One requirements file per feature                                     |
 | `tests/`               | `python -m unittest discover -s tests -t .` from the venv             |
 | `training/`            | Custom wake-word training (WSL script and Colab notebook)             |
+
+Inside `helpers/`:
+
+| Folder        | What lives there                                               |
+| ------------- | -------------------------------------------------------------- |
+| `core/`       | Config, paths, logging, settings and the job registry          |
+| `ai/`         | The model, the tool loop, MCP and the browser sub-agent        |
+| `safety/`     | The confirm gate, errand approvals, private data, untrusted text |
+| `memory/`     | The database, conversations, facts and document search         |
+| `providers/`  | Google and Microsoft: sign-in, mail, calendar, files, tasks    |
+| `voice/`      | Audio devices, speech, the wake word, meeting recording        |
+| `automation/` | Notices, watches, automations, errands, Do not disturb         |
+| `web/`        | The local web server behind the web page and the panel         |
+| `panel/`      | The touch panel's screen, session and autostart                |
+| `info/`       | Places, weather, units and sums                                |
+| `system/`     | Startup, updates, health and Windows autostart                 |
 
 ## Running it
 
@@ -62,7 +79,7 @@ python setup.py configure           # add a key or sign in again, no install
 python setup.py update              # after a pull: packages, web page
 ```
 
-Updates (`helpers/updates.py`): the tray's **Update now** runs `git pull
+Updates (`helpers/system/updates.py`): the tray's **Update now** runs `git pull
 --ff-only` on a checkout without local edits, or overlays GitHub's archive of
 `main` on a ZIP copy (`.wony_files` lists what came with it, so deleted files
 go too), then `setup.py update`, then restarts.
@@ -71,7 +88,7 @@ go too), then `setup.py update`, then restarts.
 recorded in `.wony_setup`, so these work from the system Python too.
 
 Only one Wony runs per checkout. `tray`, `web`, `voice` and `text` claim
-`helpers/instance.py` (an OS file lock on `.wony_lock`, released by the OS if
+`helpers/system/instance.py` (an OS file lock on `.wony_lock`, released by the OS if
 Wony dies) before they start anything, and a second copy says so and exits. A
 new entry point that starts the assistant must claim it too.
 
@@ -122,13 +139,13 @@ python -m unittest tests.test_screen              # the whole panel, offscreen, 
 
 `panel` runs `qml6 kiosk/Main.qml -- --api URL`: Qt's own tool passes what follows
 `--` to the app as `Qt.application.arguments`. `pyside6-qml` rejects arguments for
-the app, hence `kiosk/tools/dev_panel.py` on a PC (`helpers/screen.panel_command`
+the app, hence `kiosk/tools/dev_panel.py` on a PC (`helpers/panel/screen.panel_command`
 picks one).
 
 ## The API
 
 Both editions serve these routes, with the same bodies, from
-`helpers/web_app.py`:
+`helpers/web/web_app.py`:
 
 | Route                                  | What it is                                                             |
 | -------------------------------------- | ---------------------------------------------------------------------- |
@@ -147,12 +164,12 @@ Both editions serve these routes, with the same bodies, from
 
 The rest belong to one edition: the PC has `/api/restart`, `/api/capabilities`,
 `/api/pins`, `/api/ack`, `/api/stt` and the map's picture upload (`_on_pc` in
-`helpers/web_app.py`), and `/api/meetings` (list; `POST start`/`stop`;
+`helpers/web/web_app.py`), and `/api/meetings` (list; `POST start`/`stop`;
 `GET`/`DELETE {id}`; `POST {id}/actions`/`redo`); the panel has `/api/kiosk/tiles`, `/api/ambient`,
 `/api/sleep`, `/api/wake`, `/api/updates` and the map's sources and import
-(`helpers/web_app_panel.py`). `helpers/home_map.py` checks every upload and
+(`helpers/web/web_app_panel.py`). `helpers/web/home_map.py` checks every upload and
 placement and stores the one picture in the `home_map` table of `wony.db`, so
-Wipe removes it. Requests are checked by `helpers/local_only.py` (Host, Origin
+Wipe removes it. Requests are checked by `helpers/web/local_only.py` (Host, Origin
 and Sec-Fetch-Site), with the served host names from `_allowed_hosts`. QML's
 `XMLHttpRequest` and `WebSocket` send no `Origin`, which the check accepts as a
 non-browser client; `tests/screen_fixture.py` enforces the same check.
@@ -172,15 +189,15 @@ differently: the jobs, the confirm gate and the untrusted fence are the same.
 
 `config.yaml` is for the end user: only values a normal person could read and
 choose. Tuning thresholds are module-level constants next to their code. Anything
-a user may change is a `Field` in `helpers/settings.py`, which is what the
+a user may change is a `Field` in `helpers/core/settings.py`, which is what the
 Settings page renders; secrets (`kind="secret"`) are written to `.env`.
 
-`helpers/config_writer.py` edits the file line by line to keep its comments. It
+`helpers/core/config_writer.py` edits the file line by line to keep its comments. It
 writes text as a double-quoted JSON string without `ensure_ascii`: with it, an
 emoji becomes a surrogate pair that YAML reads back as two broken characters,
 and the Settings page (or the next AI request) fails to encode it. For files
 already written that way, or typed that way by hand, `Config` joins the pairs
-when it reads (`_join_surrogates` in `helpers/config.py`).
+when it reads (`_join_surrogates` in `helpers/core/config.py`).
 
 `setup.py` asks about the same settings through `ask_setting(key)`, which takes
 the label, help text, limits and validation from the `Field` and writes with
@@ -192,20 +209,20 @@ the safety gates keep their own prompts in `setup.py` (they check the key or ope
 a browser), and a new option in `config.example.yaml` needs a `Field` too
 (`tests/test_settings.py` checks it).
 
-`helpers/settings.MODULES` is the one list of features: key, label, description
+`helpers/core/settings.MODULES` is the one list of features: key, label, description
 and an example phrase. `capabilities()` splits it into what works now and what is
 switched off. The system prompt, the chat chips and the welcome card all read
 it, so they cannot disagree.
 
 ### What Wony says about itself
 
-`system_status(scope="about", query=...)` (`helpers/guide.py`) answers "what is my
+`system_status(scope="about", query=...)` (`helpers/core/guide.py`) answers "what is my
 speaking speed", "how do I set up Gmail" and "how do I install this" from live
 sources, never from text kept in code: settings from `settings.explain` (current
 value, limits, Settings section, restart), a feature's state from the registry,
 and the steps from `README.md` (`docs/panel.md`
 on a panel), cut into paragraphs and table rows. Both are
-ranked by `helpers/lookup.py`, where a rare word outweighs a common one and a
+ranked by `helpers/core/lookup.py`, where a rare word outweighs a common one and a
 word in a label or heading outweighs one in the text. A new `Field` is explained
 with no further work, and an instruction belongs in the README — not in the
 prompt or a message.
@@ -244,16 +261,16 @@ prompt or a message.
 Gmail/Outlook, Google Calendar/Outlook Calendar, Google Tasks/To Do and Drive/OneDrive
 are each **one body of logic with two backends**, not two copies. A module's
 jobs are thin wrappers (their own names and wording, which the model sees) that
-call a provider-neutral core:
+call a provider-neutral core, all in `helpers/providers/`:
 
-| Kind     | Core (all the logic)        | Google backend               | Microsoft backend                 | Modules            |
-| -------- | --------------------------- | ---------------------------- | --------------------------------- | ------------------ |
-| Mail     | `helpers/mail_core.py`      | `helpers/mail_google.py`     | `helpers/mail_microsoft.py`       | `gmail`, `outlook` |
-| Calendar | `helpers/calendar_core.py`  | `helpers/calendar_google.py` | `helpers/calendar_microsoft.py`   | `calendar`, `outlook_calendar` |
-| Tasks    | `helpers/tasks_core.py`     | `helpers/tasks_google.py`    | `helpers/tasks_microsoft.py`      | `tasks`, `todo`    |
-| Files    | `helpers/files_core.py`     | `helpers/files_google.py`    | `helpers/files_microsoft.py`      | `drive`, `onedrive` |
+| Kind     | Core (all the logic) | Google backend       | Microsoft backend       | Modules                        |
+| -------- | -------------------- | -------------------- | ----------------------- | ------------------------------ |
+| Mail     | `mail_core.py`       | `mail_google.py`     | `mail_microsoft.py`     | `gmail`, `outlook`             |
+| Calendar | `calendar_core.py`   | `calendar_google.py` | `calendar_microsoft.py` | `calendar`, `outlook_calendar` |
+| Tasks    | `tasks_core.py`      | `tasks_google.py`    | `tasks_microsoft.py`    | `tasks`, `todo`                |
+| Files    | `files_core.py`      | `files_google.py`    | `files_microsoft.py`    | `drive`, `onedrive`            |
 
-Every core extends `ProviderCore` (`helpers/provider_core.py`), which holds the
+Every core extends `ProviderCore` (`helpers/providers/provider_core.py`), which holds the
 backend, the `allow_write` switch, which accounts a call covers and `running_cores()`.
 A core owns searching, rendering and fencing what other people wrote, picking
 exactly one item to change, the write gate and its preview, and undo. A backend
@@ -267,20 +284,20 @@ lookups, writing-style learning) loops over `services()` instead of naming Gmail
 **Adding a provider** means a backend with those methods, a module with wrappers,
 a `MODULES` entry, and a `modules.<name>.allow_write` switch
 (`tests/test_write_gates.py` fails until every provider module has one).
-`helpers/toolset.py` sends the modules of one kind together on its own. **Never
+`helpers/ai/toolset.py` sends the modules of one kind together on its own. **Never
 copy logic into the second module.** The Gmail query strings are pinned by `tests/test_gmail_query.py`;
 change that file's expectations only on purpose.
 
-**Accounts** (`helpers/accounts.py`) holds both providers in one list: each record
+**Accounts** (`helpers/providers/accounts.py`) holds both providers in one list: each record
 has a `provider`, each provider has its own default, and a name is unique across
 both. `Accounts.resolve(name, provider)` refuses a name from the other provider
 rather than quietly using the default (a reply would leave from the wrong
-mailbox). `helpers/google_auth.py` and `helpers/microsoft_auth.py` are the two
+mailbox). `helpers/providers/google_auth.py` and `helpers/providers/microsoft_auth.py` are the two
 sign-in modules (`sign_in`, `sign_out`, `status`, `unavailable`, `forget`);
 `accounts.auth_for(name)` picks the right one, which is how the single
 `manage_accounts` job, the Settings page and the tray treat both alike.
 
-**Microsoft Graph** (`helpers/graph.py`) pitfalls, each of which fails silently:
+**Microsoft Graph** (`helpers/providers/graph.py`) pitfalls, each of which fails silently:
 
 - Every call sends `Prefer: IdType="ImmutableId"`, or message ids change when mail
   moves and watermarks and draft ids break.
@@ -300,7 +317,7 @@ sign-in modules (`sign_in`, `sign_out`, `status`, `unavailable`, `forget`);
 
 The app registration (Microsoft Entra, "any organization + personal accounts",
 public client, redirect `http://localhost`) is made once by whoever ships Wony; its
-ID goes in `helpers/microsoft_auth._WONY_CLIENT_ID`.
+ID goes in `helpers/providers/microsoft_auth._WONY_CLIENT_ID`.
 
 ## Safety model
 
@@ -308,9 +325,9 @@ Four layers, in order of how much they are trusted:
 
 1. **Untrusted fence.** Text someone else wrote (mail, pages, invites, shared
    files, MCP results, screen and clipboard reads) is wrapped by
-   `helpers/untrusted.wrap` and the system prompt tells the model it is data.
+   `helpers/safety/untrusted.wrap` and the system prompt tells the model it is data.
    `wrap` also marks the turn as having read untrusted text.
-2. **Confirm gate** (`helpers/confirm.py`). A job registered with `confirms=`
+2. **Confirm gate** (`helpers/safety/confirm.py`). A job registered with `confirms=`
    does not run on the first call; the call is armed, the model asks the user,
    and the same call in a *later* turn runs (blank and default arguments are
    ignored when comparing, `confirm.normalize`). `confirms` is `True`, a set of
@@ -320,7 +337,7 @@ Four layers, in order of how much they are trusted:
    confirmation and tells the history it ran. `confirm.after_untrusted` is the
    predicate for "ask only once this turn read untrusted text" — fenced text
    replayed from earlier turns counts.
-3. **Argument validation.** `helpers/tools.validate_args` rejects any `Literal`
+3. **Argument validation.** `helpers/ai/tools.validate_args` rejects any `Literal`
    argument outside its enum before the gate and before the job, so jobs can
    trust their `action` values. This is also what makes a set of gate words
    complete: a job whose `action` is a plain `str` can be called with a synonym
@@ -331,7 +348,7 @@ Four layers, in order of how much they are trusted:
 
 Confirm what is hard to take back; make the rest undoable. A job whose change is
 cheap to reverse (a light, a list item, a playlist track, a timer, a fact)
-calls `helpers/undo.push(what, revert)` instead of declaring `confirms`, and
+calls `helpers/safety/undo.push(what, revert)` instead of declaring `confirms`, and
 "undo" reverses the latest one within 15 minutes. Only a user's request pushes.
 
 Errands (below) have a gate of their own in place of this one.
@@ -342,7 +359,7 @@ A bare "yes", "no" or "undo" never reaches the model (`turn._answer_without_mode
 
 ## The agent turn
 
-- **Tools sent** (`helpers/toolset.py`): above 25 jobs, a turn gets the
+- **Tools sent** (`helpers/ai/toolset.py`): above 25 jobs, a turn gets the
   always-needed features, the three the request is most about (by embedding once
   the model is loaded, by words before), and whatever the last two turns used.
   When that misses, the model calls `use_feature`, and a job it names that was
@@ -350,7 +367,7 @@ A bare "yes", "no" or "undo" never reaches the model (`turn._answer_without_mode
   (`run_agent(more_jobs=...)`). A new feature needs its everyday words in
   `toolset._WORDS` and a few phrases in `tests/tool_choice_cases.json`;
   `scripts/eval_tools.py` asks the real model about those (it costs money).
-- **Claude's cache** (`helpers/model.py`): four breakpoints, after the tools
+- **Claude's cache** (`helpers/ai/model.py`): four breakpoints, after the tools
   every turn gets, after the last tool, after the stable system text and on the
   last message. The always-sent tools come first, in a fixed order.
 - **Calls in one step run together** (`agent._run_planned`): the checks (argument
@@ -361,7 +378,7 @@ A bare "yes", "no" or "undo" never reaches the model (`turn._answer_without_mode
   hand back what they marked (`absorb`), so an email read on a worker still
   gates the rest of the turn. A job that keeps per-call state must keep it per
   thread (see `decorators._answering`).
-- **Phone numbers never go to the model** (`helpers/private_numbers.py`):
+- **Phone numbers never go to the model** (`helpers/safety/private_numbers.py`):
   `run_turn` masks numbers in what the user said as `[number N]`; `agent._plan`
   puts the digits back into job arguments, and tool results are re-masked
   (`conceal`) on the way back. History, recall and the summary go out with
@@ -370,7 +387,7 @@ A bare "yes", "no" or "undo" never reaches the model (`turn._answer_without_mode
   `notify(source="contacts", private=True)`. A new path that sends the user's past words to
   the model must `hide` them. Calls only fill the number into Phone Link
   (`tel:`); nothing reads the screen or presses Call.
-- **Email and calendar can stay off the model** (`helpers/private_data.py`,
+- **Email and calendar can stay off the model** (`helpers/safety/private_data.py`,
   switch `ai.hide_mail_and_calendar`): a Gmail or Calendar job's result goes to
   `on_text` and the answer unfenced, the model gets `note()` instead, and a turn
   where every call was withheld ends without another model step. Withheld calls
@@ -403,13 +420,13 @@ A bare "yes", "no" or "undo" never reaches the model (`turn._answer_without_mode
   that adds a way to send what Wony read to a provider must fence, hide numbers,
   respect `private_data`, and ask first. No fallback to a larger model: a refusal
   is said, not escalated.
-- **Attached files** (`helpers/attachments.py`): the web chat (`attachments` on
+- **Attached files** (`helpers/ai/attachments.py`): the web chat (`attachments` on
   the WebSocket `chat` message and `POST /api/chat`) and Telegram hand files to
   `run_turn(attachments=...)`. A picture travels as the neutral message's `images`
   and each provider's converter turns it into its own block; a document is read
   here (`text_extract`) and joins `quoted`, so it is fenced and counts as read.
   The type is decided by the file's own bytes. Nothing is stored.
-- **AI use meter** (`helpers/usage.py`): every provider call adds its token
+- **AI use meter** (`helpers/ai/usage.py`): every provider call adds its token
   counts to this month's row in kv (`model._note_usage`); Claude is priced from
   the published rates, Gemini and Ollama are counted only. It must never raise.
 - **Memory in the prompt:** the stable block carries up to 40 facts (stated
@@ -417,7 +434,7 @@ A bare "yes", "no" or "undo" never reaches the model (`turn._answer_without_mode
   the request is about them (`Profile.relevant`). Turns trimmed from the window
   are folded into a running summary (`Conversation._fold`), fenced text left out.
   `recall(scope="person")` gathers one person from contacts, facts, mail,
-  calendar and past chats (`helpers/people.py`).
+  calendar and past chats (`helpers/memory/people.py`).
 - **What Wony says unasked joins the conversation:** `notify` records it as a
   turn with a `source` and no user words (`Conversation.record_notice`), so a
   reply from the phone ("what time is that?") has something to refer to. Send
@@ -433,7 +450,7 @@ scheduled routine is the exception: its steps are for the model, so the timer
 runs them as an unattended turn of their own.
 
 The web API listens on loopback only, checks `Host`, `Origin` and
-`Sec-Fetch-Site` (`helpers/local_only.py`), serves no OpenAPI schema, and `/api/invoke` skips the confirm
+`Sec-Fetch-Site` (`helpers/web/local_only.py`), serves no OpenAPI schema, and `/api/invoke` skips the confirm
 gate because the UI dialog already confirmed.
 
 ## Background work
@@ -446,14 +463,14 @@ a browsing task, the errand worker). Automations are a service, on the
 pausing the assistant suspends everything and resumes it.
 
 What the user asked to be told about lives in the `watches` table, and
-`helpers/watches.py` turns each row into a trigger marked `asked`: it runs with
+`helpers/automation/watches.py` turns each row into a trigger marked `asked`: it runs with
 "Speak up on its own" off, is said as it is, with no model call, and does not
 wait out the gap between unprompted remarks. A new kind of watch is a reader
 there, returning whether the condition holds; `poll` handles "becomes true",
 "for N minutes" and repeating.
 
-A watch with a `do` is an automation. `helpers/triggers.py` leaves it alone;
-`helpers/automations.py` looks at it every 10 s (devices and people; the rest at
+A watch with a `do` is an automation. `helpers/automation/triggers.py` leaves it alone;
+`helpers/automation/automations.py` looks at it every 10 s (devices and people; the rest at
 the watch's own interval), marks it delivered before acting so a restart cannot
 repeat it, and then either runs the saved calls through `agent.run_call` or
 queues a one-step errand on the everyday model (`errands.start_for`). The
@@ -461,10 +478,10 @@ queues a one-step errand on the everyday model (`errands.start_for`). The
 back through the predicate's `read_back`. What set it off is fenced when someone
 else wrote it, and left out while mail or calendar is kept from the AI.
 
-`notify` is where quiet hours apply (`helpers/quiet.py`): anything that is not
+`notify` is where quiet hours apply (`helpers/automation/quiet.py`): anything that is not
 `kind="reminder"` is saved and shown but makes no sound.
 
-It is also where **Do not disturb** holds things back (`helpers/dnd.py`, PC only):
+It is also where **Do not disturb** holds things back (`helpers/automation/dnd.py`, PC only):
 while on, `notify` only adds to a queue in `kv`, so nothing is saved to the bell,
 the history, or sent anywhere until it ends. Pass `asked=True` for something that
 is part of the answer the user is waiting for right now. When it ends, each held
@@ -474,14 +491,14 @@ its own must go through `notify`.
 
 ## Errands
 
-`helpers/errands.py` runs long work on the `BackgroundJobs` worker `errands`,
+`helpers/automation/errands.py` runs long work on the `BackgroundJobs` worker `errands`,
 one errand at a time, never under `agent_lock`. The stronger model writes a plan
 of up to 8 steps; each step is its own `run_agent` call (`strong=True`) given the
 goal, the plan, the notes so far and the calls already made. Only those are
 saved, so a restart repeats at most one step. Limits: 12 tool calls a step, 30
 minutes of work in all.
 
-`helpers/approvals.py` sorts every job: `READS` runs at once, `NEVER` is not
+`helpers/safety/approvals.py` sorts every job: `READS` runs at once, `NEVER` is not
 offered, and anything else (`ASKS`, and any job on no list, MCP tools included)
 is saved in the `approvals` table while the errand waits. **A new job goes on one
 of the three lists**; `tests/test_errands.py` fails until it does. The allowed
@@ -497,21 +514,21 @@ What one turn keeps (whether tools speak, their outcomes, the hidden phone
 numbers) is per thread and travels to tool workers with
 `turn_context.capture`/`carried`, so an errand beside a chat shares none of it.
 
-`strong=True` (`helpers/model.py`) is Sonnet on Claude and Pro on Gemini; Ollama
+`strong=True` (`helpers/ai/model.py`) is Sonnet on Claude and Pro on Gemini; Ollama
 keeps its model. The Claude request sets `effort`, and asks for server-side
 `fallbacks` so a declined request is passed to another model; `usage.tally()`
 prices what one errand used.
 
 ## Meeting notes
 
-PC only, `helpers/meetings.py` with the job in `modules/meetings.py`.
+PC only, `helpers/voice/meetings.py` with the job in `modules/meetings.py`.
 
-- `helpers/recorder.py` writes two headerless 16 kHz 16-bit tracks, `you.pcm`
+- `helpers/voice/recorder.py` writes two headerless 16 kHz 16-bit tracks, `you.pcm`
   (the shared microphone stream, so the wake word keeps working) and
-  `others.pcm` (`helpers/loopback.py`, also used by song recognition). Both are
+  `others.pcm` (`helpers/voice/loopback.py`, also used by song recognition). Both are
   padded to the clock, so a time in one is the same moment in the other, and a
   crash leaves files that still read.
-- `helpers/transcripts.py` loads its own multilingual Whisper after the meeting
+- `helpers/voice/transcripts.py` loads its own multilingual Whisper after the meeting
   (`small` on the CPU, `large-v3-turbo` on CUDA; `scripts/download_whisper.py
   --meetings`), takes the language from whichever track has more speech, and
   drops lines on your track that repeat the others' (speakers).
@@ -527,9 +544,9 @@ recognition on real hardware are checked by hand.
 
 ## MCP servers
 
-`helpers/mcp_client.py` keeps one session per server on a background loop. `stdio`
+`helpers/ai/mcp_client.py` keeps one session per server on a background loop. `stdio`
 starts a program; `http` is Streamable HTTP and `sse` the older remote kind. A
-remote server may want OAuth: `helpers/mcp_oauth.py` supplies the SDK's provider
+remote server may want OAuth: `helpers/ai/mcp_oauth.py` supplies the SDK's provider
 with tokens kept in the server's row (`oauth_tokens`), the user's browser, and a
 loopback page that exists for one sign-in. Connecting at start-up or after a
 crash is silent (`SignInRequired`, nothing opens); only the user asking to
@@ -544,7 +561,7 @@ sees; return a `str` and use `@capture_response`; declare `confirms=` for anythi
 that changes something the user cares about and is hard to take back, `undo.push`
 for what is easy to;
 give the module a `Requirement` whose `setup_hint` tells a non-developer what to
-click; add the module to `helpers.settings.MODULES` with a description the tool
+click; add the module to `helpers.core.settings.MODULES` with a description the tool
 picker can match requests against.
 
 ## Chat channels
@@ -578,7 +595,7 @@ start taking the real bot's messages.
   go out as escaped HTML (`_html`); a piece Telegram cannot parse is resent plain.
 - **Stale messages:** Telegram queues for 24h. A message older than
   `_STALE_SECONDS` gets "I was off" and is not run.
-- **Out:** the module listens on `helpers.events` and copies `notification`
+- **Out:** the module listens on `helpers.core.events` and copies `notification`
   events to the owner. It stays quiet while paused (`BackgroundJobs` not running).
 - **Tests:** `tests/test_telegram.py` fakes the Bot API at `net.post`.
 
@@ -591,7 +608,7 @@ start taking the real bot's messages.
   `sleep`). Tapping one resolves straight to a job, with no model call, except
   a routine (below). A `watch:` tile reads `/api/health`'s `triggers` and flips
   one with `manage_triggers`.
-  `helpers/kiosk.save_tiles`
+  `helpers/panel/kiosk.save_tiles`
   validates against an explicit pattern; the endpoint never stores free text.
   Nothing is stored until the first edit: while `load_tiles()` is None, Home
   draws `starterTiles` (`lib/tiles.mjs`) from the live devices and routines, so
@@ -614,14 +631,14 @@ start taking the real bot's messages.
 - **Unhandled errors.** `web_app` turns any crash into a 500 with a `detail`
   sentence, so the panel can show what went wrong; the traceback is still in
   the service log (`journalctl --user -u wony`).
-- **Panels.** `helpers/panels.py` maps a key to a `snapshot()` on a module. Adding
+- **Panels.** `helpers/web/panels.py` maps a key to a `snapshot()` on a module. Adding
   one is a snapshot function and a line in `_PANELS`.
 - **Idle screen.** After `kiosk.idle_minutes` the panel shows a clock and
   `kiosk.ambient()` cards. Touching it anywhere returns to Home.
-- **Notifications.** `helpers.notify.notify` writes the database and the
+- **Notifications.** `helpers.automation.notify.notify` writes the database and the
   conversation first and pushes to connected screens second. Nothing wakes a
   sleeping panel.
-- **Sleep.** `helpers/lowpower.py` darkens the panel (`helpers/display.py` tries
+- **Sleep.** `helpers/panel/lowpower.py` darkens the panel (`helpers/panel/display.py` tries
   each backend until one works), stops the pollers and leaves the rest running.
   A job started with `BackgroundJobs.start(suspendable=False)` is not a poller
   and keeps running; that is Telegram, the way in while the panel is dark.
@@ -661,9 +678,9 @@ kiosk/session/       labwc's config: no frames, no shortcuts, kanshi for the dis
   `wony.db` (`home_map`, wiped with the rest). Positions are fractions of the
   picture, so they survive a replacement. The panel cannot pick a file and the
   API has no password, so `GET /api/devices/map/sources` lists the images in a
-  few folders (`helpers/home_map._places`) and `POST /api/devices/map/import`
+  few folders (`helpers/web/home_map._places`) and `POST /api/devices/map/import`
   takes an id from that list, never a path. The picture is stored as WebP; Qt
-  reads it through `qt6-image-formats-plugins` (in `helpers/screen.APT_PACKAGES`).
+  reads it through `qt6-image-formats-plugins` (in `helpers/panel/screen.APT_PACKAGES`).
 - **Inbox and Forecast** are sheets over whatever screen is up, opened from the
   header: the envelope (`Live.inbox`, polled; it only exists while a mail module
   answers) and a tap on the date and weather (`ForecastSheet` reads
@@ -688,13 +705,13 @@ kiosk/session/       labwc's config: no frames, no shortcuts, kanshi for the dis
 
 ### Starting at boot
 
-`./wony.sh autostart install` (`helpers/autostart_panel.py`) writes two units:
+`./wony.sh autostart install` (`helpers/panel/autostart_panel.py`) writes two units:
 
 - `wony.service`, a systemd *user* unit (`wony.py kiosk`), with lingering enabled
   so it starts without a login.
 - `wony-panel.service`, a *system* unit installed with sudo, that runs
   `wony.py session` as the owner on tty1. That builds the session's config
-  (`helpers/session.py`) and becomes
+  (`helpers/panel/session.py`) and becomes
   `labwc -C ~/.cache/wony/session -S "<python> wony.py panel"`. `-S` ends labwc
   when the panel exits, so `Restart=always` brings the whole session back in
   about 3 s. It has `Alias=display-manager.service`, so it
@@ -721,8 +738,8 @@ first unit.
 
 Google refuses sign-in inside embedded webviews (`disallowed_useragent`) and its
 device-code flow does not allow Gmail or Calendar scopes, so consent needs a real
-browser. `helpers/browser.sign_in()` is a context manager around one sign-in. On a PC it
-does nothing; on the panel (`helpers/browser_panel.py`) it
+browser. `helpers/ai/browser.sign_in()` is a context manager around one sign-in. On a PC it
+does nothing; on the panel (`helpers/panel/browser_panel.py`) it
 registers a `webbrowser` browser that starts Chromium (`--app`, a throwaway
 profile, on the panel's Wayland socket) and `wvkbd-mobintl`, and closes both on
 the way out, however the sign-in ended. `google_auth._consent` passes its name to

@@ -6,7 +6,7 @@ Run once after initial setup (setup.py does this automatically for the
     python scripts/download_whisper.py
 
 Picks the same model faster-whisper would pick at runtime (see
-helpers/compute.py:stt_device + helpers/recognizer.py:_build_model) — GPU
+helpers/system/compute.py:stt_device + helpers/voice/recognizer.py:_build_model) — GPU
 machines get distil-large-v3, CPU-only machines get distil-small.en.
 Downloading here means the runtime path can load with
 local_files_only=True and never touch the network again.
@@ -26,10 +26,10 @@ def _has_nvidia_gpu() -> bool:
 
 
 def meetings_model() -> None:
-    """The multilingual model meeting notes use (helpers/transcripts.py)."""
+    """The multilingual model meeting notes use (helpers/voice/transcripts.py)."""
     from faster_whisper import WhisperModel
 
-    from helpers.transcripts import model_choice
+    from helpers.voice.transcripts import model_choice
 
     name, device, compute_type = model_choice()
     print(f"  Downloading speech model '{name}' ({device}/{compute_type})...")
@@ -52,7 +52,7 @@ def main() -> None:
 
     gpu = _has_nvidia_gpu()
 
-    # English-only distillations — mirrors helpers/recognizer.py.
+    # English-only distillations — mirrors helpers/voice/recognizer.py.
     if gpu:
         model_size, device, compute_type = "distil-large-v3", "cuda", "float16"
     else:

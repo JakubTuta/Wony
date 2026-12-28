@@ -19,7 +19,7 @@ def _contacts(people):
     service.search.side_effect = lambda query, account="": [
         Person(name, emails, []) for name, emails in people if query.lower() in name.lower()
     ]
-    return mock.patch("helpers.registry.ServiceRegistry.get_service_instance", return_value=service)
+    return mock.patch("helpers.core.registry.ServiceRegistry.get_service_instance", return_value=service)
 
 
 class TestNameResolution(unittest.TestCase):
@@ -38,7 +38,7 @@ class TestNameResolution(unittest.TestCase):
     def test_without_contacts_a_name_is_refused_not_guessed(self) -> None:
         from modules.contacts import resolve_addresses
 
-        with mock.patch("helpers.registry.ServiceRegistry.get_service_instance", return_value=None):
+        with mock.patch("helpers.core.registry.ServiceRegistry.get_service_instance", return_value=None):
             addresses, problem = resolve_addresses("Tom")
         self.assertEqual(addresses, [])
         self.assertIn("Contacts", problem)
@@ -47,8 +47,8 @@ class TestNameResolution(unittest.TestCase):
 class TestInvitations(unittest.TestCase):
     @pc_only
     def test_guests_get_emailed_and_a_meet_link_is_requested(self) -> None:
-        from helpers.calendar_core import CalendarCore
-        from helpers.calendar_google import GoogleCalendar
+        from helpers.providers.calendar_core import CalendarCore
+        from helpers.providers.calendar_google import GoogleCalendar
         from modules.calendar import Calendar
 
         cal = Calendar.__new__(Calendar)
@@ -59,7 +59,7 @@ class TestInvitations(unittest.TestCase):
         }
         with _contacts([("Tom", ["tom@x.com"])]), \
                 mock.patch.object(GoogleCalendar, "_svc", return_value=service), \
-                mock.patch("helpers.accounts.Accounts.resolve", return_value="main"), \
+                mock.patch("helpers.providers.accounts.Accounts.resolve", return_value="main"), \
                 mock.patch.object(CalendarCore, "_write_allowed", return_value=True):
             out = cal.manage_event(title="Sync", date="2026-10-09", start_time="10am",
                                    attendees="Tom", add_meet_link=True)
@@ -73,7 +73,7 @@ class TestInvitations(unittest.TestCase):
 
 class TestAttachments(unittest.TestCase):
     def test_attachment_text_is_read_fenced_and_saved_without_overwriting(self) -> None:
-        from helpers.mail_core import Attachment, MailCore, Msg
+        from helpers.providers.mail_core import Attachment, MailCore, Msg
 
         backend = mock.Mock(provider="google")
         backend.attachment.return_value = b"Rent is due on the 5th"
@@ -83,7 +83,7 @@ class TestAttachments(unittest.TestCase):
         folder = tempfile.mkdtemp()
         open(os.path.join(folder, "notes.txt"), "w").close()
         with mock.patch.object(MailCore, "_find_latest", return_value=("work", msg)), \
-                mock.patch("helpers.paths.downloads_dir", return_value=folder):
+                mock.patch("helpers.core.paths.downloads_dir", return_value=folder):
             out = core.find(view="attachments", subject="lease", save_attachments=True)
         self.assertIn("Rent is due on the 5th", out)
         self.assertIn('<<<untrusted source="email attachment">>>', out)

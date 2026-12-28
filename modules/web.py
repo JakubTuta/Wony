@@ -2,13 +2,13 @@ import re
 import typing
 from urllib.parse import urlsplit
 
-from helpers import edition
-from helpers.decorators import capture_response
-from helpers.logger import logger
-from helpers.net import is_public_url
-from helpers.registry import register_job
-from helpers.requirements import Requirement
-from helpers.untrusted import wrap
+from helpers.core import edition
+from helpers.core.decorators import capture_response
+from helpers.core.logger import logger
+from helpers.core.net import is_public_url
+from helpers.core.registry import register_job
+from helpers.core.requirements import Requirement
+from helpers.safety.untrusted import wrap
 
 # How much of a fetched page reaches the model. A tuning knob, not a setting:
 # the tradeoff is answer quality against tokens per request, and a user has no
@@ -53,7 +53,7 @@ def web_search(query: str) -> str:
     if not results:
         return f"No results found for '{query}'."
 
-    from helpers.turn_context import record_search_hrefs
+    from helpers.safety.turn_context import record_search_hrefs
 
     record_search_hrefs(r.get("href", r.get("url", "")) for r in results)
 
@@ -101,7 +101,7 @@ def _needs_ok(args: typing.Dict[str, typing.Any]) -> bool:
     if not url:
         return False
 
-    from helpers.turn_context import search_hrefs
+    from helpers.safety.turn_context import search_hrefs
 
     if url in search_hrefs():
         return False
@@ -109,9 +109,9 @@ def _needs_ok(args: typing.Dict[str, typing.Any]) -> bool:
     host = (urlsplit(url).hostname or "").lower().removeprefix("www.")
     if not host:
         return True
-    from helpers.conversation import Conversation
-    from helpers.turn_context import user_text
-    from helpers.untrusted import without_fenced
+    from helpers.memory.conversation import Conversation
+    from helpers.safety.turn_context import user_text
+    from helpers.safety.untrusted import without_fenced
 
     said = [user_text()] + [m["content"] for m in Conversation.get_messages() if m["role"] == "user"]
     # A forwarded message is stored beside the user's words, fenced. A link in
@@ -170,9 +170,9 @@ def browse(url: str, task: str = "", offset: int = 0) -> str:
 
 
 def _start_task(url: str, task: str) -> str:
-    from helpers import browser
-    from helpers.jobs import BackgroundJobs
-    from helpers.turn_context import turn_vars
+    from helpers.ai import browser
+    from helpers.core.jobs import BackgroundJobs
+    from helpers.safety.turn_context import turn_vars
 
     if not browser.available():
         return (
@@ -187,7 +187,7 @@ def _start_task(url: str, task: str) -> str:
         return "I'm already working through a page. Ask me to stop background jobs to cancel it."
 
     def work(stop: typing.Any) -> None:
-        from helpers.notify import notify
+        from helpers.automation.notify import notify
 
         # The answer retells the page, so the history keeps it fenced.
         notify(_run_task(browser, url, task, stop), kind="info", source="browse", untrusted=True)
@@ -201,7 +201,7 @@ def _run_task(browser: typing.Any, url: str, task: str, stop: typing.Any, speech
     saying, and ends an errand only when asked to."""
     import threading
 
-    from helpers.events import session_cancel
+    from helpers.core.events import session_cancel
 
     timed_out = threading.Event()
     timer = threading.Timer(browser.TIMEOUT_SECONDS, timed_out.set)
@@ -236,8 +236,8 @@ def _do_search(query: str, max_results: int = 5) -> typing.List[typing.Dict]:
             return _tavily_search(query, tavily_key, max_results)
         except Exception as e:
             # Say so: a bad TAVILY_API_KEY would otherwise look like a working one.
-            import helpers.diagnostics
-            helpers.diagnostics.add(
+            import helpers.core.diagnostics
+            helpers.core.diagnostics.add(
                 "warning", "Web", f"Tavily search failed, using DuckDuckGo: {e}"
             )
 
@@ -281,7 +281,7 @@ def _do_fetch(url: str, offset: int = 0) -> str:
     # Pages built by JavaScript come back near-empty, and some sites refuse
     # plain HTTP clients outright; a real browser gets both.
     if len(text.strip()) < _RENDER_BELOW_CHARS:
-        from helpers import browser
+        from helpers.ai import browser
 
         if browser.available():
             try:

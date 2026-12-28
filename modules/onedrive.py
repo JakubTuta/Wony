@@ -1,16 +1,16 @@
 """OneDrive: find files, read them, and — when "Change my OneDrive files" is on —
 create documents, add to Excel sheets and upload. The logic is
-helpers/files_core.py, shared with Google Drive; what talks to Microsoft is
-helpers/files_microsoft.py.
+helpers/providers/files_core.py, shared with Google Drive; what talks to Microsoft is
+helpers/providers/files_microsoft.py.
 """
 import typing
 
-from helpers import edition
-from helpers.decorators import capture_response
-from helpers.files_core import FilesCore
-from helpers.files_microsoft import GraphFiles
-from helpers.registry import method_job, register_service
-from helpers.requirements import Requirement
+from helpers.core import edition
+from helpers.core.decorators import capture_response
+from helpers.core.registry import method_job, register_service
+from helpers.core.requirements import Requirement
+from helpers.providers.files_core import FilesCore
+from helpers.providers.files_microsoft import GraphFiles
 
 
 @register_service(

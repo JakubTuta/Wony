@@ -2,12 +2,13 @@ import importlib
 import threading
 import typing
 
-from helpers import accounts, edition
-from helpers.accounts import PROVIDER_LABEL, PROVIDERS, Accounts
-from helpers.config import Config
-from helpers.decorators import capture_response
-from helpers.logger import logger
-from helpers.registry import method_job, register_service
+from helpers.core import edition
+from helpers.core.config import Config
+from helpers.core.decorators import capture_response
+from helpers.core.logger import logger
+from helpers.core.registry import method_job, register_service
+from helpers.providers import accounts
+from helpers.providers.accounts import PROVIDER_LABEL, PROVIDERS, Accounts
 
 # Consent happens in a browser; the agent turn waits this long for it, and a
 # little longer than the consent flow's own timeout so that one reports first.
@@ -15,7 +16,7 @@ _AUTH_WAIT_SECONDS = 200
 
 
 def _auth(provider: str) -> typing.Any:
-    return importlib.import_module(f"helpers.{provider}_auth")
+    return importlib.import_module(f"helpers.providers.{provider}_auth")
 
 
 @register_service(module_name="accounts")
@@ -32,7 +33,7 @@ class AccountsService:
         caller is an agent turn.
         """
         if edition.is_panel():
-            from helpers.turn_context import at_machine, user_present
+            from helpers.safety.turn_context import at_machine, user_present
 
             # From a phone the consent page would open on an empty room's screen
             # and hold every other request until it timed out.

@@ -1,5 +1,5 @@
 """
-Wony unified entry point, for both editions (helpers/edition.py).
+Wony unified entry point, for both editions (helpers/core/edition.py).
 
 On the Raspberry Pi panel (run through ./wony.sh):
   ./wony.sh              # default: kiosk (the assistant and its API, no screen)
@@ -28,7 +28,7 @@ modules, preserving the invariant that Config.load() precedes Employer import.
 import argparse
 import sys
 
-from helpers import edition
+from helpers.core import edition
 
 # Force UTF-8 stdout/stderr: a Windows console and a service systemd starts with
 # no locale both default to something a ✓ cannot be printed in.
@@ -46,7 +46,7 @@ if sys.stderr and hasattr(sys.stderr, "reconfigure"):
 # Setup gate
 
 
-# What to tell someone whose second copy was refused (helpers/instance.py).
+# What to tell someone whose second copy was refused (helpers/system/instance.py).
 _STOP_HINT = edition.pick(
     "Exit the running one first — from its tray icon near the clock, or by closing "
     "its window — then try again.",
@@ -168,15 +168,15 @@ def cmd_tray(args: argparse.Namespace) -> None:
 def cmd_kiosk(args: argparse.Namespace) -> None:
     """Run the assistant and serve its API. The touch panel (`panel`) is a
     separate process that talks to it, so a crash on screen never stops timers."""
-    from helpers.config import Config
+    from helpers.core.config import Config
 
     Config.load()
 
-    from helpers import instance
+    from helpers.system import instance
 
     instance.claim_or_exit(_STOP_HINT)
 
-    from helpers.bootstrap import BootstrapError, bootstrap
+    from helpers.system.bootstrap import BootstrapError, bootstrap
 
     try:
         bootstrap(seed_conversation=True)
@@ -184,7 +184,7 @@ def cmd_kiosk(args: argparse.Namespace) -> None:
         print(f"\nCannot start: {e}\n")
         sys.exit(1)
 
-    from helpers.web_app import build_app
+    from helpers.web.web_app import build_app
 
     app = build_app()
 
@@ -203,8 +203,8 @@ def cmd_panel(args: argparse.Namespace) -> None:
     """Show the touch panel and stay until it closes."""
     import os
 
-    from helpers import screen
-    from helpers.config import Config
+    from helpers.core.config import Config
+    from helpers.panel import screen
 
     Config.load()
 
@@ -231,7 +231,7 @@ def cmd_session(args: argparse.Namespace) -> None:
     program. It becomes labwc, so systemd supervises labwc itself."""
     import os
 
-    from helpers import session
+    from helpers.panel import session
 
     command = session.command(sys.executable, os.path.abspath(__file__))
     if not os.path.exists(command[0]):
@@ -241,15 +241,15 @@ def cmd_session(args: argparse.Namespace) -> None:
 
 
 def cmd_text(args: argparse.Namespace) -> None:
-    from helpers.config import Config
+    from helpers.core.config import Config
 
     Config.load()
 
-    from helpers import instance
+    from helpers.system import instance
 
     instance.claim_or_exit(_STOP_HINT)
 
-    from helpers.bootstrap import BootstrapError, bootstrap
+    from helpers.system.bootstrap import BootstrapError, bootstrap
 
     try:
         employer = bootstrap()
@@ -257,7 +257,7 @@ def cmd_text(args: argparse.Namespace) -> None:
         print(f"\nCannot start: {e}\n")
         sys.exit(1)
 
-    from helpers.logger import logger
+    from helpers.core.logger import logger
 
     print("Listening for text input...")
     while True:
@@ -272,15 +272,15 @@ def cmd_text(args: argparse.Namespace) -> None:
 
 
 def cmd_voice(args: argparse.Namespace) -> None:
-    from helpers.config import Config
+    from helpers.core.config import Config
 
     Config.load()
 
-    from helpers import instance
+    from helpers.system import instance
 
     instance.claim_or_exit(_STOP_HINT)
 
-    from helpers.bootstrap import BootstrapError, bootstrap
+    from helpers.system.bootstrap import BootstrapError, bootstrap
 
     try:
         employer = bootstrap(audio=True)
@@ -289,14 +289,14 @@ def cmd_voice(args: argparse.Namespace) -> None:
         sys.exit(1)
 
     if Config.get("models.preload", False):
-        from helpers.audio import preload_tts
-        from helpers.recognizer import preload_model
+        from helpers.voice.audio import preload_tts
+        from helpers.voice.recognizer import preload_model
 
         preload_model()
         preload_tts()
 
-    from helpers.audio import Audio
-    from helpers.push_to_talk import hotkey_label
+    from helpers.voice.audio import Audio
+    from helpers.voice.push_to_talk import hotkey_label
 
     Audio.play_cached("I'm ready!")
     print(f"\nListening for key combination ({hotkey_label()})...")
@@ -306,12 +306,12 @@ def cmd_voice(args: argparse.Namespace) -> None:
     _stop = threading.Event()
 
     # A no-op when disabled or its packages are missing.
-    from helpers.wakeword import WakeWordListener
+    from helpers.voice.wakeword import WakeWordListener
 
     ww = WakeWordListener(employer, exit_event=_stop)
     ww.start()
 
-    from helpers.push_to_talk import do_speak, start_hotkey, stop_hotkey
+    from helpers.voice.push_to_talk import do_speak, start_hotkey, stop_hotkey
 
     def _do_speak() -> None:
         print(f"[voice] {hotkey_label()} — listening")
@@ -327,20 +327,20 @@ def cmd_voice(args: argparse.Namespace) -> None:
     finally:
         stop_hotkey(hotkey_listener)
         ww.stop()
-        from helpers.media_pause import resume_all
+        from helpers.voice.media_pause import resume_all
         resume_all()
 
 
 def cmd_web(args: argparse.Namespace) -> None:
-    from helpers.config import Config
+    from helpers.core.config import Config
 
     Config.load()
 
-    from helpers import instance
+    from helpers.system import instance
 
     instance.claim_or_exit(_STOP_HINT)
 
-    from helpers.bootstrap import BootstrapError, bootstrap
+    from helpers.system.bootstrap import BootstrapError, bootstrap
 
     try:
         bootstrap(audio=False, seed_conversation=True)
@@ -348,13 +348,13 @@ def cmd_web(args: argparse.Namespace) -> None:
         print(f"\nCannot start: {e}\n")
         sys.exit(1)
 
-    from helpers.web_app import build_app
+    from helpers.web.web_app import build_app
 
     app = build_app()
 
     import uvicorn
 
-    from helpers import server_address
+    from helpers.web import server_address
 
     port = server_address.pick_port()
     print(f"\nWony Web Server → {server_address.url(port)}\n")
@@ -362,11 +362,11 @@ def cmd_web(args: argparse.Namespace) -> None:
 
 
 def cmd_doctor(args: argparse.Namespace) -> None:
-    from helpers.config import Config
+    from helpers.core.config import Config
 
     Config.load()
 
-    from helpers.cache import Cache
+    from helpers.core.cache import Cache
 
     Cache.load_values()
 
@@ -383,13 +383,13 @@ def cmd_doctor(args: argparse.Namespace) -> None:
 
 def cmd_autostart(args: argparse.Namespace) -> None:
     if edition.is_panel():
-        from helpers.config import Config
+        from helpers.core.config import Config
 
         Config.load()
 
-        from helpers.autostart_panel import install, status, uninstall
+        from helpers.panel.autostart_panel import install, status, uninstall
     else:
-        from helpers.autostart import install, status, uninstall
+        from helpers.system.autostart import install, status, uninstall
 
     if args.action == "install":
         if edition.is_panel():
@@ -460,7 +460,7 @@ def _panel_parser() -> argparse.ArgumentParser:
         help="A 1280x800 window instead of fullscreen, for trying it on a desktop",
     )
     p_panel.set_defaults(func=cmd_panel)
-    # Not for people: the boot unit's entry point (see helpers/session.py).
+    # Not for people: the boot unit's entry point (see helpers/panel/session.py).
     subparsers.add_parser("session").set_defaults(func=cmd_session)
     subparsers.add_parser("text", help="Console text REPL").set_defaults(func=cmd_text)
     subparsers.add_parser("doctor", help="Validate setup and exit").set_defaults(func=cmd_doctor)

@@ -3,6 +3,7 @@ install only has what setup put there, and an import at the top of a module that
 every start loads fails the whole start, not just the feature.
 """
 import ast
+import glob
 import os
 import re
 import unittest
@@ -35,13 +36,14 @@ def _top_level_imports(path: str) -> set:
 class TestCoreRequirements(unittest.TestCase):
     def test_what_helpers_import_at_the_top_is_in_core_requirements(self) -> None:
         listed = _core_requirements()
-        helpers = os.path.join(_REPO_ROOT, "helpers")
-        for name in sorted(os.listdir(helpers)):
-            if not name.endswith(".py"):
-                continue
-            for module in _top_level_imports(os.path.join(helpers, name)):
+        checked = 0
+        for path in sorted(glob.glob(os.path.join(_REPO_ROOT, "helpers", "**", "*.py"), recursive=True)):
+            name = os.path.relpath(path, _REPO_ROOT)
+            for module in _top_level_imports(path):
                 package = _PROVIDED_BY.get(module)
                 if package is None:
                     continue
                 with self.subTest(file=name, imports=module):
                     self.assertIn(package.lower(), listed)
+                checked += 1
+        self.assertGreater(checked, 0, "no helper module was checked")

@@ -12,13 +12,13 @@ class TestConfirmGate(unittest.TestCase):
     the UI."""
 
     def setUp(self) -> None:
-        from helpers import confirm
+        from helpers.safety import confirm
 
         confirm.reset()
 
     def test_every_confirming_name_is_a_real_job(self) -> None:
         import modules  # noqa: F401
-        from helpers.registry import ServiceRegistry
+        from helpers.core.registry import ServiceRegistry
 
         jobs = ServiceRegistry.get_all_jobs()
         confirming = {n for n, v in ServiceRegistry.get_job_confirms().items() if v}
@@ -34,11 +34,11 @@ class TestConfirmGate(unittest.TestCase):
         confirm on the user's behalf — that is the whole gate."""
         from unittest import mock
 
-        from helpers import confirm
-        from helpers.turn_context import user_request
+        from helpers.safety import confirm
+        from helpers.safety.turn_context import user_request
 
         with mock.patch(
-            "helpers.registry.ServiceRegistry.get_job_confirms",
+            "helpers.core.registry.ServiceRegistry.get_job_confirms",
             return_value={"delete_it": True},
         ), user_request("delete everything"):
             confirm.begin_turn()
@@ -55,10 +55,10 @@ class TestConfirmGate(unittest.TestCase):
     def test_confirming_one_call_does_not_confirm_another(self) -> None:
         from unittest import mock
 
-        from helpers import confirm
+        from helpers.safety import confirm
 
         with mock.patch(
-            "helpers.registry.ServiceRegistry.get_job_confirms",
+            "helpers.core.registry.ServiceRegistry.get_job_confirms",
             return_value={"delete_it": True},
         ):
             confirm.begin_turn()
@@ -71,10 +71,10 @@ class TestConfirmGate(unittest.TestCase):
         make the user confirm a question."""
         from unittest import mock
 
-        from helpers import confirm
+        from helpers.safety import confirm
 
         with mock.patch(
-            "helpers.registry.ServiceRegistry.get_job_confirms",
+            "helpers.core.registry.ServiceRegistry.get_job_confirms",
             return_value={"manage_drafts": {"delete"}},
         ):
             confirm.begin_turn()
@@ -87,10 +87,10 @@ class TestConfirmGate(unittest.TestCase):
         spend one a real turn armed earlier."""
         from unittest import mock
 
-        from helpers import confirm
+        from helpers.safety import confirm
 
         with mock.patch(
-            "helpers.registry.ServiceRegistry.get_job_confirms",
+            "helpers.core.registry.ServiceRegistry.get_job_confirms",
             return_value={"delete_it": True},
         ):
             confirm.reset()
@@ -108,14 +108,14 @@ class TestValidateArgs(unittest.TestCase):
         """A value outside the job's enum must reach neither the gate nor the job."""
         from unittest import mock
 
-        from helpers import agent
+        from helpers.ai import agent
         from modules.routines import routine
 
         with mock.patch.object(
             agent, "_extract_all_tool_calls",
             return_value=[{"id": "1", "name": "routine", "args": {"action": "update", "name": "x"}}],
-        ), mock.patch("helpers.model.send_agent_messages", return_value=object()), \
-                mock.patch("helpers.model.get_text_from_response", return_value=""):
+        ), mock.patch("helpers.ai.model.send_agent_messages", return_value=object()), \
+                mock.patch("helpers.ai.model.get_text_from_response", return_value=""):
             result = agent.run_agent(
                 client=None, user_input="rename my routine",
                 available_jobs={"routine": routine}, system_instructions="", max_steps=1,
@@ -123,7 +123,7 @@ class TestValidateArgs(unittest.TestCase):
         self.assertIn("must be one of", result.calls[0]["result"])
 
     def test_a_value_outside_the_enum_is_rejected(self) -> None:
-        from helpers.tools import validate_args
+        from helpers.ai.tools import validate_args
 
         self.assertIsNotNone(validate_args(_probe, {"action": "update"}))
         self.assertIsNone(validate_args(_probe, {"action": "add"}))

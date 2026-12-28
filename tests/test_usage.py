@@ -12,7 +12,7 @@ class _Kv(unittest.TestCase):
             ("get_kv", lambda key, default="": self.store.get(key, default)),
             ("set_kv", lambda key, value: self.store.__setitem__(key, value)),
         ):
-            patcher = mock.patch(f"helpers.memory_db.{name}", side_effect=fake)
+            patcher = mock.patch(f"helpers.memory.memory_db.{name}", side_effect=fake)
             patcher.start()
             self.addCleanup(patcher.stop)
 
@@ -20,7 +20,7 @@ class _Kv(unittest.TestCase):
 class TestMeter(_Kv):
 
     def test_haiku_and_sonnet_are_priced_and_each_has_its_cache_rate(self) -> None:
-        from helpers import usage
+        from helpers.ai import usage
 
         usage.record("claude-haiku-5-5", 1_000_000, 1_000_000)
         usage.record("claude-sonnet-5-5", 0, 100_000, cache_read=1_000_000)
@@ -31,7 +31,7 @@ class TestMeter(_Kv):
     def test_a_tally_counts_only_the_calls_made_inside_it_on_its_thread(self) -> None:
         import threading
 
-        from helpers import usage
+        from helpers.ai import usage
 
         usage.record("claude-haiku-5-5", 1_000_000, 0)
         with usage.tally() as mine:
@@ -44,13 +44,13 @@ class TestMeter(_Kv):
         self.assertIsNone(usage.cost_of({}))
 
     def test_the_model_a_hard_question_goes_to_is_priced(self) -> None:
-        from helpers import model, usage
+        from helpers.ai import model, usage
 
         usage.record(model._FALLBACK_SONNET, 1_000_000, 0)
         self.assertAlmostEqual(usage.summary()["cost"], 2.0)
 
     def test_each_month_is_its_own_count(self) -> None:
-        from helpers import usage
+        from helpers.ai import usage
 
         self.store["usage.2026-01"] = json.dumps(
             {"claude-haiku-5-5": {"calls": 1, "in": 100, "out": 0, "cache_read": 0, "cache_write": 0}}
@@ -59,15 +59,15 @@ class TestMeter(_Kv):
         self.assertEqual(usage.summary("2026-02")["models"], [])
 
     def test_a_broken_database_never_breaks_a_reply(self) -> None:
-        from helpers import usage
+        from helpers.ai import usage
 
-        with mock.patch("helpers.memory_db.set_kv", side_effect=OSError("disk full")):
+        with mock.patch("helpers.memory.memory_db.set_kv", side_effect=OSError("disk full")):
             usage.record("claude-haiku-5-5", 1, 1)  # must not raise
 
 
 class TestWhatTheProvidersReport(_Kv):
     def test_each_providers_token_names_are_read(self) -> None:
-        from helpers import model, usage
+        from helpers.ai import model, usage
 
         anthropic = mock.Mock(input_tokens=100, output_tokens=20, cache_read_input_tokens=5, cache_creation_input_tokens=2)
         gemini = mock.Mock(spec=["prompt_token_count", "candidates_token_count"], prompt_token_count=7, candidates_token_count=3)

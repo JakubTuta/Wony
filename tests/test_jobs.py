@@ -5,7 +5,7 @@ import unittest
 
 class TestBackgroundJobSuspend(unittest.TestCase):
     def setUp(self) -> None:
-        from helpers.jobs import BackgroundJobs
+        from helpers.core.jobs import BackgroundJobs
 
         self.jobs = BackgroundJobs
         self.jobs.stop_all()
