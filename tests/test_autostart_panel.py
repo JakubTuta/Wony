@@ -94,7 +94,6 @@ class AutostartTestCase(unittest.TestCase):
             mock.patch("helpers.autostart_panel._STATE_FILE", self.state_file),
             mock.patch("helpers.autostart_panel._screen_ready", return_value=None),
             mock.patch("helpers.autostart_panel._install_assistant", return_value=True),
-            mock.patch("helpers.autostart_panel._remove_legacy_browser_unit"),
             mock.patch("helpers.autostart_panel._user_systemctl"),
             mock.patch("helpers.autostart_panel._current_display_manager", side_effect=lambda: self.manager),
             mock.patch("helpers.autostart_panel._default_target", return_value="graphical.target"),
@@ -209,18 +208,3 @@ class TestUninstall(AutostartTestCase):
         autostart.uninstall()
 
         self.assertEqual(self.sudo, [])
-
-
-class TestLegacyUnit(unittest.TestCase):
-    def test_the_old_chromium_unit_is_removed_on_install(self) -> None:
-        with tempfile.TemporaryDirectory() as unit_dir:
-            old = os.path.join(unit_dir, autostart.LEGACY_BROWSER_UNIT_NAME)
-            with open(old, "w", encoding="utf-8") as fh:
-                fh.write("[Unit]\n")
-            with mock.patch("helpers.autostart_panel._unit_dir", return_value=unit_dir), mock.patch(
-                "helpers.autostart_panel._user_systemctl"
-            ) as systemctl:
-                autostart._remove_legacy_browser_unit()
-
-            self.assertFalse(os.path.exists(old))
-            systemctl.assert_any_call("disable", "--now", autostart.LEGACY_BROWSER_UNIT_NAME)

@@ -179,7 +179,6 @@ def _consent(name: str, scopes: typing.Set[str]) -> typing.Any:
         email=email,
         needs_sign_in=False,
     )
-    Accounts.drop_legacy_tokens(name)
     return creds
 
 

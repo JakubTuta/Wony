@@ -5,7 +5,7 @@ python setup.py            install features, then ask for their keys and sign-in
                            (the PC runs this via install.bat, the panel via
                            ./wony.sh setup)
 python setup.py configure  only the keys, sign-ins and preferences
-python setup.py update     after new code: packages, web page, config; asks nothing
+python setup.py update     after new code: packages, web page; asks nothing
 python setup.py wakeword   train a custom wake word (see training/)
 
 Re-running is safe: it keeps the venv, .env and config.yaml and installs only
@@ -114,7 +114,6 @@ if edition.is_panel():
     step_device = _own(_steps.step_device)
     step_autostart = _own(_steps.step_autostart)
     install_screen = _own(_steps.install_screen)
-    _remove_old_build = _own(_steps._remove_old_build)
 else:
     from installer import pc as _steps
 
@@ -1282,52 +1281,6 @@ def step_working_day():
     ask_setting("modules.calendar.work_end_hour")
 
 
-def prune_config():
-    """Remove keys this version of Wony no longer reads from config.yaml.
-
-    Left in place they look like working settings and do nothing. The old file
-    is kept as config.yaml.bak.
-    """
-    if not os.path.exists(CONFIG):
-        return
-    try:
-        repo_on_path()
-        import yaml
-
-        from helpers.config import dead_keys
-        from helpers.config_writer import remove
-
-        with io.open(CONFIG, "r", encoding="utf-8-sig") as fh:
-            text = fh.read()
-        raw = yaml.safe_load(text) or {}
-    except Exception as e:
-        warn(f"Could not check config.yaml for old settings: {e}")
-        return
-    dead = dead_keys(raw)
-    if not dead:
-        return
-    _carry_over_port(raw)
-    with io.open(CONFIG + ".bak", "w", encoding="utf-8") as bk:
-        bk.write(text)
-    removed = remove(CONFIG, dead)
-    ok(f"removed old settings from config.yaml: {', '.join(removed)} (backup: config.yaml.bak)")
-
-
-def _carry_over_port(raw):
-    """server.port is now picked automatically — keep the one the user had, so
-    their bookmark still works."""
-    port = (raw.get("server") or {}).get("port")
-    if not isinstance(port, int):
-        return
-    try:
-        from helpers.memory_db import get_kv, set_kv
-
-        if not get_kv("web.port", ""):
-            set_kv("web.port", str(port))
-    except Exception:
-        pass
-
-
 def apply_enabled_modules(chosen):
     if not ensure_config():
         return
@@ -1492,7 +1445,6 @@ def cmd_configure():
         warn(f"Nothing is installed yet — run '{SETUP}' first.")
         return
     ensure_env()
-    prune_config()
     _, detected = detect()
     pending = configure([f for f in FEATURES if f["key"] in detected])
     # Nothing is installed here, so the screen is not set up either — but it is
@@ -1566,7 +1518,6 @@ def main():
         return
 
     pending = install(chosen)
-    prune_config()
     apply_enabled_modules(chosen)
     verify_install(chosen)
     pending += edition.pick(build_web, install_screen)(chosen)

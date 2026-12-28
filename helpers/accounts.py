@@ -28,10 +28,6 @@ CONSENT_TIMEOUT_SECONDS = 180
 PROVIDERS = ("google", "microsoft")
 PROVIDER_LABEL = {"google": "Google", "microsoft": "Microsoft"}
 
-# Before one token per account, each Google service kept its own file.
-_LEGACY_KEYS = ("gmail_token", "calendar_token")
-
-
 class SignInNeeded(RuntimeError):
     """An account needs the user before it can be used. Fit to say aloud."""
 
@@ -75,11 +71,6 @@ class Accounts:
                 cls._data = json.load(f)
         else:
             cls._data = {"primary": {}, "accounts": {}}
-            cls._migrate_single_token_files()
-        changed = cls._migrate_per_service_tokens()
-        changed = cls._migrate_providers() or changed
-        if changed:
-            cls._save()
         return cls._data
 
     @classmethod
@@ -87,44 +78,6 @@ class Accounts:
         os.makedirs(os.path.dirname(_ACCOUNTS_FILE), exist_ok=True)
         with open(_ACCOUNTS_FILE, "w", encoding="utf-8") as f:
             json.dump(cls._data, f, indent=2)
-
-    @classmethod
-    def _migrate_single_token_files(cls) -> None:
-        """Oldest installs kept one gmail_token.json / calendar_token.json."""
-        legacy = [p for p in ("credentials/gmail_token.json", "credentials/calendar_token.json")
-                  if os.path.exists(_abs(p))]
-        if legacy:
-            cls._data["accounts"]["primary"] = {"gmail_token": legacy[0], "email": ""}
-            cls._data["primary"] = {"google": "primary"}
-
-    @classmethod
-    def _migrate_per_service_tokens(cls) -> bool:
-        """One token per account replaced one per service. The old files only
-        cover part of what is needed now, so the account signs in once more and
-        they are deleted after that sign-in succeeds."""
-        changed = False
-        for name, rec in cls._data["accounts"].items():
-            if "token" in rec:
-                continue
-            rec["legacy_tokens"] = [rec.pop(key) for key in _LEGACY_KEYS if rec.get(key)]
-            rec["token"] = _token_rel("google", name)
-            rec["needs_sign_in"] = True
-            changed = True
-        return changed
-
-    @classmethod
-    def _migrate_providers(cls) -> bool:
-        """Every account used to be Google's, with a single default."""
-        changed = False
-        for rec in cls._data["accounts"].values():
-            if "provider" not in rec:
-                rec["provider"] = "google"
-                changed = True
-        if not isinstance(cls._data.get("primary"), dict):
-            old = cls._data.get("primary")
-            cls._data["primary"] = {"google": old} if old else {}
-            changed = True
-        return changed
 
     @classmethod
     def names(cls, provider: str = "") -> typing.List[str]:
@@ -197,15 +150,6 @@ class Accounts:
             cls._save()
 
     @classmethod
-    def drop_legacy_tokens(cls, name: str) -> None:
-        data = cls._load()
-        rec = data["accounts"].get(name, {})
-        if rec.get("legacy_tokens"):
-            for path in rec.pop("legacy_tokens"):
-                _remove_file(path)
-            cls._save()
-
-    @classmethod
     def add_account(cls, name: str, provider: str = "google") -> str:
         """Add a new account entry. Returns the normalized name."""
         if provider not in PROVIDERS:
@@ -225,8 +169,7 @@ class Accounts:
         if name not in data["accounts"]:
             raise ValueError(f"Account '{name}' not found.")
         rec = data["accounts"].pop(name)
-        for path in [rec.get("token", "")] + rec.get("legacy_tokens", []):
-            _remove_file(path)
+        _remove_file(rec.get("token", ""))
         if data["primary"].get(rec["provider"]) == name:
             data["primary"].pop(rec["provider"])
             rest = cls.names(rec["provider"])

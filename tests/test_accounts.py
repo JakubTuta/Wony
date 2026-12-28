@@ -2,7 +2,6 @@
 provider must never fall through to the other's default account: the reply would go out
 from the wrong mailbox.
 """
-import json
 import os
 import tempfile
 import unittest
@@ -22,22 +21,6 @@ class AccountsTestCase(unittest.TestCase):
             self.addCleanup(patch.stop)
         accounts.Accounts._data = None
         self.addCleanup(setattr, accounts.Accounts, "_data", None)
-
-
-class TestUpgrade(AccountsTestCase):
-    def test_a_google_only_file_gets_providers_and_one_default_each(self) -> None:
-        from helpers.accounts import Accounts
-
-        with open(os.path.join(self.dir, "accounts.json"), "w") as fh:
-            json.dump({"primary": "work", "accounts": {
-                "work": {"token": "credentials/google_token_work.json", "email": "a@x.com"},
-                "home": {"token": "credentials/google_token_home.json", "email": ""},
-            }}, fh)
-
-        self.assertEqual(Accounts.names("google"), ["work", "home"])
-        self.assertEqual(Accounts.names("microsoft"), [])
-        self.assertEqual(Accounts.primary("google"), "work")
-        self.assertEqual(Accounts.provider_of("home"), "google")
 
 
 class TestProviders(AccountsTestCase):

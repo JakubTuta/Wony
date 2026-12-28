@@ -49,28 +49,6 @@ class AccountsTestCase(unittest.TestCase):
         self.addCleanup(setattr, accounts.Accounts, "_data", None)
 
 
-class TestMigration(AccountsTestCase):
-    def test_per_service_tokens_become_one_and_are_deleted_after_sign_in(self) -> None:
-        from helpers.accounts import Accounts
-
-        os.makedirs(os.path.join(self.dir, "credentials"))
-        old = ["credentials/gmail_token_work.json", "credentials/calendar_token_work.json"]
-        for path in old:
-            open(os.path.join(self.dir, path), "w").close()
-        with open(os.path.join(self.dir, "accounts.json"), "w") as fh:
-            json.dump({"primary": "work", "accounts": {"work": {
-                "gmail_token": old[0], "calendar_token": old[1], "email": "me@x.com"}}}, fh)
-
-        record = Accounts.record("work")
-        self.assertTrue(record["token"].endswith("google_token_work.json"))
-        self.assertTrue(record["needs_sign_in"])
-        self.assertEqual(record["email"], "me@x.com")
-
-        Accounts.drop_legacy_tokens("work")
-        for path in old:
-            self.assertFalse(os.path.exists(os.path.join(self.dir, path)))
-
-
 class TestNoSurpriseBrowser(AccountsTestCase):
     def test_background_code_never_opens_consent(self) -> None:
         from helpers import google_auth

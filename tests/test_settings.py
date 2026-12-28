@@ -124,22 +124,6 @@ class TestConfigWriter(unittest.TestCase):
         self.assertEqual(data["assistant"]["owner_name"], "Tuta: the second")
         self.assertEqual(data["voice"]["hotkeys"]["push_to_talk"], "<ctrl>+<alt>+w")
 
-    def test_remove_takes_the_key_its_comment_and_an_emptied_parent(self) -> None:
-        """setup.py retires old keys this way; a half-removed block would leave
-        config.yaml unparseable or with a dangling section header."""
-        removed = config_writer.remove(
-            self.path, ["server.host", "server.port", "assistant.owner_name", "not.there"]
-        )
-        self.assertEqual(removed, ["server.host", "server.port", "assistant.owner_name"])
-        data = self._load()
-        self.assertNotIn("server", data)
-        self.assertNotIn("owner_name", data["assistant"])
-        text = self._text()
-        self.assertNotIn("# how it addresses you", text)
-        self.assertNotIn("# keep this on localhost", text)
-        self.assertIn("# what you call it", text)
-        self.assertEqual(data["enabled_modules"], ["ai", "basics"])
-
 
 class TestSettingsSurface(unittest.TestCase):
     """The editable surface is an allowlist. Anything else reaching config.yaml

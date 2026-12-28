@@ -59,7 +59,7 @@ python wony.py web        # web page only (no restart button)
 python wony.py doctor     # check the setup and exit
 python wony.py autostart install    # undo with: autostart uninstall
 python setup.py configure           # add a key or sign in again, no install
-python setup.py update              # after a pull: packages, web page, config
+python setup.py update              # after a pull: packages, web page
 ```
 
 Updates (`helpers/updates.py`): the tray's **Update now** runs `git pull
@@ -715,7 +715,7 @@ out. Output rotation itself comes from kanshi, started by
 
 It is never started by `install` itself: it would fight the running desktop for
 the display, so it comes up at the next boot. `--no-screen` installs only the
-first unit. A legacy `wony-kiosk.service` (Chromium) is removed on install.
+first unit.
 
 ### The sign-in browser
 

@@ -656,7 +656,6 @@ def cmd_update(core):
         if os.path.exists(os.path.join(core.REQ, rf)) and core.run_pip(["-r", os.path.join(core.REQ, rf)]) != 0:
             failed.append(rf)
     core._ensure_gpu_onnxruntime(chosen, [])
-    core.prune_config()
     pending = core.build_web(chosen, refresh=True)
     core.show_pending(pending + [f"Packages: {rf} failed to install" for rf in failed])
     if failed:

@@ -10,7 +10,6 @@ import sys
 from installer.catalogue import PROBE as SHARED_PROBE, feature
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-KIOSK = os.path.join(ROOT, "kiosk")
 
 
 FEATURES = [
@@ -116,18 +115,6 @@ def step_autostart(core):
         core.warn("The boot units were not installed — './wony.sh' still starts Wony.")
 
 
-def _remove_old_build(core):
-    """The panel used to be a web page built with npm. Those folders are dead
-    weight now (the build alone was over 100 MB), so clear them out."""
-    import shutil
-
-    for name in ("node_modules", "dist"):
-        path = os.path.join(KIOSK, name)
-        if os.path.isdir(path):
-            shutil.rmtree(path, ignore_errors=True)
-            core.note(f"Removed the old web build (kiosk/{name}) — the panel is a native app now.")
-
-
 def install_screen(core, chosen):
     """Install the touch panel's apt packages, and return what is still missing.
 
@@ -141,7 +128,6 @@ def install_screen(core, chosen):
         return []
 
     core.section("The touch panel")
-    core._remove_old_build()
 
     core.repo_on_path()
     from helpers import screen

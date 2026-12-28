@@ -7,12 +7,26 @@ import os
 import re
 import unittest
 
+from pydantic import BaseModel
+
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 _KEY_CALL = re.compile(r"""Config\.get\(\s*["']([A-Za-z0-9_.]+)["']""")
 _SEARCH_DIRS = ("helpers", "modules", ".")
 
 _MISSING = object()
+
+
+def _dead_keys(node: dict, model: type, prefix: str = "") -> list:
+    """Dotted paths in `node` that the schema silently drops (extra='ignore')."""
+    dead: list = []
+    for key, value in node.items():
+        field = model.model_fields.get(key)
+        if field is None:
+            dead.append(f"{prefix}{key}")
+        elif isinstance(value, dict) and isinstance(field.annotation, type) and issubclass(field.annotation, BaseModel):
+            dead += _dead_keys(value, field.annotation, f"{prefix}{key}.")
+    return dead
 
 
 def _all_keys() -> dict:
@@ -85,12 +99,12 @@ class TestConfigKeys(unittest.TestCase):
     def _assert_no_dead_keys(self, filename: str) -> None:
         import yaml
 
-        from helpers.config import dead_keys
+        from helpers.config import AppSettings
 
         with open(os.path.join(_REPO_ROOT, filename), encoding="utf-8") as fh:
             raw = yaml.safe_load(fh) or {}
 
-        dead = dead_keys(raw)
+        dead = _dead_keys(raw, AppSettings)
         self.assertFalse(
             dead,
             f"{filename} sets keys the schema ignores — they look like working "

@@ -314,29 +314,6 @@ class AppSettings(BaseSettings):
         return tuple(sources)
 
 
-def dead_keys(node: dict, model: type = None, prefix: str = "") -> typing.List[str]:
-    """YAML key paths in `node` that the schema silently drops (extra='ignore').
-
-    Used by setup.py to clean old keys out of config.yaml, and by the tests to
-    keep config.example.yaml honest.
-    """
-    model = model or AppSettings
-    dead: typing.List[str] = []
-    for key, value in node.items():
-        field = model.model_fields.get(key)
-        if field is None:
-            dead.append(f"{prefix}{key}")
-            continue
-        annotation = field.annotation
-        if (
-            isinstance(value, dict)
-            and isinstance(annotation, type)
-            and issubclass(annotation, BaseModel)
-        ):
-            dead += dead_keys(value, annotation, f"{prefix}{key}.")
-    return dead
-
-
 def _resolve_yaml_path(path: str) -> typing.Optional[str]:
     """Locate the config file. Relative names resolve against the repo root, not
     the CWD: the tray is started from wherever Task Scheduler likes."""

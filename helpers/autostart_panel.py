@@ -22,9 +22,6 @@ import typing
 
 UNIT_NAME = "wony.service"
 PANEL_UNIT_NAME = "wony-panel.service"
-# Written by older versions: Chromium in kiosk mode. Removed on install/uninstall.
-LEGACY_BROWSER_UNIT_NAME = "wony-kiosk.service"
-
 _SYSTEM_UNIT_DIR = "/etc/systemd/system"
 _REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # What the display looked like before install(), so uninstall() can restore it.
@@ -146,16 +143,6 @@ def _install_assistant() -> bool:
     print(f"[autostart] '{UNIT_NAME}' enabled and started.")
     print(f"  Runs at boot: {_python()} {_wony_script()} kiosk")
     return True
-
-
-def _remove_legacy_browser_unit() -> None:
-    path = _unit_path(LEGACY_BROWSER_UNIT_NAME)
-    if not os.path.exists(path):
-        return
-    _user_systemctl("disable", "--now", LEGACY_BROWSER_UNIT_NAME)
-    os.unlink(path)
-    _user_systemctl("daemon-reload")
-    print(f"[autostart] Removed the old '{LEGACY_BROWSER_UNIT_NAME}' (Chromium is no longer the screen).")
 
 
 def _uid() -> int:
@@ -325,7 +312,6 @@ def install(screen: bool = True) -> None:
     if not _has_systemd():
         return
 
-    _remove_legacy_browser_unit()
     if _install_assistant() and screen:
         _install_panel()
 
@@ -337,14 +323,12 @@ def uninstall() -> None:
 
     removed = _uninstall_panel()
 
-    for name in (LEGACY_BROWSER_UNIT_NAME, UNIT_NAME):
-        _user_systemctl("disable", "--now", name)
-
-        path = _unit_path(name)
-        if os.path.exists(path):
-            os.unlink(path)
-            print(f"[autostart] '{name}' removed.")
-            removed = True
+    _user_systemctl("disable", "--now", UNIT_NAME)
+    path = _unit_path(UNIT_NAME)
+    if os.path.exists(path):
+        os.unlink(path)
+        print(f"[autostart] '{UNIT_NAME}' removed.")
+        removed = True
 
     if removed:
         _user_systemctl("daemon-reload")
