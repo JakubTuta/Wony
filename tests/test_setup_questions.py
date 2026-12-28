@@ -114,7 +114,8 @@ class TestSetupQuestions(unittest.TestCase):
         """A setting added to the Settings page but never to setup is the same
         silent gap again."""
         source = ""
-        for part in ("setup.py", os.path.join("installer", f"{edition.NAME}.py")):
+        installer = (edition.NAME, "questions", "services", "signins")
+        for part in ["setup.py"] + [os.path.join("installer", f"{name}.py") for name in installer]:
             with io.open(os.path.join(_REPO_ROOT, part), encoding="utf-8") as handle:
                 source += handle.read()
         for _, fields in self.settings._FIELDS:

@@ -9,16 +9,18 @@ python setup.py update     after new code: packages, web page; asks nothing
 python setup.py wakeword   train a custom wake word (see training/)
 
 Re-running is safe: it keeps the venv, .env and config.yaml and installs only
-what is missing. What only one edition has is in installer/pc.py and
-installer/panel.py. Standard library only; the steps after the install may use
+what is missing. Standard library only; the steps after the install may use
 what it installed.
+
+In installer/: pc.py and panel.py hold what only one edition has; questions.py,
+services.py and signins.py the questions both ask; console.py and checklist.py
+how they are put on screen.
 """
 
 import io
 import os
 import subprocess
 import sys
-import textwrap
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 if ROOT not in sys.path:
@@ -43,30 +45,13 @@ if edition.is_pc() and sys.version_info >= (3, 14):
         "on %s.\n" % sys.version.split()[0]
     )
 
-# Legacy Windows consoles crash on ✓/❯ glyphs — force UTF-8 + enable ANSI.
-for _stream in (sys.stdout, sys.stderr):
-    try:
-        _stream.reconfigure(encoding="utf-8", errors="replace")
-    except Exception:
-        pass
+# After the version check: an old Python must get that message, not an error from these.
+from installer import checklist, console, questions, services, signins  # noqa: E402
 
+# Some of these are only used through `core`, by the modules under installer/.
+from installer.console import ask, c, choose, confirm, interactive, mask, note, ok, section, warn  # noqa: E402, F401
 
-def _enable_ansi():
-    if os.name != "nt":
-        return
-    try:
-        import ctypes
-
-        k = ctypes.windll.kernel32
-        h = k.GetStdHandle(-11)
-        mode = ctypes.c_uint32()
-        k.GetConsoleMode(h, ctypes.byref(mode))
-        k.SetConsoleMode(h, mode.value | 0x0004)  # ENABLE_VIRTUAL_TERMINAL_PROCESSING
-    except Exception:
-        pass
-
-
-_enable_ansi()
+console.prepare()
 
 REQ = os.path.join(ROOT, "requirements")
 CONFIG = os.path.join(ROOT, "config.yaml")
@@ -82,12 +67,12 @@ GOOGLE_CREDENTIALS = os.path.join(CREDENTIALS, "google_credentials.json")
 ALWAYS_ON = ["weather and everyday basics", "background errands"]
 
 
-# This edition's own features and steps
+# The functions in installer/ are handed this file as `core`
 
 
 class _Core:
-    """This file's names, for installer/<edition>.py. Looked up when used, so what
-    a test replaces here is replaced there too."""
+    """This file's names, for the modules under installer/. Looked up when used, so
+    what a test replaces here is replaced there too."""
 
     def __getattr__(self, name):
         try:
@@ -100,13 +85,15 @@ _CORE = _Core()
 
 
 def _own(function):
-    """A step from installer/<edition>.py, callable like one of this file's."""
+    """A function from installer/, callable like one of this file's."""
     def step(*args, **kwargs):
         return function(_CORE, *args, **kwargs)
 
     step.__doc__ = function.__doc__
     return step
 
+
+# This edition's own features and steps
 
 if edition.is_panel():
     from installer import panel as _steps
@@ -148,66 +135,32 @@ step_location = _own(_steps.step_location)
 _setup_ollama = _own(_steps.setup_ollama)
 next_steps = _own(_steps.next_steps)
 
-
-def c(text, code):
-    if os.environ.get("NO_COLOR") or not sys.stdout.isatty():
-        return text
-    return f"\033[{code}m{text}\033[0m"
+# What both editions ask
+select_features = _own(checklist.select_features)
+ask_setting = _own(questions.ask_setting)
+gate = _own(questions.gate)
+_show_help = _own(questions._show_help)
+step_assistant = _own(questions.step_assistant)
+step_working_day = _own(questions.step_working_day)
+step_ai = _own(services.step_ai)
+step_maps = _own(services.step_maps)
+step_web = _own(services.step_web)
+step_spotify = _own(services.step_spotify)
+step_home_assistant = _own(services.step_home_assistant)
+step_telegram = _own(services.step_telegram)
+_choose_ollama_model = _own(services._choose_ollama_model)
+_ollama_models = services._ollama_models
+_ollama_url = services._ollama_url
+step_google = _own(signins.step_google)
+step_microsoft = _own(signins.step_microsoft)
+GOOGLE_FEATURES = signins.GOOGLE_FEATURES
+MICROSOFT_FEATURES = signins.MICROSOFT_FEATURES
 
 
 def run_pip(args):
     cmd = [sys.executable, "-m", "pip", "install"] + args
     print(c("    $ " + " ".join(cmd[2:]), "90"))
     return subprocess.call(cmd)
-
-
-# Talking to the person running this
-
-
-def interactive():
-    return sys.stdin.isatty() and sys.stdout.isatty()
-
-
-def section(title):
-    print(c(f"\n  {title}", "1;36"))
-    print("  " + "-" * 50)
-
-
-def ok(message):
-    print(c(f"  ✓ {message}", "32"))
-
-
-def warn(message):
-    print(c(f"  ! {message}", "33"))
-
-
-def note(message):
-    print(c(f"  . {message}", "90"))
-
-
-def ask(question, default=""):
-    answer = input(f"  {question}{f' [{default}]' if default else ''}: ").strip()
-    return answer or default
-
-
-def confirm(question, default=True):
-    answer = input(f"  {question} {'[Y/n]' if default else '[y/N]'} ").strip().lower()
-    return default if not answer else answer in ("y", "yes")
-
-
-def choose(question, options, default=1):
-    """One-of-N menu. `options` are (label, value) pairs; returns the value."""
-    print(c("\n  " + question, "1"))
-    for number, (label, _) in enumerate(options, 1):
-        print(f"    {number}) {label}")
-    raw = input(f"  Choose [1-{len(options)}] (default {default}): ").strip()
-    picked = int(raw) if raw.isdigit() and 1 <= int(raw) <= len(options) else default
-    return options[picked - 1][1]
-
-
-def mask(secret):
-    """Enough of a saved secret to recognise, not enough to read out."""
-    return "•" * len(secret) if len(secret) <= 8 else secret[:4] + "…" + secret[-4:]
 
 
 # Detection
@@ -266,152 +219,6 @@ def core_installed():
     import importlib.util
 
     return all(importlib.util.find_spec(m) for m in ("anthropic", "yaml", "dotenv"))
-
-
-# Interactive checklist (arrow keys)
-
-
-def _read_key():
-    if os.name == "nt":
-        import msvcrt
-
-        ch = msvcrt.getwch()
-        if ch in ("\x00", "\xe0"):
-            return {"H": "up", "P": "down"}.get(msvcrt.getwch(), "")
-        if ch == "\r":
-            return "enter"
-        if ch == " ":
-            return "space"
-        if ch == "\x03":
-            raise KeyboardInterrupt
-        if ch == "\x1b":
-            return "esc"
-        return ch.lower()
-    import termios
-    import tty
-
-    fd = sys.stdin.fileno()
-    old = termios.tcgetattr(fd)
-    try:
-        tty.setraw(fd)
-        ch = sys.stdin.read(1)
-        if ch == "\x1b":
-            seq = sys.stdin.read(2)
-            return {"[A": "up", "[B": "down"}.get(seq, "esc")
-        if ch in ("\r", "\n"):
-            return "enter"
-        if ch == " ":
-            return "space"
-        if ch == "\x03":
-            raise KeyboardInterrupt
-        return ch.lower()
-    finally:
-        termios.tcsetattr(fd, termios.TCSADRAIN, old)
-
-
-def select_features(selected, detected):
-    """nuxt-style checklist. Returns the chosen feature dicts."""
-    if not (sys.stdin.isatty() and sys.stdout.isatty()):
-        return _select_numeric(selected, detected)
-
-    keys = [f["key"] for f in FEATURES]
-    cur = 0
-    lines_drawn = 0
-
-    def render():
-        nonlocal lines_drawn
-        if lines_drawn:
-            sys.stdout.write(f"\033[{lines_drawn}A\033[0J")  # up + clear down
-        buf = []
-        buf.append(
-            c("  Select features  ", "1;36")
-            + c("(↑/↓ move · space toggle · a/n all/none · enter confirm)", "90")
-        )
-        buf.append(c(f"  Always installed: {', '.join(ALWAYS_ON)}", "90"))
-        for i, f in enumerate(FEATURES):
-            cursor = c("❯", "36") if i == cur else " "
-            box = c("[x]", "32") if selected[f["key"]] else "[ ]"
-            tick = c(" ✓", "32") if f["key"] in detected else ""
-            label = c(f["label"], "1") if i == cur else f["label"]
-            buf.append(f"  {cursor} {box} {label}{tick}")
-        f = FEATURES[cur]
-        buf.append("")
-        buf.append(c("  " + f["desc"], "90"))
-        buf.append(
-            c("  needs: " + f["needs"], "90") if f["needs"] else c("  needs: —", "90")
-        )
-        out = "\n".join(buf)
-        sys.stdout.write(out + "\n")
-        sys.stdout.flush()
-        lines_drawn = out.count("\n") + 1
-
-    sys.stdout.write("\033[?25l")  # hide cursor
-    try:
-        while True:
-            render()
-            k = _read_key()
-            if k == "up":
-                cur = (cur - 1) % len(keys)
-            elif k == "down":
-                cur = (cur + 1) % len(keys)
-            elif k == "space":
-                selected[keys[cur]] = not selected[keys[cur]]
-            elif k == "a":
-                selected = {kk: True for kk in selected}
-            elif k == "n":
-                selected = {kk: False for kk in selected}
-            elif k == "enter":
-                break
-            elif k == "esc":
-                raise KeyboardInterrupt
-    finally:
-        sys.stdout.write("\033[?25h")  # show cursor
-        sys.stdout.flush()
-
-    return _finalize(selected)
-
-
-def _select_numeric(selected, detected):
-    while True:
-        print(
-            c(
-                "\n  Select features (toggle by number, 'a' all, 'n' none, Enter to confirm)",
-                "1",
-            )
-        )
-        print(c(f"  Always installed: {', '.join(ALWAYS_ON)}", "90"))
-        for i, f in enumerate(FEATURES, 1):
-            box = c("[x]", "32") if selected[f["key"]] else "[ ]"
-            tick = c(" ✓", "32") if f["key"] in detected else ""
-            print(f"  {i:>2}. {box} {f['label']}{tick}")
-        raw = input("  > ").strip().lower()
-        if raw == "":
-            break
-        if raw == "a":
-            selected = {k: True for k in selected}
-            continue
-        if raw == "n":
-            selected = {k: False for k in selected}
-            continue
-        for tok in raw.replace(" ", "").split(","):
-            if tok.isdigit() and 1 <= int(tok) <= len(FEATURES):
-                key = FEATURES[int(tok) - 1]["key"]
-                selected[key] = not selected[key]
-    return _finalize(selected)
-
-
-def _finalize(selected):
-    keys = {k for k, v in selected.items() if v}
-    if "wakeword" in keys and "voice" not in keys:
-        print(c("\n  ! Wake word needs Voice — adding it too.", "33"))
-        keys.add("voice")
-    if "browser" in keys and "web" not in keys:
-        print(c("\n  ! Web browsing needs Web search — adding it too.", "33"))
-        keys.add("web")
-    if "phone" in keys and "contacts" not in keys:
-        print(c("\n  ! Phone calls look numbers up in Google Contacts — adding it too.", "33"))
-        keys.add("contacts")
-    return [f for f in FEATURES if f["key"] in keys]
 
 
 # Environment (venv or global)
@@ -528,150 +335,6 @@ def env_set(updates):
 # Connect: keys, sign-ins and permissions
 
 
-def http_request(url, headers=None, payload=None, form=None, timeout=15):
-    """(status, body) for one HTTP call.
-
-    A call that never got an answer is status 0. Every caller here asks "what
-    did the service say about this key", and an exception is not an answer.
-    """
-    import urllib.error
-    import urllib.parse
-    import urllib.request
-
-    data = None
-    headers = dict(headers or {})
-    if payload is not None:
-        import json
-
-        data = json.dumps(payload).encode("utf-8")
-        headers.setdefault("Content-Type", "application/json")
-    elif form is not None:
-        data = urllib.parse.urlencode(form).encode("utf-8")
-        headers.setdefault("Content-Type", "application/x-www-form-urlencoded")
-
-    try:
-        request = urllib.request.Request(url, data=data, headers=headers)
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            return response.status, response.read().decode("utf-8", "replace")
-    except urllib.error.HTTPError as e:
-        return e.code, e.read().decode("utf-8", "replace")
-    except Exception:
-        # A mistyped address is as much of a "no answer" as a dead server, and
-        # it must not end the setup run.
-        return 0, ""
-
-
-def keep_existing(variable, current):
-    """True when there is a saved value and the user wants to keep it."""
-    if not current:
-        return False
-    print(f"  {variable} is already set ({mask(current)}).")
-    return not confirm("Replace it?", default=False)
-
-
-def ask_secret(label, variable, current):
-    """Ask for a secret, offering the saved one without printing it back."""
-    if keep_existing(variable, current):
-        return current
-    return ask(f"{label} (Enter to skip)")
-
-
-def ask_key(variable, where, current, check, rejected_note=""):
-    """Ask for one API key and check it against the service before saving it.
-
-    Returns the key to use, or "" when the user skipped. A key the service
-    rejects is never saved silently — the user decides what to do about it.
-    """
-    if keep_existing(variable, current):
-        return current
-    note(f"Get one at {where}")
-    while True:
-        key = ask(f"{variable} (Enter to skip)")
-        if not key:
-            return ""
-        status = check(key)
-        if status == 200:
-            ok("Checked — the key works.")
-            return key
-        if status == 0:
-            warn("Could not reach the service — saving the key unchecked.")
-            return key
-        warn(f"The service rejected this key (HTTP {status}).")
-        if rejected_note:
-            note(rejected_note)
-        answer = choose(
-            "What now?",
-            [
-                ("Type it again", "retry"),
-                ("Save it anyway", "keep"),
-                ("Skip for now", "skip"),
-            ],
-        )
-        if answer == "keep":
-            return key
-        if answer == "skip":
-            return ""
-
-
-def gate(question, key, default=None):
-    """Ask a yes/no setting. Safety gates ship off; the answer is written either
-    way, so answering "no" on a re-run turns one back off. Returns the answer."""
-    if default is None:
-        default = bool(config_value(key, False))
-    answer = confirm(question, default=default)
-    write_config({key: answer})
-    return answer
-
-
-def _show_help(field):
-    print()
-    print(c(textwrap.fill(field["help"], 76, initial_indent="  . ", subsequent_indent="    "), "90"))
-    if field["link"]:
-        print(c(f"    {field['link']['text']}: {field['link']['url']}", "36"))
-
-
-def _ask_value(field):
-    label, value = field["label"], field["value"]
-    if field["kind"] == "choice":
-        names = field["choices"]
-        options = [(field["choice_labels"].get(name, name), name) for name in names]
-        current = names.index(str(value)) + 1 if str(value) in names else 1
-        return choose(label, options, default=current)
-    if field["kind"] == "number":
-        low, high = field["min"], field["max"]
-        if low is not None and high is not None:
-            label += f" ({low:g} to {high:g})"
-        return ask(label, f"{value:g}")
-    return ask(label, "" if value is None else str(value))
-
-
-def ask_setting(key, default=None):
-    """Ask about one setting the Settings page also has, in that page's own
-    words, and save the answer through the same validation. Enter keeps the
-    current value; `default` replaces it for a yes/no. Returns the answer.
-
-    The label, help and limits come from helpers/core/settings.py, so the two
-    cannot describe one setting differently.
-    """
-    repo_on_path()
-    from helpers.core import settings
-    from helpers.core.config import Config
-
-    Config.load()  # an earlier step may have written the file behind its back
-    field = settings.describe_field(key)
-    if field["help"]:
-        _show_help(field)
-    if field["kind"] == "toggle":
-        return gate(f"{field['label']}?", key, default)
-    while True:
-        answer = _ask_value(field)
-        try:
-            settings.apply({key: answer})
-            return answer
-        except settings.SettingsError as e:
-            warn(str(e))
-
-
 def configure(chosen):
     """Ask for every key, file and permission the chosen features need, and
     finish what can be finished here. Returns what is still missing."""
@@ -728,559 +391,6 @@ def configure(chosen):
     return pending
 
 
-def step_assistant():
-    section("About you")
-    write_config(
-        {
-            "assistant.name": ask(
-                "What should the assistant be called?",
-                config_value("assistant.name", "Wony"),
-            ),
-            "assistant.owner_name": ask(
-                "What should it call you?", config_value("assistant.owner_name", "User")
-            ),
-        }
-    )
-    ask_setting("assistant.personality")
-    ask_setting("assistant.proactive.enabled")
-    # The panel says nothing out loud: quiet hours matter only for Telegram,
-    # and are asked with it.
-    if edition.is_pc():
-        ask_setting("assistant.quiet.hours")
-        ask_setting("assistant.quiet.during_focus")
-        ask_setting("assistant.dnd.during_meetings")
-    ask_setting("assistant.memory.learn_from_my_data")
-
-
-# AI provider
-
-_OLLAMA_PORT = "11434"
-_OLLAMA_LOCAL = f"http://127.0.0.1:{_OLLAMA_PORT}"
-
-
-def _ollama_url(address):
-    """The server's address as the Ollama client will call it: "" is this device,
-    a bare "192.168.1.20" gets Ollama's port, and an address with a scheme is
-    taken as typed (https://host means port 443)."""
-    address = address.strip().rstrip("/")
-    if not address:
-        return _OLLAMA_LOCAL
-    if "://" in address:
-        return address
-    return f"http://{address}" if ":" in address.rsplit("]", 1)[-1] else f"http://{address}:{_OLLAMA_PORT}"
-
-
-def check_anthropic(key):
-    return http_request(
-        "https://api.anthropic.com/v1/models",
-        {"x-api-key": key, "anthropic-version": "2023-06-01"},
-    )[0]
-
-
-def check_gemini(key):
-    return http_request(
-        "https://generativelanguage.googleapis.com/v1beta/models",
-        {"x-goog-api-key": key},
-    )[0]
-
-
-_AI_PROVIDERS = {
-    "anthropic": ("ANTHROPIC_API_KEY", "console.anthropic.com/settings/keys", check_anthropic),
-    "gemini": ("GEMINI_API_KEY", "aistudio.google.com/apikey", check_gemini),
-}
-
-
-def step_ai(env, pending):
-    section("AI provider — Wony cannot answer anything without one")
-    _choose_provider(env, pending)
-    ask_setting("ai.history.max_turns")
-    _offer_smarter_answers()
-
-
-def _offer_smarter_answers():
-    """Only when it can be done: with a cloud key saved there is a smarter AI to
-    ask; without one, a line saying how to get there and nothing to answer."""
-    repo_on_path()
-    from helpers.ai.model import smarter_services
-
-    if smarter_services():
-        ask_setting("ai.smarter_answers")
-    elif edition.is_pc() and config_value("ai.provider") == "ollama":
-        note(
-            "Tip: a small model on this PC can hand a hard question to Claude or Gemini — "
-            "only after you say yes each time. Add a key under Settings → AI to switch that on."
-        )
-
-
-def _choose_provider(env, pending):
-    provider = choose(
-        "Which service should answer?",
-        [
-            ("Anthropic (Claude) — paid, best answers, not used to train their models", "anthropic"),
-            ("Google Gemini — free tier reviewed and used to train Google's models; a paid key isn't", "gemini"),
-            (edition.pick(
-                "Ollama — runs on this computer, no key, nothing leaves this PC, slower",
-                "Ollama — runs on this Pi or another machine of yours, no key, nothing goes to a cloud",
-            ), "ollama"),
-            ("Decide later", ""),
-        ],
-        default=_ai_default(env),
-    )
-    if not provider:
-        pending.append("AI provider: none chosen — Wony cannot answer until one is set.")
-        return
-    if provider == "ollama":
-        _setup_ollama(env, pending)
-        return
-
-    variable, where, check = _AI_PROVIDERS[provider]
-    key = ask_key(variable, where, env.get(variable, ""), check)
-    if not key:
-        pending.append(f"AI provider: no {variable} yet ({where}).")
-        return
-    env_set({variable: key})
-    write_config({"ai.provider": provider})
-    ok(f"{provider} will answer for Wony.")
-
-
-def _ai_default(env):
-    """Pre-select what this machine already looks set up for."""
-    provider = config_value("ai.provider") or (
-        "gemini" if env.get("GEMINI_API_KEY") else ""
-    )
-    return {"anthropic": 1, "gemini": 2, "ollama": 3}.get(provider, 1)
-
-
-def _choose_ollama_model(models):
-    if models:
-        model = choose("Which model should Wony use?", [(name, name) for name in models])
-    else:
-        model = ask("Model to use once you have pulled it", config_value("ai.ollama_model", "llama3.1"))
-    write_config({"ai.provider": "ollama", "ai.ollama_model": model})
-    ok(f"Ollama will answer with {model}.")
-
-
-def _ollama_models(url=_OLLAMA_LOCAL):
-    """Model names the server at `url` holds, or None when it does not answer."""
-    import json
-
-    status, body = http_request(url + "/api/tags", timeout=5)
-    if status != 200:
-        return None
-    try:
-        return [model.get("name", "") for model in json.loads(body).get("models", [])]
-    except ValueError:
-        return []
-
-
-# Web search
-
-
-def check_tavily(key):
-    return http_request(
-        "https://api.tavily.com/search",
-        {"Authorization": f"Bearer {key}"},
-        payload={"query": "wony setup check", "max_results": 1},
-    )[0]
-
-
-def check_google_maps(key):
-    """The "IDs only" Text Search field mask is free, so checking costs nothing."""
-    return http_request(
-        "https://places.googleapis.com/v1/places:searchText",
-        {"X-Goog-Api-Key": key, "X-Goog-FieldMask": "places.id"},
-        payload={"textQuery": "pharmacy", "pageSize": 1},
-    )[0]
-
-
-_MAPS_KEY_STEPS = (
-    "1. console.cloud.google.com -> Billing: add a billing account (a card is required).",
-    "   Google gives a free monthly allowance; Wony counts its requests and goes back",
-    "   to OpenStreetMap before the allowance runs out.",
-    "2. APIs & Services -> Library: enable 'Places API (New)' and 'Routes API'.",
-    "3. Credentials -> Create credentials -> API key. Restrict it to those two APIs.",
-    "4. Optional: Quotas -> set a daily cap, so nothing can ever cost money.",
-)
-
-
-def step_maps(env):
-    section("Maps & places")
-    note("Works now, free, through OpenStreetMap: places near you, addresses, travel")
-    note("time by car, bike or on foot, and map links. OpenStreetMap has no ratings,")
-    note("no live traffic and no public transport, and opening hours are often missing.")
-    print("\n  A Google Maps key adds ratings, open-now, live traffic and public transport:")
-    for line in _MAPS_KEY_STEPS:
-        print("  " + line)
-    key = ask_key(
-        "GOOGLE_MAPS_API_KEY",
-        "console.cloud.google.com (optional — Enter keeps OpenStreetMap)",
-        env.get("GOOGLE_MAPS_API_KEY", ""),
-        check_google_maps,
-        rejected_note="A new key can take a few minutes to start working. Check both APIs are enabled.",
-    )
-    if key:
-        env_set({"GOOGLE_MAPS_API_KEY": key})
-    ask_setting("modules.maps.travel_mode")
-
-
-def step_web(env):
-    section("Web search")
-    note("Search already works through DuckDuckGo. A Tavily key gives better results.")
-    key = ask_key(
-        "TAVILY_API_KEY",
-        "tavily.com — free tier",
-        env.get("TAVILY_API_KEY", ""),
-        check_tavily,
-    )
-    if key:
-        env_set({"TAVILY_API_KEY": key})
-
-
-# Spotify
-
-# Must match modules/spotify.py — Spotify only redirects to an address the app
-# was registered with, and this is the one the code listens on.
-_SPOTIFY_REDIRECT = "http://127.0.0.1:8888/callback"
-
-
-def check_spotify(client_id, secret):
-    """Ask Spotify whether these two values are a real app, before the browser
-    step turns a typo into an error page nobody can read."""
-    import base64
-
-    basic = base64.b64encode(f"{client_id}:{secret}".encode()).decode()
-    return http_request(
-        "https://accounts.spotify.com/api/token",
-        {"Authorization": f"Basic {basic}"},
-        form={"grant_type": "client_credentials"},
-    )[0]
-
-
-def step_spotify(env, pending):
-    section("Spotify")
-    print("  1. Open developer.spotify.com/dashboard and create an app.")
-    print(f"  2. Set its Redirect URI to exactly:  {_SPOTIFY_REDIRECT}")
-    print("  3. Tick 'Web API', save, then copy both values from the app's settings.")
-
-    client_id = ask_secret("Client ID", "SPOTIFY_CLIENT_ID", env.get("SPOTIFY_CLIENT_ID", ""))
-    secret = ask_secret(
-        "Client secret", "SPOTIFY_CLIENT_SECRET", env.get("SPOTIFY_CLIENT_SECRET", "")
-    )
-    if not (client_id and secret):
-        pending.append("Spotify: no client ID and secret yet (developer.spotify.com/dashboard).")
-        return
-
-    status = check_spotify(client_id, secret)
-    if status not in (200, 0):
-        warn(f"Spotify rejected those values (HTTP {status}).")
-        if not confirm("Save them anyway?", default=False):
-            pending.append("Spotify: the client ID and secret were rejected.")
-            return
-    env_set({"SPOTIFY_CLIENT_ID": client_id, "SPOTIFY_CLIENT_SECRET": secret})
-
-    if not confirm("Sign in to Spotify now? This opens your browser.", default=True):
-        pending.append(f"Spotify: not signed in — run '{SETUP} configure'.")
-        return
-    _spotify_sign_in(pending)
-
-
-def _spotify_sign_in(pending):
-    """Run the app's own OAuth flow: building the service is what opens the
-    browser and caches the tokens Wony uses later."""
-    repo_on_path()
-    try:
-        from modules.spotify import Spotify
-
-        Spotify()
-        ok("Spotify signed in.")
-    except Exception as e:
-        warn(f"Spotify sign-in did not finish: {e}")
-        pending.append(f"Spotify: sign-in unfinished — run '{SETUP} configure'.")
-
-
-# Google
-
-# The Google APIs each module talks to, as named in the Cloud Console library.
-_GOOGLE_APIS = {
-    "gmail": ["Gmail API"],
-    "calendar": ["Google Calendar API"],
-    "drive": ["Google Drive API", "Google Docs API", "Google Sheets API"],
-    "contacts": ["People API"],
-    "tasks": ["Google Tasks API"],
-}
-GOOGLE_FEATURES = set(_GOOGLE_APIS)
-
-
-def _google_steps(keys):
-    apis = [api for module in sorted(keys & GOOGLE_FEATURES) for api in _GOOGLE_APIS[module]]
-    return (
-        "1. Open console.cloud.google.com and pick (or create) a project.",
-        f"2. APIs & Services -> Library: enable {', '.join(repr(a) for a in apis)}.",
-        "3. OAuth consent screen: choose 'External', then press 'Publish app' so it is",
-        "   In production. It stays unverified, which is fine for your own account —",
-        "   in Testing, Google would sign Wony out every 7 days.",
-        "4. Credentials -> Create credentials -> OAuth client ID -> Desktop app -> Download JSON.",
-    )
-
-
-_GOOGLE_SIGN_IN_NOTES = (
-    "Google will say it 'hasn't verified this app'. It is your own app: click",
-    "Advanced, then continue. Once the app is published (step 3) you sign in once",
-    "per account."
-    + edition.pick("", " The browser opens on the panel with a keyboard and closes itself."),
-)
-
-
-def step_google(keys, pending):
-    wants = keys & GOOGLE_FEATURES
-    section("Google — " + ", ".join(sorted(w.capitalize() for w in wants)))
-    if wants & {"gmail", "calendar"}:
-        ask_setting("ai.hide_mail_and_calendar")
-    if not os.path.exists(GOOGLE_CREDENTIALS) and not _install_google_credentials(keys):
-        pending.append("Google: credentials/google_credentials.json is still missing.")
-        return
-
-    # Before signing in: the switches decide what Google is asked for, and
-    # switching one on afterwards would mean a second consent screen.
-    if "gmail" in wants:
-        gate(
-            "May Wony send and delete email? (off: it saves drafts for you)",
-            "modules.gmail.allow_write",
-        )
-    if "calendar" in wants:
-        gate(
-            "May Wony create, change and delete calendar events, and send invitations?",
-            "modules.calendar.allow_write",
-        )
-    if "drive" in wants:
-        gate(
-            "May Wony create and change files in your Google Drive? (off: read only)",
-            "modules.drive.allow_write",
-        )
-    if "contacts" in wants:
-        gate(
-            "May Wony add and change phone numbers in your Google Contacts? (off: read only)",
-            "modules.contacts.allow_write",
-        )
-    if "tasks" in wants:
-        gate(
-            "May Wony add, tick off and delete tasks in your Google Tasks? (off: read only)",
-            "modules.tasks.allow_write",
-        )
-
-    for line in _GOOGLE_SIGN_IN_NOTES:
-        note(line)
-    if confirm("Sign in to your Google account now? This opens your browser.", default=True):
-        _google_sign_in(pending)
-    else:
-        pending.append(f"Google: not signed in — run '{SETUP} configure'.")
-
-
-def _install_google_credentials(keys):
-    """Put the downloaded OAuth client file where the app looks for it."""
-    import shutil
-
-    for line in _google_steps(keys):
-        print("  " + line)
-
-    found = _downloaded_google_json()
-    source = found if found and confirm(f"Use {found}?", default=True) else ""
-    while not source:
-        source = ask("Path to the downloaded JSON (Enter to skip)").strip("\"'")
-        if not source:
-            return False
-        if not os.path.isfile(source):
-            warn(f"There is no file at {source}.")
-            source = ""
-
-    problem = _google_json_problem(source)
-    if problem:
-        warn(problem)
-        return False
-
-    os.makedirs(CREDENTIALS, exist_ok=True)
-    shutil.copyfile(source, GOOGLE_CREDENTIALS)
-    ok("saved credentials/google_credentials.json")
-    return True
-
-
-def _downloaded_google_json():
-    """Newest OAuth client file sitting where a browser would have put it."""
-    import glob
-
-    folders = (os.path.join(os.path.expanduser("~"), "Downloads"), os.getcwd(), ROOT)
-    found = []
-    for folder in folders:
-        for pattern in ("client_secret*.json", "*credentials*.json"):
-            found += glob.glob(os.path.join(folder, pattern))
-    found = [p for p in found if os.path.abspath(p) != GOOGLE_CREDENTIALS]
-    return max(found, key=os.path.getmtime) if found else ""
-
-
-def _google_json_problem(path):
-    """Why this file cannot serve as the OAuth client, or "" when it can."""
-    import json
-
-    try:
-        with open(path, "r", encoding="utf-8-sig") as fh:
-            data = json.load(fh)
-    except Exception as e:
-        return f"That file is not readable JSON: {e}"
-    if "installed" in data:
-        return ""
-    if "web" in data:
-        return "That is a Web application client. Create it again as a 'Desktop app'."
-    return "That JSON is not a Google OAuth client file."
-
-
-# Microsoft
-
-MICROSOFT_FEATURES = {"outlook", "outlook_calendar", "todo", "onedrive"}
-
-
-def step_microsoft(keys, pending):
-    wants = keys & MICROSOFT_FEATURES
-    section("Microsoft — " + ", ".join(sorted(w.replace("_", " ").title() for w in wants)))
-    if wants & {"outlook", "outlook_calendar"} and not keys & {"gmail", "calendar"}:
-        ask_setting("ai.hide_mail_and_calendar")
-
-    # Before signing in: the switches decide what Microsoft is asked for, and
-    # switching one on afterwards would mean a second consent screen.
-    if "outlook" in wants:
-        gate(
-            "May Wony send and delete Outlook email? (off: it saves drafts for you)",
-            "modules.outlook.allow_write",
-        )
-    if "outlook_calendar" in wants:
-        gate(
-            "May Wony create, change and delete Outlook events, and send invitations?",
-            "modules.outlook_calendar.allow_write",
-        )
-    if "todo" in wants:
-        gate(
-            "May Wony add, tick off and delete tasks in Microsoft To Do? (off: read only)",
-            "modules.todo.allow_write",
-        )
-    if "onedrive" in wants:
-        gate(
-            "May Wony create and change files in your OneDrive? (off: read only)",
-            "modules.onedrive.allow_write",
-        )
-
-    note("Microsoft cannot take a permission back once you give it, so these answers are")
-    note("what keeps Wony from changing things. Remove Wony later at account.microsoft.com.")
-    if confirm("Sign in to your Microsoft account now? This opens your browser.", default=True):
-        _microsoft_sign_in(pending)
-    else:
-        pending.append(f"Microsoft: not signed in — run '{SETUP} configure'.")
-
-
-def _microsoft_sign_in(pending):
-    """One consent for every Microsoft feature, through the same call the
-    'authorize' job and the Sign in again button make."""
-    repo_on_path()
-    try:
-        from helpers.core.config import Config
-        from helpers.providers import microsoft_auth
-        from helpers.providers.accounts import Accounts
-
-        Config.load()  # the switches just answered decide what is asked for
-        problem = microsoft_auth.unavailable()
-        if problem:
-            raise RuntimeError(problem)
-        name = Accounts.primary("microsoft") or Accounts.add_account("microsoft", "microsoft")
-        email = microsoft_auth.sign_in(name)
-    except Exception as e:
-        warn(f"Microsoft sign-in did not finish: {e}")
-        pending.append(f"Microsoft: sign-in failed — {e}")
-        return
-    ok(f"Signed in as {email}." if email else "Signed in to Microsoft.")
-
-
-def _google_sign_in(pending):
-    """One consent for every Google feature, through the same call the
-    'authorize' job and the Sign in again button make."""
-    repo_on_path()
-    try:
-        from helpers.core.config import Config
-        from helpers.providers import google_auth
-        from helpers.providers.accounts import Accounts
-
-        Config.load()  # the switches just answered decide what is asked for
-        name = Accounts.primary("google") or Accounts.add_account("primary", "google")
-        email = google_auth.sign_in(name)
-    except Exception as e:
-        warn(f"Google sign-in did not finish: {e}")
-        pending.append(f"Google: sign-in failed — {e}")
-        return
-    ok(f"Signed in as {email}." if email else "Signed in to Google.")
-
-
-# Home Assistant, desktop, voice, autostart
-
-
-def check_home_assistant(base_url, token):
-    return http_request(
-        base_url.rstrip("/") + "/api/", {"Authorization": f"Bearer {token}"}
-    )[0]
-
-
-def step_home_assistant(env, pending):
-    section("Home Assistant")
-    base_url = ask(
-        "Address you open Home Assistant at",
-        config_value("modules.home_assistant.base_url", "http://homeassistant.local:8123"),
-    )
-    # People type what they see in the address bar, which drops the scheme.
-    if base_url and "://" not in base_url:
-        base_url = "http://" + base_url
-    write_config({"modules.home_assistant.base_url": base_url})
-
-    token = ask_key(
-        "HOME_ASSISTANT_TOKEN",
-        "your Home Assistant profile → Security → Long-lived access tokens",
-        env.get("HOME_ASSISTANT_TOKEN", ""),
-        lambda key: check_home_assistant(base_url, key),
-    )
-    if token:
-        env_set({"HOME_ASSISTANT_TOKEN": token})
-    else:
-        pending.append("Home Assistant: no access token yet.")
-    gate(
-        "May Wony unlock doors, open the garage and disarm alarms?",
-        "modules.home_assistant.allow_locks",
-    )
-
-
-def check_telegram(token):
-    return http_request(f"https://api.telegram.org/bot{token}/getMe")[0]
-
-
-def step_telegram(env, pending):
-    section("Telegram")
-    token = ask_key(
-        "TELEGRAM_BOT_TOKEN",
-        "the Telegram chat with @BotFather: send /newbot",
-        env.get("TELEGRAM_BOT_TOKEN", ""),
-        check_telegram,
-    )
-    if token:
-        env_set({"TELEGRAM_BOT_TOKEN": token})
-        note(f"Once Wony is running, Settings → Telegram{edition.pick('', ' on the screen')} shows a code. "
-             "Send it to your bot to connect.")
-        ask_setting("modules.telegram.forward_notifications")
-        if edition.is_panel():
-            ask_setting("assistant.quiet.hours")
-    else:
-        pending.append("Telegram: no bot token yet.")
-
-
-def step_working_day():
-    section("Your working day")
-    ask_setting("modules.calendar.work_start_hour")
-    ask_setting("modules.calendar.work_end_hour")
-
-
 def apply_enabled_modules(chosen):
     if not ensure_config():
         return
@@ -1291,9 +401,6 @@ def apply_enabled_modules(chosen):
         bk.write(backup)
     write_config({"enabled_modules": wanted})
     ok(f"enabled_modules = {', '.join(wanted)}")
-
-
-# The web UI (a built artifact, not a Python package)
 
 
 # Install

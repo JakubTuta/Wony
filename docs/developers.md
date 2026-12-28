@@ -40,8 +40,8 @@ something only one edition has is marked `pc_only` or `panel_only` (from
 | `wony.py`              | Entry point: `tray`, `text`, `voice`, `web`, `doctor`, `autostart`    |
 | `wony.sh`              | The panel's launcher: finds Python, then runs `wony.py` (`setup` runs `setup.py`) |
 | `tray_app.py`          | Tray icon host; owns restart                                          |
-| `setup.py`             | Installer and `configure`, the steps both editions share. Stdlib only until it has installed packages |
-| `installer/`           | `pc.py`, `panel.py` steps and the shared `catalogue.py`; stdlib only  |
+| `setup.py`             | Installer and `configure`. Stdlib only until it has installed packages |
+| `installer/`           | Setup's questions and each edition's own steps (below); stdlib only   |
 | `kiosk/`               | The touch panel: Qt Quick (QML), run by `qml6`; see "The panel app"   |
 | `helpers/`             | Shared machinery, grouped by what it does (below)                     |
 | `modules/`             | One file per switchable feature; each registers jobs                  |
@@ -199,15 +199,21 @@ and the Settings page (or the next AI request) fails to encode it. For files
 already written that way, or typed that way by hand, `Config` joins the pairs
 when it reads (`_join_surrogates` in `helpers/core/config.py`).
 
-`setup.py` asks about the same settings through `ask_setting(key)`, which takes
+Setup asks about the same settings through `ask_setting(key)`, which takes
 the label, help text, limits and validation from the `Field` and writes with
 `settings.apply`, so setup and the page cannot describe a setting differently.
 A new `Field` therefore also needs an `ask_setting` call in the matching setup
 step; `tests/test_setup_questions.py` fails until it has one. Only
 Telegram's `owner` is not asked, because pairing fills it in. Keys, sign-ins and
-the safety gates keep their own prompts in `setup.py` (they check the key or open
-a browser), and a new option in `config.example.yaml` needs a `Field` too
+the safety gates have their own prompts (they check the key or open a browser),
+and a new option in `config.example.yaml` needs a `Field` too
 (`tests/test_settings.py` checks it).
+
+In `installer/`, `questions.py`, `services.py` and `signins.py` hold what both
+editions ask, `pc.py` and `panel.py` what one of them does, `catalogue.py` the
+feature descriptions, and `console.py` and `checklist.py` the terminal. Their
+functions take `setup.py` as `core` and reach it through that (`core.ask`,
+`core.write_config`), so what a test replaces on `setup` is replaced for them.
 
 `helpers/core/settings.MODULES` is the one list of features: key, label, description
 and an example phrase. `capabilities()` splits it into what works now and what is
