@@ -125,6 +125,41 @@ class TestOnlyARejectedSettingIsRetried(unittest.TestCase):
         self.assertEqual(self._calls(self.Refused(400, "output_config.effort is not supported")), 2)
 
 
+class TestOllamaThinking(unittest.TestCase):
+    def _client(self, **chat: object) -> mock.Mock:
+        import ollama
+
+        client = mock.Mock(spec=ollama.Client)
+        client.chat = mock.Mock(**chat)
+        return client
+
+    def test_an_agent_turn_says_not_to_think(self) -> None:
+        from helpers.ai import model
+
+        def tool() -> None:
+            """Do it."""
+
+        chunk = mock.Mock(message=mock.Mock(content="ok", tool_calls=None))
+        with mock.patch.object(model, "_require_ollama_model", return_value="qwen3.5:4b"), \
+                mock.patch.object(model, "_note_usage"):
+            for send, reply in ((model.send_agent_messages, chunk), (model.stream_agent_step, [chunk])):
+                client = self._client(return_value=reply)
+                send(client, [{"role": "user", "content": "hi"}], available_tools=[tool])
+                self.assertIs(client.chat.call_args.kwargs["think"], False)
+
+    def test_a_streaming_model_that_cannot_think_is_asked_without_it(self) -> None:
+        from helpers.ai import model
+
+        def refused() -> object:
+            raise RuntimeError('"llama3.1" does not support thinking')
+            yield
+
+        client = self._client(side_effect=[refused(), iter(["ok"])])
+        reply = model._ollama_chat(client, think=True, model="llama3.1", messages=[], stream=True)
+        self.assertEqual(list(reply), ["ok"])
+        self.assertNotIn("think", client.chat.call_args.kwargs)
+
+
 class TestOllamaContext(unittest.TestCase):
     def test_the_window_fits_the_prompt_and_never_shrinks(self) -> None:
         from helpers.ai import model

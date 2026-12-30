@@ -1,6 +1,7 @@
 from __future__ import annotations  # so that naming a client type imports nothing
 
 import base64
+import itertools
 import os
 import re
 import time
@@ -452,14 +453,6 @@ def _note_usage(model: str, usage: typing.Any) -> None:
     )
 
 
-def _ollama_think(has_tools: bool, quick: bool = False) -> typing.Optional[bool]:
-    """Return True to request Ollama thinking, or None to omit the kwarg.
-
-    Only thinking-capable local models accept `think`; callers retry without it
-    on error (see _ollama_chat)."""
-    return True if _should_think(has_tools, quick=quick) else None
-
-
 # Ollama gives a model about 4k tokens of context on most PCs and cuts a longer
 # prompt without saying so — and Wony's instructions and tools alone are longer.
 # Sizes are coarse and only grow: asking for a different one reloads the model.
@@ -486,14 +479,21 @@ def _ollama_options(
     return {"num_ctx": _ollama_context}
 
 
-def _ollama_chat(client: "ollama.Client", *, think: typing.Optional[bool], **kwargs: typing.Any) -> typing.Any:
-    """client.chat with one retry dropping `think` if the model rejects it."""
+def _ollama_chat(client: "ollama.Client", *, think: bool, **kwargs: typing.Any) -> typing.Any:
+    """client.chat; a model that cannot think is asked again without it.
+
+    `think` is always sent: left out, Ollama thinks on every model that can."""
     kwargs.setdefault("options", _ollama_options(kwargs.get("messages") or [], kwargs.get("tools")))
-    if think is not None:
-        try:
-            return client.chat(think=think, **kwargs)
-        except Exception:
-            pass  # model likely doesn't support thinking — retry without
+    try:
+        reply = client.chat(think=think, **kwargs)
+        if not kwargs.get("stream"):
+            return reply
+        # A stream is only refused once its first chunk is read.
+        chunks = iter(reply)
+        return itertools.chain([next(chunks)], chunks)
+    except Exception as e:
+        if not (think and "does not support thinking" in str(e)):
+            raise
     return client.chat(**kwargs)
 
 
@@ -686,7 +686,7 @@ def send_message(
 
         reply = _ollama_chat(
             client,
-            think=_ollama_think(bool(parsed_tools), quick),
+            think=_should_think(bool(parsed_tools), quick=quick),
             model=_require_ollama_model(),
             messages=ollama_messages,
             stream=False,
@@ -902,11 +902,12 @@ def send_agent_messages(
 
     elif is_instance(client, "ollama", "Client"):
         sent = _to_ollama_messages(messages, system_instructions)
-        reply = client.chat(
+        reply = _ollama_chat(
+            client,
+            think=_should_think(bool(parsed_tools), think),
             model=_require_ollama_model(),
             messages=sent,
             tools=parsed_tools if parsed_tools else None,
-            options=_ollama_options(sent, parsed_tools),
             stream=False,
         )
         _note_usage(_require_ollama_model(), reply)
@@ -1102,11 +1103,12 @@ def stream_agent_step(
         tool_calls = []
         chunk = None
         sent = _to_ollama_messages(messages, system_instructions)
-        for chunk in client.chat(
+        for chunk in _ollama_chat(
+            client,
+            think=_should_think(bool(parsed_tools), think),
             model=_require_ollama_model(),
             messages=sent,
             tools=parsed_tools if parsed_tools else None,
-            options=_ollama_options(sent, parsed_tools),
             stream=True,
         ):
             content = chunk.message.content
