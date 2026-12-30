@@ -100,7 +100,7 @@ if edition.is_panel():
 
     step_device = _own(_steps.step_device)
     step_autostart = _own(_steps.step_autostart)
-    install_screen = _own(_steps.install_screen)
+    step_ui = _own(_steps.install_screen)
 else:
     from installer import pc as _steps
 
@@ -121,6 +121,7 @@ else:
     _node_too_old = _own(_steps._node_too_old)
     _web_built = _own(_steps._web_built)
     build_web = _own(_steps.build_web)
+    step_ui = build_web
     _ensure_browser = _own(_steps._ensure_browser)
     _dist_installed = _own(_steps._dist_installed)
     _has_nvidia_gpu = _own(_steps._has_nvidia_gpu)
@@ -627,7 +628,7 @@ def main():
     pending = install(chosen)
     apply_enabled_modules(chosen)
     verify_install(chosen)
-    pending += edition.pick(build_web, install_screen)(chosen)
+    pending += step_ui(chosen)
     # Before the questions: the marker unlocks wony.py, which the autostart
     # step runs, and the sign-in steps import what was just installed.
     write_marker(use_venv)
